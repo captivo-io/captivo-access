@@ -62,3 +62,4 @@ backups/
 
 # Agent instructions for the operator's own tooling; local only, never published.
 CLAUDE.md
+public/changelog.json
