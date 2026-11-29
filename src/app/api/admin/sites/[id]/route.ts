@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { historyAfterReplacing } from "@/lib/vault/history";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
@@ -33,6 +34,13 @@ import { elevationProblem } from "@/lib/vault/elevation";
 
 
 type Admin = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
+
+/** The history column to write when the saved password is about to be replaced by one the admin typed. */
+async function replacedPassword(siteId: string, why: "rotated" | "replaced"): Promise<{ history?: Prisma.InputJsonValue }> {
+  const row = await db.vaultCredential.findUnique({ where: { siteId }, select: { secret: true, sealedTo: true, extraSeals: true, secretSource: true, secretKind: true, targetHost: true, targetPort: true, username: true, history: true } });
+  const history = row ? historyAfterReplacing(row, why) : undefined;
+  return history === undefined ? {} : { history };
+}
 
 /**
  * The saved password cannot follow a new address, user name or connector on its own:
@@ -168,10 +176,12 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
       if (m instanceof NextResponse) return m;
       moved = m;
     }
+    let historyUpdate: Awaited<ReturnType<typeof replacedPassword>> = {};
     let secretUpdate: ReturnType<typeof storedSecretColumns> | Record<string, never> = moved?.columns ?? {};
     if (v.secret) {
       try {
         secretUpdate = storedSecretColumns(await storedSecretFor(holder, v.secret, target));
+      historyUpdate = await replacedPassword(id, "replaced");
       } catch (e) {
         if (e instanceof VaultInputError) return NextResponse.json({ error: e.message }, { status: 409 });
         throw e;
@@ -181,7 +191,7 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
     await db.$transaction(async (tx) => {
       await tx.site.update({ where: { id }, data: { connectorId: v.connectorId, connectorGroupId, name: v.name, hostname: null, upstreamUrl: null, description: v.description, recordSessions: v.recordSessions, keystrokeLogging: v.keystrokeLogging, nativeRdp: false, nativeSsh: false, requireModerator: false, accessMode: "KUBERNETES", ...logoData } });
       const fields = { protocol: "KUBERNETES" as const, targetHost: v.targetHost, targetPort: v.targetPort, username: v.username, kubeParams: v.kubeParams as Prisma.InputJsonValue, guacParams: Prisma.DbNull, dbParams: Prisma.DbNull };
-      if (hadKube) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate } });
+      if (hadKube) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate, ...historyUpdate } });
       else {
         await tx.vaultCredential.deleteMany({ where: { siteId: id } });
         await tx.vaultCredential.create({ data: { siteId: id, ...fields, ...(secretUpdate as ReturnType<typeof storedSecretColumns>), secretKind: "PASSWORD" } });
@@ -211,11 +221,13 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
       if (m instanceof NextResponse) return m;
       moved = m;
     }
+    let historyUpdate: Awaited<ReturnType<typeof replacedPassword>> = {};
     let secretUpdate: ReturnType<typeof storedSecretColumns> | Record<string, never> = moved?.columns ?? {};
     let rotationUpdate: ReturnType<typeof rotationColumnsForNewSecret> | Record<string, never> = {};
     if (v.secret) {
       try {
         secretUpdate = storedSecretColumns(await storedSecretFor(holder, v.secret, target));
+      historyUpdate = await replacedPassword(id, "replaced");
       } catch (e) {
         if (e instanceof VaultInputError) return NextResponse.json({ error: e.message }, { status: 409 });
         throw e;
@@ -227,7 +239,7 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
     await db.$transaction(async (tx) => {
       await tx.site.update({ where: { id }, data: { connectorId: v.connectorId, connectorGroupId, name: v.name, hostname: null, upstreamUrl: null, description: v.description, recordSessions: v.recordSessions, keystrokeLogging: false, nativeRdp: false, nativeSsh: false, requireModerator: false, passwordCheckout: v.passwordCheckout, checkoutMaxMinutes: v.checkoutMaxMinutes, accessMode: "DATABASE", ...logoData } });
       const fields = { protocol: v.engine, targetHost: v.targetHost, targetPort: v.targetPort, username: v.username, dbParams: v.dbParams as Prisma.InputJsonValue, guacParams: Prisma.DbNull };
-      if (hadDb) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate, ...rotationUpdate } });
+      if (hadDb) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate, ...historyUpdate, ...rotationUpdate } });
       else {
         await tx.vaultCredential.deleteMany({ where: { siteId: id } });
         await tx.vaultCredential.create({ data: { siteId: id, ...fields, ...(secretUpdate as ReturnType<typeof storedSecretColumns>), secretKind: "PASSWORD" } });
@@ -274,12 +286,14 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
     if (m instanceof NextResponse) return m;
     moved = m;
   }
-  let secretUpdate: ReturnType<typeof storedSecretColumns> | Record<string, never> = moved?.columns ?? {}; // set whenever there was no credential (checked above)
+  let historyUpdate: Awaited<ReturnType<typeof replacedPassword>> = {};
+    let secretUpdate: ReturnType<typeof storedSecretColumns> | Record<string, never> = moved?.columns ?? {}; // set whenever there was no credential (checked above)
   let rotationUpdate: ReturnType<typeof rotationColumnsForNewSecret> | Record<string, never> = {};
   if (moved) rotationUpdate = rotationColumnsForNewSecret(await db.vaultCredential.findUnique({ where: { siteId: id }, select: { targetHost: true, targetPort: true } }), target);
   if (v.secret) {
     try {
       secretUpdate = storedSecretColumns(await storedSecretFor(holder, v.secret, target));
+      historyUpdate = await replacedPassword(id, "replaced");
       rotationUpdate = rotationColumnsForNewSecret(await db.vaultCredential.findUnique({ where: { siteId: id }, select: { targetHost: true, targetPort: true } }), target);
     } catch (e) {
       if (e instanceof VaultInputError) return NextResponse.json({ error: e.message }, { status: 409 });
@@ -291,7 +305,7 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
     // Not an upsert: Prisma validates the create branch even when the row
     // exists, and a kept secret leaves it without the required `secret`.
     const fields = { protocol: v.protocol, targetHost: v.targetHost, targetPort: v.targetPort, username: v.username, guacParams: v.guacParams as Prisma.InputJsonValue };
-    if (hadVault) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate, ...rotationUpdate } });
+    if (hadVault) await tx.vaultCredential.update({ where: { siteId: id }, data: { ...fields, ...secretUpdate, ...historyUpdate, ...rotationUpdate } });
     else await tx.vaultCredential.create({ data: { siteId: id, ...fields, ...(secretUpdate as ReturnType<typeof storedSecretColumns>), secretKind: "PASSWORD" } });
   });
   // A kept legacy secret is sealed for the (possibly new) target right away.

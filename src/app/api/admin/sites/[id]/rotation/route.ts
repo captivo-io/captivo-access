@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readHistory } from "@/lib/vault/history";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
@@ -174,27 +175,32 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
     if (s.waiting) return NextResponse.json({ error: "rotation_waiting", detail: s.waiting }, { status: 409 });
     const c = await db.vaultCredential.findUnique({
       where: { siteId: id },
-      select: { secret: true, sealedTo: true, extraSeals: true, site: { select: { name: true } } },
+      select: { secret: true, sealedTo: true, extraSeals: true, history: true, site: { select: { name: true } } },
     });
-    const seals = c ? sealsOf(c) : {};
+    // `version` counts back through the earlier passwords (0 = the one before the current); absent = the current one.
+    const earlier = b.version === undefined || b.version === null ? null : readHistory(c?.history)[Number(b.version)] ?? undefined;
+    if (earlier === undefined) return NextResponse.json({ error: "version_not_found" }, { status: 404 });
+    const shown = earlier ? earlier.target : s.target;
+    const seals = earlier ? earlier.seals : c ? sealsOf(c) : {};
     const holders = await db.connector.findMany({ where: { id: { in: s.keys.map((k) => k.connectorId) } }, select: { id: true, name: true, status: true, version: true, vaultPublicKey: true }, orderBy: { id: "asc" } });
     const pick = holders.find((h) => canRotate(h, s.method) && h.vaultPublicKey && seals[h.vaultPublicKey]);
     if (!c || !pick) return NextResponse.json({ error: "rotation_waiting", detail: s.waiting ?? "No connector can open it now." }, { status: 409 });
     const ans = await callConnector(pick.id, {
-      op: "reveal", method: s.method ?? "linux", host: s.target.host, port: String(s.target.port), username: s.target.username,
+      op: "reveal", method: s.method ?? "linux", host: shown.host, port: String(shown.port), username: shown.username,
       current: seals[pick.vaultPublicKey!], to: [b.publicKey],
     });
     const sealed = ans.seals?.[b.publicKey as string];
     if (ans.error || !isSealedValue(sealed)) return NextResponse.json({ error: "reveal_failed", detail: ans.error ?? "The connector's answer was unreadable." }, { status: 502 });
-    const again = s.method ? new Date(Date.now() + AFTER_REVEAL_ROTATES_MS) : null;
+    // Looking at an earlier password changes nothing about the current one, so it does not bring the next rotation forward.
+    const again = s.method && !earlier ? new Date(Date.now() + AFTER_REVEAL_ROTATES_MS) : null;
     if (again && s.on) await db.vaultCredential.update({ where: { siteId: id }, data: { rotateDueAt: again } });
     await recordAdminAction({
       actor, action: "resource.password_reveal", targetType: "resource", targetId: id,
-      summary: `Revealed the saved password of ${s.target.username}@${s.target.host} on "${c.site.name}"${reason ? `: ${reason}` : " (no reason given)"}`.slice(0, 500),
-      metadata: { connectorId: pick.id, reason: reason.slice(0, 500), rotatesAt: again && s.on ? again.toISOString() : null },
+      summary: `Revealed ${earlier ? `an earlier password (${earlier.why} ${earlier.at.slice(0, 16).replace("T", " ")} UTC)` : "the saved password"} of ${shown.username}@${shown.host} on "${c.site.name}"${reason ? `: ${reason}` : " (no reason given)"}`.slice(0, 500),
+      metadata: { connectorId: pick.id, reason: reason.slice(0, 500), version: earlier ? Number(b.version) : null, rotatesAt: again && s.on ? again.toISOString() : null },
       clientIp: clientIp(req.headers) ?? null,
     });
-    return NextResponse.json({ sealed, target: s.target, rotatesAt: again && s.on ? again.toISOString() : null });
+    return NextResponse.json({ sealed, target: shown, rotatesAt: again && s.on ? again.toISOString() : null });
   }
 
   return NextResponse.json({ error: "unknown_action" }, { status: 400 });

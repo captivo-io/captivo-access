@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { HISTORY_KEEP } from "@/lib/vault/history-limit";
 import { openSealedSecret, revealKeyPair, sealSecret } from "@/lib/vault/seal";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
 import { Modal } from "@/app/(app)/_shell/modal";
@@ -45,7 +46,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
   const [recSecret, setRecSecret] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
-  const [reveal, setReveal] = useState<{ open: boolean; reason: string; password?: string; rotatesAt?: string | null }>({ open: false, reason: "" });
+  const [reveal, setReveal] = useState<{ open: boolean; reason: string; version?: number; password?: string; rotatesAt?: string | null }>({ open: false, reason: "" });
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => () => { if (poll.current) clearInterval(poll.current); }, []);
 
@@ -145,11 +146,11 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
     setBusy("reveal");
     try {
       const own = await revealKeyPair();
-      const res = await fetch(`/api/admin/sites/${siteId}/rotation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reveal", reason: reveal.reason, publicKey: own.publicKey }) });
+      const res = await fetch(`/api/admin/sites/${siteId}/rotation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reveal", reason: reveal.reason, publicKey: own.publicKey, ...(reveal.version !== undefined ? { version: reveal.version } : {}) }) });
       const r = await res.json().catch(() => null);
       if (!res.ok) { setMsg({ tone: "bad", text: errorText(r) }); return; }
       const password = await openSealedSecret(own, r.sealed, r.target);
-      setReveal({ open: true, reason: "", password, rotatesAt: r.rotatesAt });
+      setReveal({ open: true, reason: "", version: reveal.version, password, rotatesAt: r.rotatesAt });
       void refresh();
     } catch {
       setMsg({ tone: "bad", text: "The password could not be opened in this browser." });
@@ -301,7 +302,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
         <Modal open title="Reveal the saved password" size="sm" onClose={() => setReveal({ open: false, reason: "" })}>
           {reveal.password ? (
             <div className="rot-modal">
-              <p className="cell-sub">For <span className="mono">{s.target.username}@{s.target.host}</span>. Opened in this browser only; this look is in the audit log.{reveal.rotatesAt ? <> It rotates again at <LocalTime iso={reveal.rotatesAt} />.</> : ""}</p>
+              <p className="cell-sub">For <span className="mono">{reveal.version !== undefined ? s.history[reveal.version]?.username ?? s.target.username : s.target.username}@{s.target.host}</span>{reveal.version !== undefined ? " (an earlier password)" : ""}. Opened in this browser only; this look is in the audit log.{reveal.rotatesAt ? <> It rotates again at <LocalTime iso={reveal.rotatesAt} />.</> : ""}</p>
               <div className="rot-secret mono">{reveal.password}</div>
               <div className="rot-actions">
                 <button type="button" className="btn" onClick={() => void navigator.clipboard?.writeText(reveal.password ?? "")}>Copy</button>
@@ -310,7 +311,18 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
             </div>
           ) : (
             <div className="rot-modal">
-              <p className="cell-sub">The connector seals it to a key this page just made, so only this browser can open it. {reasonRequired ? "The reason is written to the audit log" : "This look is written to the audit log"}{s.on ? ", and the password rotates again two hours later" : ""}.</p>
+              <p className="cell-sub">The connector seals it to a key this page just made, so only this browser can open it. {reasonRequired ? "The reason is written to the audit log" : "This look is written to the audit log"}{s.on && reveal.version === undefined ? ", and the password rotates again two hours later" : ""}.</p>
+              {s.history.length > 0 && (
+                <label className="rq-sec"><span className="rq-label"><span>Which password</span></span>
+                  <select className="select" value={reveal.version ?? "current"} onChange={(e) => setReveal({ ...reveal, version: e.target.value === "current" ? undefined : Number(e.target.value) })}>
+                    <option value="current">The saved password (current)</option>
+                    {s.history.map((h, i) => (
+                      <option key={h.at} value={i}>{h.why === "rotated" ? "Before the rotation of " : "Before it was replaced on "}{new Date(h.at).toLocaleString()}</option>
+                    ))}
+                  </select>
+                  <span className="cell-sub">Captivo keeps the last {HISTORY_KEEP} replaced passwords. An earlier one may no longer work on the machine.</span>
+                </label>
+              )}
               <label className="rq-sec"><span className="rq-label"><span>Reason{!reasonRequired && <span className="t-muted"> (optional)</span>}</span></span>
                 <textarea className="textarea" rows={2} value={reveal.reason} onChange={(e) => setReveal({ ...reveal, reason: e.target.value })} placeholder="e.g. Console access during the network outage, ticket #4821" /></label>
               {msg?.tone === "bad" && <p className="rf-msg bad">{msg.text}</p>}

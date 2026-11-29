@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { readHistory } from "@/lib/vault/history";
 import { sealsOf } from "@/lib/vault/store";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
 import { activeCheckout } from "@/lib/vault/checkout";
@@ -46,6 +47,8 @@ export type RotationStatus = {
   waiting: string | null;
   /** The connector that last rotated it: it alone keeps a local copy (show-password). */
   rotatedBy: string | null;
+  /** Earlier passwords, newest first (index = the `version` a reveal asks for). */
+  history: { at: string; why: "rotated" | "replaced"; username: string }[];
 };
 
 export async function rotationStatus(siteId: string): Promise<RotationStatus | null> {
@@ -55,7 +58,7 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
       protocol: true, secretKind: true, secret: true, dbParams: true, sealedTo: true, extraSeals: true, targetHost: true, targetPort: true, username: true,
       rotateAfterSession: true, rotateEveryDays: true, rotateVerifyDaily: true, rotateDueAt: true, rotatedAt: true, verifiedAt: true,
       rotationState: true, rotationDetail: true, rotationFailures: true, pendingSeals: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true,
-      guacParams: true, rotationAccount: true, secretSource: true, elevate: true,
+      guacParams: true, rotationAccount: true, secretSource: true, elevate: true, history: true,
       site: {
         select: {
           nativeRdp: true, nativeSsh: true, recordSessions: true,
@@ -111,5 +114,6 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     target: { host: c.targetHost, port: c.targetPort, username: c.username },
     waiting,
     rotatedBy: byId ? holders.find((h) => h.id === byId)?.name ?? null : null,
+    history: c.secretSource ? [] : readHistory(c.history).map((h) => ({ at: h.at, why: h.why, username: h.target.username })),
   };
 }
