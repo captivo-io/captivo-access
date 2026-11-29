@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { parseSchedule, compactDays, nextScheduleStart } from "@/lib/access/schedule";
+import { parseSchedule, compactDays, nextScheduleStart, type Schedule } from "@/lib/access/schedule";
 import { grantKind, grantState, isPermanent, endsSoon, type GrantKind, type GrantState } from "@/lib/access/grant-view";
 import type { DecisionReason } from "@/lib/access/classify";
 import { kindOf, resolveIcon, type IconColor } from "@/lib/site/icons";
@@ -58,6 +58,8 @@ export interface GrantRowJSON {
   days: string | null;
   hours: string | null;
   zone: string | null;
+  /** The raw recurring window, for the edit dialog. */
+  schedule?: Schedule | null;
   nextStart: string | null;
   note: string | null;
   denyReason: string | null;
@@ -117,6 +119,7 @@ export async function grantRows(now: Date): Promise<GrantRowJSON[]> {
       days: s ? compactDays(s.days) : null,
       hours: s ? `${s.start}–${s.end}` : null,
       zone: s?.timezone ?? null,
+      schedule: s,
       nextStart: s && state !== "ended" ? nextScheduleStart(s, now)?.toISOString() ?? null : null,
       note: g.note,
       denyReason: g.denyReason,

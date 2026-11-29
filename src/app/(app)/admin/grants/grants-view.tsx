@@ -304,7 +304,7 @@ export function GrantsView({
         )}
       </Modal>
       <Modal open={edit !== null} onClose={() => setEdit(null)} title="Edit grant" subtitle={edit ? `${userMap.get(edit.userId)?.name ?? ""} · ${siteMap.get(edit.siteId)?.name ?? ""}` : undefined} size="sm">
-        {edit && <EditGrantBody id={edit.id} endsAt={edit.endsAt} note={edit.note} checkout={checkoutSites.includes(edit.siteId) ? { on: edit.passwordCheckout, minutes: edit.checkoutMinutes, name: siteMap.get(edit.siteId)?.name ?? "This resource" } : null} onClose={() => setEdit(null)} onDone={() => { setEdit(null); done("Grant updated"); }} />}
+        {edit && <EditGrantBody id={edit.id} startsAt={edit.startsAt} schedule={edit.schedule ?? null} endsAt={edit.endsAt} note={edit.note} checkout={checkoutSites.includes(edit.siteId) ? { on: edit.passwordCheckout, minutes: edit.checkoutMinutes, name: siteMap.get(edit.siteId)?.name ?? "This resource" } : null} onClose={() => setEdit(null)} onDone={() => { setEdit(null); done("Grant updated"); }} />}
       </Modal>
 
       <Modal open={check} onClose={() => setCheck(false)} title="Check access" size="sm">
