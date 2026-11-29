@@ -21,6 +21,8 @@ export type RotationStatus = {
   on: boolean;
   state: string | null;
   detail: string | null;
+  /** Consecutive failed attempts; changes with every new attempt, even one that fails the same way. */
+  failures: number;
   rotatedAt: string | null;
   verifiedAt: string | null;
   dueAt: string | null;
@@ -52,7 +54,7 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     select: {
       protocol: true, secretKind: true, secret: true, dbParams: true, sealedTo: true, extraSeals: true, targetHost: true, targetPort: true, username: true,
       rotateAfterSession: true, rotateEveryDays: true, rotateVerifyDaily: true, rotateDueAt: true, rotatedAt: true, verifiedAt: true,
-      rotationState: true, rotationDetail: true, pendingSeals: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true,
+      rotationState: true, rotationDetail: true, rotationFailures: true, pendingSeals: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true,
       guacParams: true, rotationAccount: true, secretSource: true, elevate: true,
       site: {
         select: {
@@ -98,6 +100,7 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     on: rotationOn(c),
     state: c.rotationState,
     detail: c.rotationDetail,
+    failures: c.rotationFailures,
     rotatedAt: c.rotatedAt?.toISOString() ?? null,
     verifiedAt: c.verifiedAt?.toISOString() ?? null,
     dueAt: c.rotateDueAt?.toISOString() ?? null,

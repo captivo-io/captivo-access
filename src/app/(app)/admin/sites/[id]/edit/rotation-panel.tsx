@@ -120,7 +120,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
   async function rotateNow() {
     setBusy("rotate");
     setMsg(null);
-    const before = { rotatedAt: s.rotatedAt, state: s.state, detail: s.detail };
+    const before = { rotatedAt: s.rotatedAt, state: s.state, detail: s.detail, failures: s.failures };
     const res = await fetch(`/api/admin/sites/${siteId}/rotation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "rotate" }) });
     const r = await res.json().catch(() => null);
     if (!res.ok) { setBusy(null); setMsg({ tone: "bad", text: errorText(r) }); return; }
@@ -129,7 +129,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
     poll.current = setInterval(async () => {
       n++;
       const cur = await refresh();
-      const done = cur && (cur.rotatedAt !== before.rotatedAt || (!!cur.state && cur.state !== "ok" && (cur.state !== before.state || cur.detail !== before.detail)));
+      const done = cur && (cur.rotatedAt !== before.rotatedAt || (!!cur.state && cur.state !== "ok" && (cur.state !== before.state || cur.detail !== before.detail || cur.failures !== before.failures)));
       if (done || n > 40) {
         if (poll.current) clearInterval(poll.current);
         setBusy(null);
