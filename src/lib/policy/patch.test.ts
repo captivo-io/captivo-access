@@ -35,6 +35,12 @@ describe("applyPolicyChanges", () => {
     if ("error" in r) throw new Error(r.error);
     expect(r.platform?.maxGrantDays).toBeNull();
   });
+  it("refuses an audit retention of zero days, which the retention job would read as delete everything", () => {
+    expect(applyPolicyChanges(current, { auditRetentionDays: 0 }, ctx)).toMatchObject({ error: expect.any(String), key: "auditRetentionDays" });
+    const ok = applyPolicyChanges(current, { auditRetentionDays: 1 }, ctx);
+    if ("error" in ok) throw new Error(ok.error);
+    expect(ok.platform?.auditRetentionDays).toBe(1);
+  });
   it("refuses bad values with the codes the page knows", () => {
     expect(applyPolicyChanges(current, { vendorIpAllowlist: "10.0.0.300, 10.0.0.0/8" }, ctx)).toEqual({ error: "invalid_cidr", key: "vendorIpAllowlist", invalid: ["10.0.0.300"] });
     expect(applyPolicyChanges(current, { notificationWebhookUrl: "ftp://x" }, ctx)).toMatchObject({ error: "invalid_webhook_url" });

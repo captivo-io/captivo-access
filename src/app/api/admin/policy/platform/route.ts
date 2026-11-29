@@ -65,7 +65,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   }
 
   await savePlatformSettings({
-    auditRetentionDays: toIntMin(body.auditRetentionDays, 0),
+    auditRetentionDays: toIntMin(body.auditRetentionDays, 1),
     inviteTtlHours: toIntMin(body.inviteTtlHours, 1),
     notificationWebhookUrl: webhook.value,
     vendorIpAllowlist: rawAllow.trim() || null,

@@ -179,7 +179,7 @@ function envInt(name: string): number | null {
 export async function resolvedAuditRetentionDays(): Promise<number> {
   const s = await getPlatformSettings();
   const v = s.auditRetentionDays ?? envInt("AUDIT_RETENTION_DAYS");
-  return v !== null && v >= 0 ? v : 730;
+  return v !== null && v > 0 ? v : 730;
 }
 
 export async function resolvedInviteTtlHours(): Promise<number> {

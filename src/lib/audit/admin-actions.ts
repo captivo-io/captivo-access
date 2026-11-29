@@ -10,6 +10,8 @@ const LABELS: Record<string, string> = {
   "session.moderate_decline": "Moderation request declined",
   "session.moderate_takeover": "Took over as moderator",
   "authsession.revoke": "Auth session revoked",
+  "auth.sign_in": "Signed in to the console",
+  "auth.sign_in_failed": "Console sign-in failed",
   "user.update": "User updated",
   "user.delete": "User deleted",
   "user.passkeys_reset": "Passkeys reset",
@@ -101,7 +103,7 @@ export const ADMIN_CATEGORY_PREFIXES: Record<AdminCategory, string[]> = {
   recording: ["recording."],
   access: ["grant.", "session.", "session_invite.", "review.", "credential."],
   resource: ["resource.", "site."],
-  identity: ["user.", "invite.", "authsession.", "agent.", "config.sso", "config.directory"],
+  identity: ["user.", "invite.", "auth.", "authsession.", "agent.", "config.sso", "config.directory"],
   settings: ["policy_profile.", "command_list.", "config.smtp", "config.platform", "config.session_policy", "config.updates", "config.log_destination", "config.ticketing", "branding.", "platform.", "workspace."],
 };
 

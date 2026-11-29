@@ -169,6 +169,7 @@ model TotpSecret {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   secret      String // AES-256-GCM encrypted (crypto.ts)
   confirmedAt DateTime? // set once enrollment is verified
+  lastUsedAt  DateTime? // last accepted recovery code: a code is good for one use
 
   @@index([tenantId])
 }
