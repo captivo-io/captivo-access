@@ -77,6 +77,8 @@ describe("image namespace", () => {
       .split("\n")
       .filter(Boolean)
       .filter((f) => !f.startsWith("docs/superpowers/"))
+      // Past release notes are records too: they quote the addresses of their day.
+      .filter((f) => !f.startsWith("release-notes/"))
       .filter((f) => f !== "src/lib/images.test.ts")
       .filter((f) => /\.(ts|tsx|md|yml|yaml|sh|json)$/.test(f));
     expect(tracked.length, "git ls-files bos").toBeGreaterThan(100);
