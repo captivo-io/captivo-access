@@ -41,8 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # The release's notes are written by hand after the tag; make the release if it is not there yet.
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Captivo Access ${GITHUB_REF_NAME#v}" --notes "Release notes follow."
+          # The notes come from release-notes/<version>.md, committed with the release.
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Captivo Access ${GITHUB_REF_NAME#v}" --notes-file "release-notes/${GITHUB_REF_NAME#v}.md"
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber
 
   build-and-push:
@@ -121,13 +121,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - name: Create GitHub Release for the tag
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # The release body mirrors release-notes/<version>.md, the copy captivo.io reads.
+          NOTES="release-notes/${TAG#v}.md"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG already exists — skipping."
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$NOTES"
           else
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --verify-tag
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file "$NOTES" --verify-tag
           fi
