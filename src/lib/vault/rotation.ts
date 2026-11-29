@@ -459,6 +459,7 @@ export async function saveResult(j: RotationJob, r: RotationResult, actor: Admin
         metadata: { connectorId: j.connector.id, method: j.method, reconciled: r.reconciled, outOfSync: r.outOfSync },
       });
       await recordConnectorEvent(j.connector.id, "info", `Rotated the password of ${account} (${j.siteName})`);
+      await raise(j, who, "rotation_ok", `The password of ${account} on ${j.siteName} was rotated.`);
       if (r.outOfSync) await raise(j, who, "out_of_sync", `The saved password of ${account} on ${j.siteName} had been changed outside Captivo. The reconcile account reset it.`);
       return;
     }
@@ -489,12 +490,16 @@ export async function saveResult(j: RotationJob, r: RotationResult, actor: Admin
   }
 }
 
-async function raise(j: RotationJob, _who: AdminActor, type: "rotation_failed" | "out_of_sync", detail: string): Promise<void> {
+async function raise(j: RotationJob, _who: AdminActor, type: "rotation_failed" | "out_of_sync" | "rotation_ok", detail: string): Promise<void> {
   try {
     await db.notification.create({ data: { type, siteId: j.siteId, siteName: j.siteName, detail: detail.slice(0, 500) } });
-  } catch {
-    // Best-effort, like the health notifications.
+  } catch (e) {
+    // Best-effort, like the health notifications, but not silent: a bell that
+    // never rings is otherwise indistinguishable from nothing having happened.
+    console.error("rotation notification failed:", type, e);
   }
+  // A success is told in the bell only; the phone is for what needs someone.
+  if (type === "rotation_ok") return;
   try {
     await pushToCapability("read_console", { title: type === "out_of_sync" ? "Password changed outside Captivo" : "Password rotation failed", body: detail.slice(0, 180), data: { type, siteId: j.siteId, origin: await consoleBaseUrl() } });
   } catch {
