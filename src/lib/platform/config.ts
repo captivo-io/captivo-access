@@ -38,7 +38,9 @@ export function parseNewTenantDefaults(v: unknown): Partial<NewTenantDefaults> |
   if (typeof o.keystrokeLoggingMode === "string" && o.keystrokeLoggingMode) out.keystrokeLoggingMode = o.keystrokeLoggingMode;
   for (const k of ["auditRetentionDays", "recordingRetentionDays", "maxGrantDays"] as const) {
     const n = typeof o[k] === "string" && (o[k] as string).trim() !== "" ? Number(o[k]) : o[k];
-    if (typeof n === "number" && Number.isInteger(n) && n >= 0) out[k] = n;
+    // 0 days would mean "keep nothing"; the retention jobs need at least one.
+    const min = k === "maxGrantDays" ? 0 : 1;
+    if (typeof n === "number" && Number.isInteger(n) && n >= min) out[k] = n;
   }
   if (typeof o.requireRequestJustification === "boolean") out.requireRequestJustification = o.requireRequestJustification;
   if (typeof o.displayTimezone === "string" && o.displayTimezone && isValidTimeZone(o.displayTimezone)) out.displayTimezone = o.displayTimezone;

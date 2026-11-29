@@ -195,7 +195,7 @@ services:
   # network (health every 5 min; retention + audit-anchor daily). Replaces the
   # old host-crontab install — works on any host with zero host configuration.
   access-cron:
-    image: curlimages/curl:latest
+    image: curlimages/curl:8.11.1
     container_name: access-cron
     restart: unless-stopped
     depends_on:

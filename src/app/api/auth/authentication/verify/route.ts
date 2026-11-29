@@ -14,6 +14,21 @@ import { getRpId, originMatchesRp, requestOrigin } from "@/lib/auth/rp";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { passkeyAmr, secondFactorGate } from "@/lib/auth/amr";
 import { getSessionPolicy } from "@/lib/policy/session-policy";
+import { recordAdminAction } from "@/lib/audit/admin";
+
+// A rejected passkey for a known account. Unknown credential ids are not
+// recorded: anyone can post those, and there is no one to attribute them to.
+async function recordFailure(user: { id: string; email: string }, ip: string | undefined, why: string) {
+  await recordAdminAction({
+    actor: { id: user.id, email: user.email },
+    action: "auth.sign_in_failed",
+    targetType: "user",
+    targetId: user.id,
+    summary: `Passkey sign-in rejected for ${user.email} (${why})`,
+    metadata: { method: "passkey", reason: why },
+    clientIp: ip ?? null,
+  });
+}
 
 function requestMeta(req: NextRequest) {
   return {
@@ -59,9 +74,11 @@ async function handler(req: NextRequest) {
       transports: passkey.transports,
     });
   } catch {
+    await recordFailure(passkey.user, requestMeta(req).ip, "verification_failed");
     return NextResponse.json({ error: "verification_failed" }, { status: 401 });
   }
   if (!result.verified) {
+    await recordFailure(passkey.user, requestMeta(req).ip, "verification_failed");
     return NextResponse.json({ error: "verification_failed" }, { status: 401 });
   }
 
@@ -76,6 +93,7 @@ async function handler(req: NextRequest) {
   const amr = passkeyAmr(result.authenticationInfo.userVerified);
   const gate = secondFactorGate({ required: (await getSessionPolicy()).requireSecondFactor, amr, steppedUp: true });
   if (gate !== "allow") {
+    await recordFailure(passkey.user, requestMeta(req).ip, "mfa_required");
     return NextResponse.json({ error: "mfa_required" }, { status: 403 });
   }
 
@@ -87,6 +105,7 @@ async function handler(req: NextRequest) {
     directoryManaged: passkey.user.directoryManaged,
   });
   if (sync.deprovisioned) {
+    await recordFailure(passkey.user, requestMeta(req).ip, "revoked");
     return NextResponse.json({ error: "revoked" }, { status: 403 });
   }
 

@@ -5,6 +5,22 @@ import { decrypt } from "@/lib/crypto";
 import { verifyTotp } from "@/lib/auth/totp";
 import { setRecoverToken } from "@/lib/auth/recover-token";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { recordAdminAction } from "@/lib/audit/admin";
+
+// A 30-second code is accepted once: a second use inside this window is a replay.
+const TOTP_REPLAY_WINDOW_MS = 60_000;
+
+async function recordFailure(userId: string, email: string, ip: string | undefined, why: string) {
+  await recordAdminAction({
+    actor: { id: userId, email },
+    action: "auth.sign_in_failed",
+    targetType: "user",
+    targetId: userId,
+    summary: `Recovery code rejected for ${email} (${why})`,
+    metadata: { method: "recovery", reason: why },
+    clientIp: ip ?? null,
+  });
+}
 
 // To avoid leaking user enumeration: user doesn't exist / TOTP not set up /
 // wrong code — all return the SAME 401 + "recover_failed". Only a fully
@@ -39,7 +55,19 @@ export async function POST(req: NextRequest) {
     return failed();
   }
 
+  const clientAddress = clientIp(req.headers) ?? undefined;
   if (!verifyTotp(totp, secret)) {
+    await recordFailure(user.id, user.email, clientAddress, "wrong_code");
+    return failed();
+  }
+  // Single use: claim the code atomically so two requests with the same code
+  // cannot both win.
+  const claimed = await db.totpSecret.updateMany({
+    where: { userId: user.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(Date.now() - TOTP_REPLAY_WINDOW_MS) } }] },
+    data: { lastUsedAt: new Date() },
+  });
+  if (claimed.count === 0) {
+    await recordFailure(user.id, user.email, clientAddress, "code_already_used");
     return failed();
   }
 

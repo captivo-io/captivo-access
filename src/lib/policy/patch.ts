@@ -24,7 +24,7 @@ type Rule =
   | { kind: "text" };
 
 const PLATFORM_RULES: Record<keyof PlatformSettings, Rule> = {
-  auditRetentionDays: { kind: "int", min: 0 },
+  auditRetentionDays: { kind: "int", min: 1 },
   inviteTtlHours: { kind: "int", min: 1 },
   maxGrantDays: { kind: "int", min: 1 },
   recordingRetentionDays: { kind: "int", min: 1 },

@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { generateToken, sha256 } from "./tokens";
 import { cookieSecure, cookieDomain } from "./cookies";
+import { recordAdminAction } from "@/lib/audit/admin";
 import { getSessionPolicy, sessionTtlMs, idleExpired, evictionIds } from "@/lib/policy/session-policy";
 
 export const SESSION_COOKIE = "ca_session";
@@ -65,6 +66,19 @@ export async function createSession(
   } catch {
     // A lookup failure is not a reason to refuse a session.
   }
+
+  // The same funnel is the one place that knows every console sign-in, so it
+  // is also where the audit trail gets its row. recordAdminAction never throws.
+  const who = await db.user.findUnique({ where: { id: userId }, select: { email: true } }).catch(() => null);
+  await recordAdminAction({
+    actor: { id: userId, email: who?.email ?? null },
+    action: "auth.sign_in",
+    targetType: "user",
+    targetId: userId,
+    summary: `${who?.email ?? userId} signed in${meta?.amr?.length ? ` (${meta.amr.join(", ")})` : ""}`,
+    metadata: { amr: meta?.amr ?? [] },
+    clientIp: meta?.ip ?? null,
+  });
 
   return token;
 }

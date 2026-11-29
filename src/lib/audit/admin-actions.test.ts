@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
 import { adminActionLabel, adminCategory, adminMergedSummary, isAdminCategory } from "./admin-actions";
 
+describe("console sign-in actions", () => {
+  it("are labelled and filed under identity", () => {
+    expect(adminActionLabel("auth.sign_in")).toBe("Signed in to the console");
+    expect(adminActionLabel("auth.sign_in_failed")).toBe("Console sign-in failed");
+    expect(adminCategory("auth.sign_in")).toBe("identity");
+    expect(adminCategory("auth.sign_in_failed")).toBe("identity");
+  });
+});
+
 describe("adminActionLabel", () => {
   it("maps known actions to human labels", () => {
     expect(adminActionLabel("session.terminate")).toBe("Session terminated");
