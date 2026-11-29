@@ -1,3 +1,4 @@
+import { SUPPORT_USER_EMAIL } from "@/lib/support/session";
 import { db } from "@/lib/db";
 import type { Role } from "@/generated/prisma/enums";
 import { getDirectoryConfig, getDirectoryBindPassword } from "@/lib/directory/config";
@@ -19,6 +20,10 @@ export interface DirectoryUser {
 // { deprovisioned: true } to reject the login. Fail-open on ANY LDAP error:
 // deprovisioning happens only on a definitive AD answer.
 export async function syncUserAtLogin(user: DirectoryUser): Promise<{ deprovisioned: boolean }> {
+  // The Captivo Support account is marked directory-managed so it reads as
+  // managed, but no directory knows it: reconciling it would read "absent" and
+  // delete it. It never signs in through here today; this keeps it that way.
+  if (user.email === SUPPORT_USER_EMAIL) return { deprovisioned: false };
   const cfg = await getDirectoryConfig();
   if (!cfg || !cfg.enabled || !cfg.connectorId) return { deprovisioned: false };
 
