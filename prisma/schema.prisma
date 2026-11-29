@@ -568,6 +568,11 @@ model VaultCredential {
   pendingSeals       Json?
   pendingAt          DateTime?
   sshHostKey         String? // the SSH host key first seen by a rotation ("SHA256:...")
+  // The passwords this resource had before the current one, newest first, at most
+  // five: [{ at, why: "rotated" | "replaced", target: { host, port, username }, seals: { [vaultPublicKey]: sealed } }].
+  // Sealed like `secret`, so only a connector can open them; kept so a password
+  // that was replaced by mistake can still be revealed (src/lib/vault/history.ts).
+  history            Json?
   // The account that resets this one when it cannot change its own (Linux:
   // root or sudo on this host; Windows: an administrator of the server). Sealed for "reconcile,<host>,<port>,<user>".
   reconcileUsername  String?

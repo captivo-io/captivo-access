@@ -6,6 +6,7 @@ import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { compareSemver } from "@/lib/updates/semver";
 import { isSealedValue } from "@/lib/vault/seal";
 import { sealsOf, splitSeals, storedSecretColumns } from "@/lib/vault/store";
+import { historyAfterReplacing } from "@/lib/vault/history";
 import { recordAdminAction, type AdminActor } from "@/lib/audit/admin";
 import { recordConnectorEvent } from "@/lib/connector/history";
 import { pushToCapability } from "@/lib/mobile/push";
@@ -150,6 +151,8 @@ export type RotationJob = {
   secret: string;
   sealedTo: string;
   seals: Record<string, string>;
+  /** The credential's earlier passwords, so a rotation can keep the one it replaces. */
+  previous: Parameters<typeof historyAfterReplacing>[0];
   pending: Record<string, string> | null;
   connector: MemberRef;
   connectorKey: string;
@@ -171,7 +174,7 @@ export type RotationSkip = { siteId: string; siteName: string; reason: string };
 const credSelect = {
   id: true, secret: true, sealedTo: true, extraSeals: true, protocol: true, secretKind: true, targetHost: true, targetPort: true, username: true, guacParams: true, dbParams: true, secretSource: true,
   rotateAfterSession: true, rotateEveryDays: true, rotateVerifyDaily: true, rotateDueAt: true, rotatedAt: true, verifiedAt: true,
-  rotationFailures: true, pendingSeals: true, sshHostKey: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true, rotationAccount: true,
+  rotationFailures: true, pendingSeals: true, sshHostKey: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true, rotationAccount: true, history: true,
   site: {
     select: {
       id: true, name: true,
@@ -243,6 +246,7 @@ export function planJob(r: CredRow, dir: DirectoryForRotation | null, now: Date,
     secret: r.secret,
     sealedTo: r.sealedTo,
     seals,
+    previous: r,
     pending,
     connector: { id: pick.id, name: pick.name },
     connectorKey: key,
@@ -442,10 +446,13 @@ export async function saveResult(j: RotationJob, r: RotationResult, actor: Admin
     }
     case "rotated": {
       const stored = splitSeals(r.seals, [j.connectorKey, ...j.recipients]);
+      // The password this one replaces stays reachable (src/lib/vault/history.ts).
+      const history = historyAfterReplacing(j.previous, "rotated", now);
       const res = await db.vaultCredential.updateMany({
         where: same,
         data: {
           ...storedSecretColumns(stored),
+          ...(history !== undefined ? { history } : {}),
           pendingSeals: Prisma.DbNull, pendingAt: null, rotatedAt: now, verifiedAt: now,
           rotationState: "ok", rotationDetail: r.reconciled ? (j.method === "ad" ? "Set by the directory's password reset account." : "Set by the reconcile account.") : null, rotationFailures: 0,
           rotateDueAt: nextScheduled({ rotateEveryDays: j.rotateEveryDays, rotatedAt: now }, now),
