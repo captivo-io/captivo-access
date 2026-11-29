@@ -959,7 +959,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
           )}
           {!isDb && !isTunnel && !isKube && (
             <>
-          <Row title="Clipboard" governed custom={clipboard !== "inherit"} desc={remote ? "Enforced by the session engine: copy out and paste in are turned off on the server." : "Applied by a script added to the user's browser; a deterrent, not a hard control."}>
+          <Row title="Clipboard" governed custom={clipboard !== "inherit"} desc={(remote ? "Enforced by the session engine: copy out and paste in are turned off on the server." : "Applied by a script added to the user's browser; a deterrent, not a hard control.") + (kind === "ssh" && commandListId ? " Pasting into the browser terminal stays off while a command list is active, whatever is chosen here; a local SSH client is not affected." : "")}>
             <Pills value={clipboard} onChange={setClipboard} options={[["inherit", `Policy (${CLIP.find(([v]) => v === ctx.clipboardDefault)?.[1] ?? ctx.clipboardDefault})`], ...CLIP]} label="Clipboard" />
           </Row>
           <Row title="File transfer" governed custom={ftMode !== "inherit"} desc={kind === "web" ? "Downloads and form uploads are blocked at the proxy; every file is logged. Use the isolated browser for a hard boundary." : kind === "isolated" ? "Files moving between the user and the isolated browser; enforced on the server." : "The file channel of the session (drive or SFTP), enforced by the session engine."}>
