@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { grantEndsAtError, grantCapError } from "@/lib/access/grant-edit";
 import { resolvedMaxGrantDays } from "@/lib/settings/platform";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { validateSchedule, type Schedule } from "@/lib/access/schedule";
 import { validCheckoutMinutes } from "@/lib/vault/checkout-limits";
 
 const NOTE_MAX = 500;
@@ -21,20 +23,44 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   const hasEndsAt = typeof body.endsAt === "string" && body.endsAt.trim() !== "";
   const hasNote = "note" in body; // note may be intentionally cleared to ""
   const hasCheckout = typeof body.passwordCheckout === "boolean";
-  if (!hasEndsAt && !hasNote && !hasCheckout) return NextResponse.json({ error: "nothing_to_update" }, { status: 400 });
+  const hasStartsAt = typeof body.startsAt === "string" && body.startsAt.trim() !== "";
+  const hasSchedule = "schedule" in body; // null clears the recurring hours
+  if (!hasEndsAt && !hasNote && !hasCheckout && !hasStartsAt && !hasSchedule) return NextResponse.json({ error: "nothing_to_update" }, { status: 400 });
 
-  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true } });
+  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true, endsAt: true } });
   if (!grant) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (grant.status !== "ACTIVE") return NextResponse.json({ error: "not_active" }, { status: 409 });
 
-  const data: { endsAt?: Date; note?: string | null; checkoutDenied?: boolean; checkoutMinutes?: number | null } = {};
-  if (hasEndsAt) {
-    const endsAt = new Date((body.endsAt as string).trim());
-    const err = grantEndsAtError(endsAt, grant.startsAt, new Date());
-    if (err) return NextResponse.json({ error: err }, { status: 400 });
-    const capErr = grantCapError(grant.startsAt, endsAt, new Date(), await resolvedMaxGrantDays());
+  const data: { startsAt?: Date; endsAt?: Date; schedule?: Schedule | typeof Prisma.DbNull; note?: string | null; checkoutDenied?: boolean; checkoutMinutes?: number | null } = {};
+  const now = new Date();
+  // The start can move only while it is still ahead: a grant that already began
+  // has been used, and moving its start would rewrite what the log shows.
+  let startsAt = grant.startsAt;
+  if (hasStartsAt) {
+    if (grant.startsAt && grant.startsAt <= now) return NextResponse.json({ error: "already_started" }, { status: 409 });
+    const moved = new Date((body.startsAt as string).trim());
+    if (Number.isNaN(moved.getTime())) return NextResponse.json({ error: "invalid_starts_at" }, { status: 400 });
+    if (moved <= now) return NextResponse.json({ error: "starts_at_in_past" }, { status: 400 });
+    startsAt = moved;
+    data.startsAt = moved;
+  }
+  if (hasStartsAt || hasEndsAt) {
+    const endsAt = hasEndsAt ? new Date((body.endsAt as string).trim()) : grant.endsAt;
+    if (endsAt) {
+      const err = hasEndsAt ? grantEndsAtError(endsAt, startsAt, now) : endsAt <= (startsAt as Date) ? "ends_at_before_start" : null;
+      if (err) return NextResponse.json({ error: err }, { status: 400 });
+    }
+    const capErr = grantCapError(startsAt, endsAt, now, await resolvedMaxGrantDays());
     if (capErr) return NextResponse.json({ error: capErr }, { status: 400 });
-    data.endsAt = endsAt;
+    if (hasEndsAt && endsAt) data.endsAt = endsAt;
+  }
+  if (hasSchedule) {
+    if (body.schedule === null) data.schedule = Prisma.DbNull;
+    else {
+      const v = validateSchedule(body.schedule);
+      if (!v.ok) return NextResponse.json({ error: "invalid_schedule" }, { status: 400 });
+      data.schedule = v.schedule;
+    }
   }
   if (hasNote) {
     if (typeof body.note !== "string") return NextResponse.json({ error: "invalid_note" }, { status: 400 });
@@ -60,7 +86,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
     action: "grant.update",
     targetType: "grant", targetId: id,
     summary: `Updated access grant ${id}`,
-    metadata: { endsAt: data.endsAt ? data.endsAt.toISOString() : undefined, ...(hasCheckout ? { passwordCheckout: !data.checkoutDenied, checkoutMinutes: data.checkoutMinutes ?? null } : {}) },
+    metadata: { endsAt: data.endsAt ? data.endsAt.toISOString() : undefined, startsAt: data.startsAt ? data.startsAt.toISOString() : undefined, ...(hasSchedule ? { schedule: body.schedule ?? null } : {}), ...(hasCheckout ? { passwordCheckout: !data.checkoutDenied, checkoutMinutes: data.checkoutMinutes ?? null } : {}) },
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });
