@@ -41,7 +41,17 @@ export interface RecordingRowJSON {
 }
 
 type Opt = { id: string; name: string | null; email?: string | null };
-type Filters = { q: string; cmd: string; userId: string; type: "" | RecordingType; empty: boolean };
+type Filters = { q: string; cmd: string; userId: string; type: "" | RecordingType; empty: boolean; from: string; to: string };
+
+const NO_FILTERS: Filters = { q: "", cmd: "", userId: "", type: "", empty: false, from: "", to: "" };
+
+/** A yyyy-mm-dd from a date input as the start (or end) of that day on this device. */
+function dayEdge(day: string, end: boolean): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
 type Hit = { atMs: number; text: string } | null;
 
 const PAGE = 48;
@@ -59,7 +69,7 @@ export function RecordingsTable({
 }) {
   const zone = useZone();
   const router = useRouter();
-  const [filters, setFilters] = useState<Filters>({ q: "", cmd: "", userId: "", type: "", empty: false });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [rows, setRows] = useState<RecordingRowJSON[]>(initialRows);
   const [total, setTotal] = useState(initialTotal);
   const [tooBroad, setTooBroad] = useState(false);
@@ -94,6 +104,10 @@ export function RecordingsTable({
       if (next.userId) sp.set("userId", next.userId);
       if (next.type) sp.set("type", next.type);
       if (next.empty) sp.set("empty", "1");
+      const from = dayEdge(next.from, false);
+      if (from) sp.set("from", from);
+      const to = dayEdge(next.to, true);
+      if (to) sp.set("to", to);
       sp.set("limit", String(PAGE));
       sp.set("offset", String(offset));
       const res = await fetch(`/api/admin/recordings?${sp.toString()}`);
@@ -163,6 +177,18 @@ export function RecordingsTable({
       return next;
     });
   }
+  /** Select every listed recording that can still be erased, or clear them all. */
+  function selectMany(ids: string[], on: boolean) {
+    setConfirmBulk(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (on) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }
   async function eraseSelected() {
     if (!confirmBulk) { setConfirmBulk(true); return; }
     const ids = [...selected];
@@ -184,7 +210,9 @@ export function RecordingsTable({
     return out;
   }, [rows, zone]);
 
-  const filtered = !!(filters.q || filters.cmd || filters.userId || filters.type || filters.empty);
+  const filtered = !!(filters.q || filters.cmd || filters.userId || filters.type || filters.empty || filters.from || filters.to);
+  const selectable = rows.filter((r) => !r.purgePending).map((r) => r.id);
+  const allSelected = selectable.length > 0 && selectable.every((id) => selected.has(id));
   const ctx: CardCtx = {
     zone, cmd, hits, selected, toggle,
     onToast: (msg, ok = true) => setToast({ msg, ok }),
@@ -233,6 +261,20 @@ export function RecordingsTable({
             {users.map((u) => <option key={u.id} value={u.id}>{u.name ?? u.email}</option>)}
           </select>
         </span>
+        <span className="rc-dates" role="group" aria-label="Date range">
+          <input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => set("from", e.target.value)} aria-label="From date" />
+          <span aria-hidden="true">–</span>
+          <input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => set("to", e.target.value)} aria-label="To date" />
+          {(filters.from || filters.to) && (
+            <button type="button" className="rc-bx" aria-label="Clear dates" onClick={() => load({ ...filters, from: "", to: "" }, 0)}>×</button>
+          )}
+        </span>
+        {selectable.length > 0 && (
+          <label className="rc-selall">
+            <input type="checkbox" checked={allSelected} onChange={() => selectMany(selectable, !allSelected)} />
+            {allSelected ? "Clear selection" : `Select all ${selectable.length} shown`}
+          </label>
+        )}
       </div>
 
       {partial ? (
@@ -248,12 +290,22 @@ export function RecordingsTable({
           <span className="au-empty-ic"><NavIcon name="video" size={18} /></span>
           <b>{loading ? "Loading…" : filtered ? "No recordings match these filters" : "No recordings yet"}</b>
           {!loading && <span className="cell-sub">{filtered ? "Clear a filter or try another search." : "Sessions on resources with recording on appear here."}</span>}
-          {!loading && filtered && <button type="button" className="btn sm" onClick={() => load({ q: "", cmd: "", userId: "", type: "", empty: false }, 0)}>Clear filters</button>}
+          {!loading && filtered && <button type="button" className="btn sm" onClick={() => load(NO_FILTERS, 0)}>Clear filters</button>}
         </div>
       ) : (
         days.map((d) => (
           <div key={d.key + d.rows[0].id} className="rc-day">
-            <div className="rc-dayhead"><span>{d.label}</span><i /><span>{d.rows.length} recording{d.rows.length === 1 ? "" : "s"}</span></div>
+            <div className="rc-dayhead">
+              <span>{d.label}</span><i /><span>{d.rows.length} recording{d.rows.length === 1 ? "" : "s"}</span>
+              {(() => {
+                const ids = d.rows.filter((r) => !r.purgePending).map((r) => r.id);
+                if (ids.length === 0) return null;
+                const all = ids.every((id) => selected.has(id));
+                return (
+                  <input type="checkbox" className="rc-daycheck" checked={all} onChange={() => selectMany(ids, !all)} aria-label={`${all ? "Clear" : "Select"} the recordings of ${d.label}`} />
+                );
+              })()}
+            </div>
             <div className="rc-grid">{d.rows.map((r) => <Card key={r.id} r={r} c={ctx} />)}</div>
           </div>
         ))
