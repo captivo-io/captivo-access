@@ -62,6 +62,7 @@
       "next>sharp": ">=0.35.5",
       "@prisma/dev>find-my-way": ">=9.7.0",
       "@prisma/dev>valibot": ">=1.4.2",
+      "@prisma/config>effect": ">=3.22.1 <4",
       "postcss>nanoid": ">=3.3.18",
       "prisma>mysql2": ">=3.22.0",
       "ajv>fast-uri": ">=4.2.3",
