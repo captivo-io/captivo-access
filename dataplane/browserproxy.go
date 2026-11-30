@@ -486,6 +486,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	copyRespHeaders(w.Header(), resp.Header)
+	rewriteRespLocations(w.Header(), host, upstream)
 	body := tunnel.NewBodyReader(st)
 	written := p.writeProxyResponse(w, resp, body, inj)
 	accessLog(userID, siteID, host, r.Method, r.URL.Path, resp.Status, written)
@@ -1124,4 +1125,54 @@ func rewriteSameOrigin(h map[string][]string, host, upstream string) {
 			}
 		}
 	}
+}
+
+// rewriteRespLocations points redirects the app makes to its own internal
+// address back at the proxy host. A server that builds absolute URLs from its
+// own name (IIS adding a trailing slash answers 301 Location:
+// https://pam.example/PasswordVault/v10/) would otherwise send the browser
+// straight to the internal host: off the proxy, outside the access decision
+// and the recording, and unreachable from outside the network. Only URLs on
+// the internal origin are rewritten; redirects to any other site (an identity
+// provider, say) are left as they are. The proxy itself is always https.
+func rewriteRespLocations(h http.Header, host, upstream string) {
+	up, err := url.Parse(upstream)
+	if err != nil || up.Host == "" {
+		return
+	}
+	for _, k := range []string{"Location", "Content-Location"} {
+		vs := h.Values(k)
+		if len(vs) == 0 {
+			continue
+		}
+		out := make([]string, len(vs))
+		for i, v := range vs {
+			out[i] = v
+			u, err := url.Parse(v)
+			if err != nil || !u.IsAbs() || !sameHostPort(u, up) {
+				continue
+			}
+			u.Scheme, u.Host = "https", host
+			out[i] = u.String()
+		}
+		h[http.CanonicalHeaderKey(k)] = out
+	}
+}
+
+// sameHostPort reports whether a and b name the same host and effective port.
+func sameHostPort(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	return effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return "443"
 }
