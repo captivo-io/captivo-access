@@ -55,7 +55,7 @@ func (s *Server) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 
 	// NetConn gives us an io.ReadWriteCloser/net.Conn we can hand to yamux.
 	netConn := websocket.NetConn(context.Background(), c, websocket.MessageBinary)
-	mux, err := yamux.Server(netConn, tunnel.SessionConfig())
+	mux, err := yamux.Server(netConn, dataplaneSessionConfig())
 	if err != nil {
 		c.Close(websocket.StatusInternalError, "yamux setup failed")
 		return
@@ -147,4 +147,19 @@ func kasmTokenFromHeader(v string) string {
 		}
 	}
 	return v
+}
+
+// tunnelStreamWindow is how much one stream may have in flight toward the data
+// plane before the connector waits for it to be read. yamux starts at 256 KiB,
+// which over a connector 70 ms away caps one response at about 3.6 MB/s however
+// fast the line is: CyberArk PVWA's 8.6 MB main script took seconds. The
+// window is the receiver's to grant, so a larger one here speeds up every
+// download from the connector without a connector update; it only fills when
+// the browser reads slower than the app sends.
+const tunnelStreamWindow = 2 << 20 // 2 MiB
+
+func dataplaneSessionConfig() *yamux.Config {
+	c := tunnel.SessionConfig()
+	c.MaxStreamWindowSize = tunnelStreamWindow
+	return c
 }

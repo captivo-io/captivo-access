@@ -242,12 +242,50 @@ func decodeBody(coding string, raw []byte, limit int64) ([]byte, bool) {
 // upstreamAcceptEncoding is what the proxy asks the app for: only codings it
 // can open again to rewrite a body, in the browser's own preference.
 func upstreamAcceptEncoding(clientValue string) string {
-	v := strings.ToLower(clientValue)
-	switch {
-	case strings.Contains(v, "gzip"):
+	if acceptsGzip(clientValue) {
 		return "gzip"
-	case strings.Contains(v, "deflate"):
+	}
+	if strings.Contains(strings.ToLower(clientValue), "deflate") {
 		return "deflate"
 	}
 	return "identity"
+}
+
+// acceptsGzip reports whether an Accept-Encoding value takes gzip (and does
+// not refuse it with q=0).
+func acceptsGzip(v string) bool {
+	for _, part := range strings.Split(v, ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
+		}
+		q := strings.ReplaceAll(strings.ToLower(params), " ", "")
+		return q != "q=0" && q != "q=0.0" && q != "q=0.00" && q != "q=0.000"
+	}
+	return false
+}
+
+// gzipMinBytes: smaller bodies are sent as they are; compressing them saves
+// less than the header costs.
+const gzipMinBytes = 1024
+
+// gzipBody compresses a body the proxy changed before it goes to the browser.
+// Fast level: this runs on every rewritten page, and the line, not the CPU,
+// is what the person waits for.
+func gzipBody(b []byte) ([]byte, bool) {
+	if len(b) < gzipMinBytes {
+		return nil, false
+	}
+	var out bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&out, gzip.BestSpeed)
+	if err != nil {
+		return nil, false
+	}
+	if _, err := zw.Write(b); err != nil {
+		return nil, false
+	}
+	if err := zw.Close(); err != nil {
+		return nil, false
+	}
+	return out.Bytes(), true
 }
