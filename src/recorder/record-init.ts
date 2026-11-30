@@ -41,6 +41,17 @@ type RRWebEvent = { type?: number };
       if (saved > 0) t0 = saved; else sessionStorage.setItem("__captivo_rec_t0", String(t0));
     } catch { /* ignore */ }
 
+    // A page an app shows inside its own frame (CyberArk PVWA's content pane)
+    // runs this script too. The top window's rrweb already records a
+    // same-origin frame's document as part of the page; a second recorder here
+    // wrote its own full snapshots into the same recording, and the replay
+    // then drew the frame in place of the whole page (no logo, no icons, a
+    // white content pane). Such a frame records nothing itself and shows no
+    // notice; only typed input is still captured here, since that listens per
+    // document.
+    let sameOriginFrame = false;
+    try { sameOriginFrame = window.self !== window.top && window.top!.location.origin === location.origin; } catch { /* cross-origin parent */ }
+
     let setWatched: (on: boolean) => void = () => {};
     // Visible, always-on notice that the session is being recorded
     // (transparency / consent). Same look as the gateway/isolated sessions: a
@@ -135,7 +146,7 @@ type RRWebEvent = { type?: number };
       if (terminal) sendFinal(batch, s); else send(batch, s);
     };
 
-    record({
+    if (!sameOriginFrame) record({
       emit: (e: RRWebEvent) => {
         buf.push(e);
         // Flush the FullSnapshot (type 2) immediately via plain fetch so the
@@ -147,15 +158,17 @@ type RRWebEvent = { type?: number };
     // Once a second while anything changed: the batches also feed the live view
     // (data-plane WebLiveHub), where five seconds of lag was noticeable. An idle
     // page sends nothing.
-    setInterval(() => flush(), 1000);
+    if (!sameOriginFrame) setInterval(() => flush(), 1000);
     const askWatched = () => {
       fetch("/__captivo/watched?key=" + encodeURIComponent(key), { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .then((j) => { if (j) setWatched(Number(j.watching) > 0); })
         .catch(() => {});
     };
-    askWatched();
-    setInterval(askWatched, 4000);
+    if (!sameOriginFrame) {
+      askWatched();
+      setInterval(askWatched, 4000);
+    }
 
     if (keysOn) {
       let kseq = 0;
