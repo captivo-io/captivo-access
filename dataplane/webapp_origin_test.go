@@ -85,3 +85,17 @@ func TestRewriteRespLocationsKeepsTheBrowserOnTheProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestRelaxReplayCORP(t *testing.T) {
+	h := http.Header{}
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	relaxReplayCORP(h)
+	if got := h.Get("Cross-Origin-Resource-Policy"); got != "same-site" {
+		t.Fatalf("got %q", got)
+	}
+	h.Set("Cross-Origin-Resource-Policy", "cross-origin")
+	relaxReplayCORP(h)
+	if got := h.Get("Cross-Origin-Resource-Policy"); got != "cross-origin" {
+		t.Fatalf("a looser policy was changed: %q", got)
+	}
+}

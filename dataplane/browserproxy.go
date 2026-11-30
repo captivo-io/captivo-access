@@ -487,6 +487,9 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	copyRespHeaders(w.Header(), resp.Header)
 	rewriteRespLocations(w.Header(), host, upstream)
+	if replayAsset(r, host, p.managerURL) {
+		relaxReplayCORP(w.Header())
+	}
 	body := tunnel.NewBodyReader(st)
 	written := p.writeProxyResponse(w, resp, body, inj)
 	accessLog(userID, siteID, host, r.Method, r.URL.Path, resp.Status, written)
@@ -1175,4 +1178,17 @@ func effectivePort(u *url.URL) string {
 		return "80"
 	}
 	return "443"
+}
+
+// relaxReplayCORP lets the console's recording player load a stylesheet or
+// image the app marked Cross-Origin-Resource-Policy: same-origin. The player
+// rebuilds the page on the console's host, one label above the app's (both
+// under the same site), so the browser refused every such asset and the
+// replay lost its styling (CyberArk PVWA: no logo, no layout). Only replay
+// subresource requests, already signed in with the person's session cookie,
+// get "same-site"; the app itself keeps its header everywhere else.
+func relaxReplayCORP(h http.Header) {
+	if strings.EqualFold(strings.TrimSpace(h.Get("Cross-Origin-Resource-Policy")), "same-origin") {
+		h.Set("Cross-Origin-Resource-Policy", "same-site")
+	}
 }
