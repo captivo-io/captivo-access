@@ -421,7 +421,8 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if watermark && !gateway {
 		watermarkText = email
 	}
-	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload, page: pageRequest(r)}
+	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload, page: pageRequest(r),
+		origin: newOriginRewriter(upstream, host)}
 	if inj.any() {
 		// Force uncompressed HTML from the upstream so the response-path
 		// injection below can buffer, modify, and recompute Content-Length
@@ -429,6 +430,10 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// this before, so a compressing app lost the clipboard guard and the
 		// watermark.)
 		reqHeaders["Accept-Encoding"] = []string{"identity"}
+	} else {
+		// Only a coding the proxy can open again, so a body naming the app's
+		// internal address can still be rewritten (originRewriter).
+		reqHeaders["Accept-Encoding"] = []string{upstreamAcceptEncoding(r.Header.Get("Accept-Encoding"))}
 	}
 	dr := tunnel.DialRequest{
 		UpstreamUrl:        upstream,
@@ -573,7 +578,10 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 	// text/html (CyberArk PVWA's "Show password" returns the bare secret) must
 	// reach the app byte for byte, or the person copies our script tag as part
 	// of the password.
-	if !inj.any() || !inj.page || !isHTMLContentType(resp.Header) || isCompressed(resp.Header) {
+	html := inj.any() && inj.page && isHTMLContentType(resp.Header)
+	rewrite := inj.origin != nil && isRewritableText(resp.Header)
+	coding := contentCoding(resp.Header)
+	if (!html && !rewrite) || (coding != "" && coding != "gzip" && coding != "x-gzip" && coding != "deflate") {
 		w.WriteHeader(resp.Status)
 		written, _ := io.Copy(w, body)
 		return written
@@ -581,25 +589,55 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 
 	// Read up to maxInjectableBodyBytes+1 bytes: if that many are present,
 	// the body exceeds the cap and must be streamed unchanged instead of
-	// buffered/injected. buf below holds at most that many bytes read so
-	// far either way — for the oversize case it's simply written back out
+	// buffered/rewritten. raw below holds at most that many bytes read so
+	// far either way -- for the oversize case it's simply written back out
 	// verbatim followed by the rest of the stream, so the response the
-	// browser receives is identical to the un-injected path.
-	buf, _ := io.ReadAll(io.LimitReader(body, maxInjectableBodyBytes+1))
-	if int64(len(buf)) > maxInjectableBodyBytes {
+	// browser receives is identical to the untouched path.
+	raw, _ := io.ReadAll(io.LimitReader(body, maxInjectableBodyBytes+1))
+	if int64(len(raw)) > maxInjectableBodyBytes {
 		w.WriteHeader(resp.Status)
-		n1, _ := w.Write(buf)
+		n1, _ := w.Write(raw)
 		n2, _ := io.Copy(w, body)
 		return int64(n1) + n2
 	}
-
-	if !looksLikeHTMLDocument(buf) {
+	// Whatever cannot be rewritten goes out exactly as it came.
+	asIs := func() int64 {
 		w.WriteHeader(resp.Status)
-		n, _ := w.Write(buf)
+		n, _ := w.Write(raw)
 		return int64(n)
 	}
+	buf, ok := decodeBody(coding, raw, maxInjectableBodyBytes)
+	if !ok {
+		return asIs()
+	}
 
-	injected := buf
+	changed := false
+	if rewrite {
+		if out, n := inj.origin.rewrite(buf); n > 0 {
+			buf, changed = out, true
+		}
+	}
+	if html && looksLikeHTMLDocument(buf) {
+		buf = injectPage(buf, inj)
+		w.Header().Del("Content-Security-Policy")
+		w.Header().Del("Content-Security-Policy-Report-Only")
+		changed = true
+	}
+	if !changed {
+		return asIs()
+	}
+	if coding != "" {
+		w.Header().Del("Content-Encoding")
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(buf)))
+	w.WriteHeader(resp.Status)
+	n, _ := w.Write(buf)
+	return int64(n)
+}
+
+// injectPage adds what the site needs to an HTML document: the recorder, the
+// clipboard guard, the watermark and the file transfer guard.
+func injectPage(injected []byte, inj injections) []byte {
 	if inj.record && inj.keystrokes {
 		injected = injectBeforeBody(injected, []byte(recorderScriptTagKeys))
 	} else if inj.record {
@@ -614,12 +652,7 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 	if !inj.upload || !inj.download {
 		injected = injectBeforeBody(injected, []byte(fileTransferScript(inj.upload, inj.download)))
 	}
-	w.Header().Del("Content-Security-Policy")
-	w.Header().Del("Content-Security-Policy-Report-Only")
-	w.Header().Set("Content-Length", strconv.Itoa(len(injected)))
-	w.WriteHeader(resp.Status)
-	n, _ := w.Write(injected)
-	return int64(n)
+	return injected
 }
 
 // isHTMLContentType reports whether header's Content-Type value(s) start
@@ -641,25 +674,6 @@ func isHTMLContentType(header map[string][]string) bool {
 	return false
 }
 
-// isCompressed reports whether header carries a non-empty Content-Encoding
-// value other than "identity" — i.e. the body is compressed and must not be
-// treated as raw HTML by injectRecorder. Matched case-insensitively on both
-// the header name and its value, for the same reason as isHTMLContentType.
-func isCompressed(header map[string][]string) bool {
-	for k, vs := range header {
-		if !strings.EqualFold(k, "Content-Encoding") {
-			continue
-		}
-		for _, v := range vs {
-			v = strings.TrimSpace(v)
-			if v != "" && !strings.EqualFold(v, "identity") {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // recorderScriptTag is injected into recorded-Site HTML responses. It loads
 // the recorder bundle from the reserved /__captivo/rec.js endpoint (served
 // by serveRecording, never proxied upstream) with `defer` so it never blocks
@@ -673,6 +687,8 @@ type injections struct {
 	watermarkText      string
 	upload, download   bool // file transfer allowed; either false injects fileTransferScript
 	page               bool // the browser is opening a page or frame (pageRequest)
+	// origin rewrites the app's internal address in text bodies; nil for none.
+	origin *originRewriter
 }
 
 // pageRequest reports whether r is the browser loading a page or a frame, the
