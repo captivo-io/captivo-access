@@ -145,3 +145,20 @@ func TestServeRecording_WatchedAnswersForTheTab(t *testing.T) {
 		t.Fatalf("admin left: %s", got)
 	}
 }
+
+// A full snapshot too big for one body arrives as text pieces; a viewer gets it
+// once the piece that ends its line is in, as ordinary events.
+func TestWebLiveHub_JoinsTextPiecesIntoEvents(t *testing.T) {
+	h := NewWebLiveHub()
+	h.Feed("u1", "s1", "app.acme.test", batch("tab1", `{"type":4,"n":1}`))
+	h.Feed("u1", "s1", "app.acme.test", []byte(`{"recordingKey":"tab1","seq":1,"text":"[{\"type\":2,"}`))
+	h.Feed("u1", "s1", "app.acme.test", []byte(`{"recordingKey":"tab1","seq":2,"text":"\"n\":2}]\n"}`))
+	_, page, _, cancel, ok := h.Subscribe("tab1")
+	if !ok {
+		t.Fatal("no stream")
+	}
+	defer cancel()
+	if got := string(mustJSON(page)); got != `[{"type":4,"n":1},{"type":2,"n":2}]` {
+		t.Fatalf("page = %s", got)
+	}
+}

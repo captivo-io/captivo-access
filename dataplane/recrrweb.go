@@ -21,9 +21,20 @@ func (p *BrowserProxy) sendRrwebToConnector(connectorID, tenantID, userID, siteI
 		RecordingKey string          `json:"recordingKey"`
 		Seq          int             `json:"seq"`
 		Events       json.RawMessage `json:"events"`
+		// Text is one piece of an event too big for a body (see
+		// src/recorder/batch.ts): stored as is, without a newline; the piece
+		// that ends the line carries it. Read back concatenated, the pieces are
+		// the one line again.
+		Text *string `json:"text"`
 	}
 	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" {
 		return
+	}
+	// Newline-terminated: chunks come back concatenated on replay, and
+	// "[...][...]" is not JSON while "[...]\n[...]" is NDJSON.
+	data, size := append([]byte(batch.Events), '\n'), len(batch.Events)
+	if batch.Text != nil {
+		data, size = []byte(*batch.Text), len(*batch.Text)
 	}
 
 	// Recording is best-effort and must never surface to the page, so a missing
@@ -37,9 +48,7 @@ func (p *BrowserProxy) sendRrwebToConnector(connectorID, tenantID, userID, siteI
 			RecordingKey: batch.RecordingKey,
 			Seq:          batch.Seq,
 			Format:       "rrweb",
-			// Newline-terminated: chunks come back concatenated on replay, and
-			// "[...][...]" is not JSON while "[...]\n[...]" is NDJSON.
-			Data: append([]byte(batch.Events), '\n'),
+			Data:         data,
 		}); err != nil {
 			// Fall through: the index is still worth recording, so an admin can see
 			// that a session happened even when its bytes did not land.
@@ -49,7 +58,7 @@ func (p *BrowserProxy) sendRrwebToConnector(connectorID, tenantID, userID, siteI
 
 	// Index only -- no event payload. len(Events) is what the connector was asked
 	// to store, which is the honest number for the byte counter.
-	_ = p.ctrl.SendRecording(userID, siteID, host, mustIndexJSON(batch.RecordingKey, batch.Seq, len(batch.Events), connectorID))
+	_ = p.ctrl.SendRecording(userID, siteID, host, mustIndexJSON(batch.RecordingKey, batch.Seq, size, connectorID))
 }
 
 // maxKeyBatchBytes caps one POST /__captivo/keys body. A batch is a few
