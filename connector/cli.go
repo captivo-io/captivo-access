@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"log"
@@ -97,5 +98,18 @@ func configureLogging() {
 			fmt.Fprintf(os.Stderr, "log file %s: %v\n", path, err)
 		}
 	}
-	log.SetOutput(out)
+	log.SetOutput(quietLog{out})
+}
+
+// quietLog drops log lines that say nothing an operator can act on. Go's HTTP
+// client logs "Unsolicited response received on idle HTTP channel" when an
+// app (Proxmox pveproxy, embedded router UIs) trails a byte onto a kept
+// connection; the client discards that connection and carries on.
+type quietLog struct{ w io.Writer }
+
+func (q quietLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Unsolicited response received on idle HTTP channel")) {
+		return len(p), nil
+	}
+	return q.w.Write(p)
 }

@@ -412,33 +412,67 @@ func writeLdapErr(st io.Writer, msg string) {
 	_ = tunnel.WriteFrame(st, b)
 }
 
-// upstreamTransport builds the HTTP transport used to dial an internal app.
-// Its phase timeouts bound a misconfigured upstream so it fails fast with a
-// clear error instead of hanging until the 30s client timeout. The motivating
-// case: a Site addressed as http:// pointing at a TLS-only port (e.g.
-// Proxmox's 8006) — the TCP connects, the plaintext request is written, and
-// the server waits forever for a TLS handshake, so no response header ever
-// arrives. ResponseHeaderTimeout turns that indefinite wait into a bounded
-// failure; the dial/handshake timeouts bound the connect phase similarly.
+// upstreamTransport is the HTTP transport used to dial an internal app. Its
+// phase timeouts bound a misconfigured upstream so it fails fast with a clear
+// error instead of hanging until the 30s client timeout. The motivating case:
+// a Site addressed as http:// pointing at a TLS-only port (e.g. Proxmox's
+// 8006) -- the TCP connects, the plaintext request is written, and the server
+// waits forever for a TLS handshake, so no response header ever arrives.
+// ResponseHeaderTimeout turns that indefinite wait into a bounded failure; the
+// dial/handshake timeouts bound the connect phase similarly.
+//
+// Connections to an app are kept and reused. A page is about a hundred
+// requests, and each used to open its own TCP connection and TLS handshake to
+// the app. Two transports, one per certificate policy, so a connection opened
+// without verification is never handed to a Site that verifies. A request
+// authenticated per connection (NTLM, Negotiate) never shares one: see
+// connectionBoundAuth. The "Unsolicited response received on idle HTTP
+// channel" line some upstreams (Proxmox pveproxy, embedded router UIs) cause
+// on a parked connection is benign and kept out of the log (quietLog).
 func upstreamTransport(insecure bool) *http.Transport {
+	if insecure {
+		return upstreamInsecure
+	}
+	return upstreamVerified
+}
+
+var (
+	upstreamVerified = newUpstreamTransport(false)
+	upstreamInsecure = newUpstreamTransport(true)
+)
+
+func newUpstreamTransport(insecure bool) *http.Transport {
 	t := &http.Transport{
 		DialContext:           (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   8 * time.Second,
 		ResponseHeaderTimeout: 12 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
-		// A fresh transport is built per request (handleDial), so there is no
-		// cross-request connection reuse to preserve. Not pooling idle
-		// connections avoids the benign but noisy "Unsolicited response
-		// received on idle HTTP channel" log some upstreams (Proxmox pveproxy,
-		// embedded router UIs) trigger by trailing a chunk terminator onto a
-		// parked keep-alive connection, and closes each upstream connection
-		// cleanly after its response.
-		DisableKeepAlives: true,
+		MaxIdleConns:          128,
+		MaxIdleConnsPerHost:   16,
+		IdleConnTimeout:       60 * time.Second,
 	}
 	if insecure {
 		t.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 	}
 	return t
+}
+
+// connectionBoundAuth reports whether a request authenticates the connection
+// rather than itself. IIS's Windows authentication (NTLM, and Kerberos through
+// Negotiate) signs a connection in, and later requests on it count as that
+// person even without credentials: a pooled connection would carry one
+// person's sign-in to the next person's request. Such a request gets a
+// connection of its own, closed after it.
+func connectionBoundAuth(h http.Header) bool {
+	for _, k := range []string{"Authorization", "Proxy-Authorization"} {
+		for _, v := range h.Values(k) {
+			scheme, _, _ := strings.Cut(strings.TrimSpace(v), " ")
+			if strings.EqualFold(scheme, "NTLM") || strings.EqualFold(scheme, "Negotiate") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // handleDial services a single proxied HTTP request. The first frame on the
@@ -499,6 +533,9 @@ func handleDial(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		}
 		req.Header.Del("Content-Length") // Go emits Content-Length from req.ContentLength
 	}
+	if connectionBoundAuth(req.Header) {
+		req.Close = true
+	}
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -513,6 +550,12 @@ func handleDial(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		logSlowUpstream(target.Host, d)
 	}
 
+	body := io.Reader(resp.Body)
+	if gzipForTunnel(req, resp) {
+		var stop func()
+		body, stop = gzipStream(resp.Body)
+		defer stop()
+	}
 	respMeta, err := json.Marshal(tunnel.DialResponse{Status: resp.StatusCode, Header: resp.Header})
 	if err != nil {
 		return
@@ -520,7 +563,7 @@ func handleDial(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	if tunnel.WriteFrame(st, respMeta) != nil {
 		return
 	}
-	_ = tunnel.WriteBody(st, resp.Body)
+	_ = tunnel.WriteBody(st, body)
 }
 
 func writeErr(st io.Writer, msg string) {
