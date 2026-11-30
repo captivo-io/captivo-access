@@ -31,6 +31,7 @@ import { nativeBlocksRotation, rotationOn } from "@/lib/vault/rotation";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
 import { sshCaProblem } from "@/lib/vault/ssh-ca";
 import { elevationProblem } from "@/lib/vault/elevation";
+import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
 
 
 type Admin = NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>;
@@ -343,6 +344,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, ctx: { params: Pr
   const { id } = await ctx.params;
   const existing = await db.site.findUnique({ where: { id }, select: { id: true } });
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  await pinRecordingsToConnectors([id]);
   await db.site.delete({ where: { id } }); // cascades the Site's AccessGrant rows
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },

@@ -7,6 +7,7 @@ vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => ({ id: "a1", 
 vi.mock("@/lib/audit/admin", () => ({ recordAdminAction: vi.fn() }));
 vi.mock("@/lib/vault/store", () => ({ sealLegacyCredentials: vi.fn(), sealsOf: (c: { sealedTo: string | null }) => (c.sealedTo ? { [c.sealedTo]: "cv1:x" } : {}) }));
 vi.mock("@/lib/connector/groups", () => ({ standInMember: vi.fn() }));
+vi.mock("@/lib/recording/connector-of", () => ({ pinRecordingsToConnectors: vi.fn(async () => 0) }));
 vi.mock("@/lib/db", () => ({
   db: {
     site: { findMany: vi.fn(), deleteMany: vi.fn(), updateMany: vi.fn() },
@@ -17,6 +18,7 @@ vi.mock("@/lib/db", () => ({
 
 import { POST } from "./route";
 import { db } from "@/lib/db";
+import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { sealLegacyCredentials } from "@/lib/vault/store";
 
@@ -39,6 +41,8 @@ describe("bulk resource actions", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, deleted: 3 });
     expect(vi.mocked(db.site.deleteMany).mock.calls[0][0]).toEqual({ where: { id: { in: ["web", "rdp", "old"] } } });
+    // Their recordings name the connector before the resources go (erasure needs it).
+    expect(vi.mocked(pinRecordingsToConnectors)).toHaveBeenCalledWith(["web", "rdp", "old"]);
     expect(vi.mocked(recordAdminAction).mock.calls.map((c) => c[0].action)).toEqual(["resource.delete", "resource.delete", "resource.delete"]);
   });
 
