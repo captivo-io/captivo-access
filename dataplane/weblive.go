@@ -35,6 +35,10 @@ type webLiveStream struct {
 	overflow bool
 	lastSeen time.Time
 	subs     map[chan []json.RawMessage]struct{}
+	// line: text pieces of one event too big for a body (a large page's full
+	// snapshot), gathered until the piece that ends the line. The recorder
+	// sends a tab's live bodies one after another, so pieces arrive in order.
+	line []byte
 }
 
 const (
@@ -55,8 +59,9 @@ func (h *WebLiveHub) Feed(userID, siteID, host string, body []byte) {
 	var batch struct {
 		RecordingKey string            `json:"recordingKey"`
 		Events       []json.RawMessage `json:"events"`
+		Text         string            `json:"text"`
 	}
-	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || len(batch.Events) == 0 {
+	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || (len(batch.Events) == 0 && batch.Text == "") {
 		return
 	}
 	h.mu.Lock()
@@ -68,6 +73,12 @@ func (h *WebLiveHub) Feed(userID, siteID, host string, body []byte) {
 	}
 	// The key is the tab's; the identity is the proxy's, never the page's.
 	s.userID, s.siteID, s.host, s.lastSeen = userID, siteID, host, h.now()
+	if batch.Text != "" {
+		batch.Events = s.takeLine(batch.Text)
+		if len(batch.Events) == 0 {
+			return
+		}
+	}
 	for _, ev := range batch.Events {
 		if eventType(ev) == rrwebMeta {
 			s.page, s.pageSize, s.overflow = nil, 0, false
@@ -88,6 +99,28 @@ func (h *WebLiveHub) Feed(userID, siteID, host string, body []byte) {
 		default: // a viewer that cannot keep up misses a batch rather than stall the vendor
 		}
 	}
+}
+
+// takeLine adds one text piece to the line being gathered and, once a piece
+// ends it, returns the line's events. A line that outgrows webLiveMaxPage is
+// dropped: such a page could not be kept for a joining viewer anyway.
+func (s *webLiveStream) takeLine(piece string) []json.RawMessage {
+	if len(s.line)+len(piece) > webLiveMaxPage {
+		s.line = nil
+		s.page, s.pageSize, s.overflow = nil, 0, true
+		return nil
+	}
+	s.line = append(s.line, piece...)
+	if piece[len(piece)-1] != '\n' {
+		return nil
+	}
+	var evs []json.RawMessage
+	err := json.Unmarshal(s.line, &evs)
+	s.line = nil
+	if err != nil {
+		return nil
+	}
+	return evs
 }
 
 func eventType(ev json.RawMessage) int {

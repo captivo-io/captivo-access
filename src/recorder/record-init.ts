@@ -1,6 +1,6 @@
 import { record } from "rrweb";
 import { installKeyCapture, type KeyEvent } from "./keys";
-import { packEvents, recBody } from "./batch";
+import { recBodies } from "./batch";
 
 type RRWebEvent = { type?: number };
 
@@ -105,25 +105,35 @@ type RRWebEvent = { type?: number };
     // hard-limited to 64 KB by the browser, which silently dropped the (large)
     // FullSnapshot batch -- leaving an unreplayable, snapshot-less recording.
     // The page is alive here, so a normal fetch completes. Bodies stay under
-    // the data-plane's 8 MiB cap (packEvents): a lost body leaves holes the
-    // player cannot rebuild ("Node with id ... not found").
-    const LIVE_BODY_BYTES = 2 * 1024 * 1024;
+    // what one tunnel frame to the connector carries (recBodies): a lost body
+    // leaves holes the player cannot rebuild ("Node with id ... not found").
+    const LIVE_BODY_BYTES = 512 * 1024;
     // Terminal send (tab hidden / unloading): the page may die before a normal
     // fetch resolves, so use sendBeacon (survives unload) with a keepalive
     // fallback, in pieces under their 64 KB cap.
     const FINAL_BODY_BYTES = 60 * 1024;
 
+    const send = (body: string, terminal: boolean) =>
+      // .catch swallows async rejections too (a bare `void fetch` would let a
+      // network-blip rejection surface as an unhandledrejection in the app).
+      fetch("/__captivo/rec", {
+        method: "POST",
+        body,
+        headers: { "content-type": "application/json" },
+        keepalive: terminal,
+      }).then(() => {}, () => {});
+    // Live bodies go one after another: an admin watching live is fed them in
+    // arrival order, and the text pieces of one big event only join back
+    // together in order. (Storage orders by seq and would not mind.)
+    let queue: Promise<void> = Promise.resolve();
     const post = (body: string, terminal: boolean) => {
       try {
-        if (terminal && navigator.sendBeacon("/__captivo/rec", new Blob([body], { type: "application/json" }))) return;
-        // .catch swallows async rejections too (a bare `void fetch` would let a
-        // network-blip rejection surface as an unhandledrejection in the app).
-        fetch("/__captivo/rec", {
-          method: "POST",
-          body,
-          headers: { "content-type": "application/json" },
-          keepalive: terminal,
-        }).catch(() => {});
+        if (terminal) {
+          if (navigator.sendBeacon("/__captivo/rec", new Blob([body], { type: "application/json" }))) return;
+          void send(body, true);
+          return;
+        }
+        queue = queue.then(() => send(body, false));
       } catch { /* recording must never break the app */ }
     };
 
@@ -131,9 +141,10 @@ type RRWebEvent = { type?: number };
       if (buf.length === 0) return;
       const batch = buf;
       buf = [];
-      let parts: string[];
-      try { parts = packEvents(batch, terminal ? FINAL_BODY_BYTES : LIVE_BODY_BYTES); } catch { return; }
-      for (const part of parts) post(recBody(key, seq++, part), terminal);
+      let bodies: string[];
+      try { bodies = recBodies(key, seq, batch, terminal ? FINAL_BODY_BYTES : LIVE_BODY_BYTES); } catch { return; }
+      for (const body of bodies) post(body, terminal);
+      seq += bodies.length;
       persistSeq(seq);
     };
 
