@@ -83,6 +83,7 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 	defer st.Close()
 
 	hdr := wsRequestHeaders(r, host)
+	rewriteSameOrigin(hdr, host, upstream)
 	setGatewayIdentity(hdr, gateway, email)
 
 	wr := tunnel.WsDialRequest{
