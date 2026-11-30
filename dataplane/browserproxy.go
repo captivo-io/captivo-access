@@ -421,7 +421,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if watermark && !gateway {
 		watermarkText = email
 	}
-	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload}
+	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload, page: pageRequest(r)}
 	if inj.any() {
 		// Force uncompressed HTML from the upstream so the response-path
 		// injection below can buffer, modify, and recompute Content-Length
@@ -567,7 +567,13 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 	// sent toward it and returned compressed HTML anyway must not have its
 	// bytes mangled by injectRecorder, which only understands raw HTML —
 	// stream it through unchanged instead, same as the non-HTML path.
-	if !inj.any() || !isHTMLContentType(resp.Header) || isCompressed(resp.Header) {
+	//
+	// Only a page the browser opens gets anything added (inj.page), and only
+	// when the body is an HTML document: an app's API answering a fetch with
+	// text/html (CyberArk PVWA's "Show password" returns the bare secret) must
+	// reach the app byte for byte, or the person copies our script tag as part
+	// of the password.
+	if !inj.any() || !inj.page || !isHTMLContentType(resp.Header) || isCompressed(resp.Header) {
 		w.WriteHeader(resp.Status)
 		written, _ := io.Copy(w, body)
 		return written
@@ -585,6 +591,12 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 		n1, _ := w.Write(buf)
 		n2, _ := io.Copy(w, body)
 		return int64(n1) + n2
+	}
+
+	if !looksLikeHTMLDocument(buf) {
+		w.WriteHeader(resp.Status)
+		n, _ := w.Write(buf)
+		return int64(n)
 	}
 
 	injected := buf
@@ -660,6 +672,37 @@ type injections struct {
 	clipboardMode      string
 	watermarkText      string
 	upload, download   bool // file transfer allowed; either false injects fileTransferScript
+	page               bool // the browser is opening a page or frame (pageRequest)
+}
+
+// pageRequest reports whether r is the browser loading a page or a frame, the
+// only responses anything is injected into. Browsers name what a request is for
+// in Sec-Fetch-Dest; a fetch or XHR is "empty", a script "script". A client
+// that sends no Sec-Fetch-Dest (an old browser) is left to the body check
+// (looksLikeHTMLDocument).
+func pageRequest(r *http.Request) bool {
+	switch strings.ToLower(r.Header.Get("Sec-Fetch-Dest")) {
+	case "", "document", "iframe", "frame":
+		return true
+	}
+	return false
+}
+
+// looksLikeHTMLDocument reports whether body is an HTML document rather than a
+// bare value an app labelled text/html: after an optional BOM and whitespace it
+// opens with a tag, and somewhere it has a doctype, <html, <head or <body.
+func looksLikeHTMLDocument(body []byte) bool {
+	b := bytes.TrimPrefix(body, []byte("\xef\xbb\xbf"))
+	b = bytes.TrimLeft(b, " \t\r\n")
+	if len(b) == 0 || b[0] != '<' {
+		return false
+	}
+	for _, m := range []string{"<!doctype html", "<html", "<head", "<body"} {
+		if indexFold(b, []byte(m)) >= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func (i injections) any() bool {

@@ -1,5 +1,6 @@
 import { record } from "rrweb";
 import { installKeyCapture, type KeyEvent } from "./keys";
+import { packEvents, recBody } from "./batch";
 
 type RRWebEvent = { type?: number };
 
@@ -100,50 +101,40 @@ type RRWebEvent = { type?: number };
 
     let buf: RRWebEvent[] = [];
 
-    // In-session send: a plain fetch has NO body-size cap. sendBeacon and
-    // keepalive-fetch are both hard-limited to 64 KB by the browser, which
-    // silently dropped the (large) FullSnapshot batch — leaving an
-    // unreplayable, snapshot-less recording. The page is alive here, so a
-    // normal fetch completes.
-    const send = (batch: RRWebEvent[], s: number) => {
-      const body = JSON.stringify({ recordingKey: key, seq: s, events: batch });
+    // In-session send: a plain fetch. sendBeacon and keepalive-fetch are both
+    // hard-limited to 64 KB by the browser, which silently dropped the (large)
+    // FullSnapshot batch -- leaving an unreplayable, snapshot-less recording.
+    // The page is alive here, so a normal fetch completes. Bodies stay under
+    // the data-plane's 8 MiB cap (packEvents): a lost body leaves holes the
+    // player cannot rebuild ("Node with id ... not found").
+    const LIVE_BODY_BYTES = 2 * 1024 * 1024;
+    // Terminal send (tab hidden / unloading): the page may die before a normal
+    // fetch resolves, so use sendBeacon (survives unload) with a keepalive
+    // fallback, in pieces under their 64 KB cap.
+    const FINAL_BODY_BYTES = 60 * 1024;
+
+    const post = (body: string, terminal: boolean) => {
       try {
+        if (terminal && navigator.sendBeacon("/__captivo/rec", new Blob([body], { type: "application/json" }))) return;
         // .catch swallows async rejections too (a bare `void fetch` would let a
         // network-blip rejection surface as an unhandledrejection in the app).
         fetch("/__captivo/rec", {
           method: "POST",
           body,
           headers: { "content-type": "application/json" },
+          keepalive: terminal,
         }).catch(() => {});
       } catch { /* recording must never break the app */ }
-    };
-
-    // Terminal send (tab hidden / unloading): the page may die before a normal
-    // fetch resolves, so use sendBeacon (survives unload) with a keepalive
-    // fallback. Both cap at 64 KB, but the snapshot and periodic batches have
-    // already gone out via plain fetch; the tail is only recent incrementals.
-    const sendFinal = (batch: RRWebEvent[], s: number) => {
-      const body = JSON.stringify({ recordingKey: key, seq: s, events: batch });
-      try {
-        const blob = new Blob([body], { type: "application/json" });
-        if (!navigator.sendBeacon("/__captivo/rec", blob)) {
-          fetch("/__captivo/rec", {
-            method: "POST",
-            body,
-            headers: { "content-type": "application/json" },
-            keepalive: true,
-          }).catch(() => {});
-        }
-      } catch { /* fail silent */ }
     };
 
     const flush = (terminal = false) => {
       if (buf.length === 0) return;
       const batch = buf;
       buf = [];
-      const s = seq++;
+      let parts: string[];
+      try { parts = packEvents(batch, terminal ? FINAL_BODY_BYTES : LIVE_BODY_BYTES); } catch { return; }
+      for (const part of parts) post(recBody(key, seq++, part), terminal);
       persistSeq(seq);
-      if (terminal) sendFinal(batch, s); else send(batch, s);
     };
 
     if (!sameOriginFrame) record({

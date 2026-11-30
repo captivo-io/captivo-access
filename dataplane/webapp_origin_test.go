@@ -3,7 +3,10 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/kurtserdar/captivo-access/tunnel"
 )
 
 func TestRewriteSameOriginPointsOwnPagesAtTheInternalAddress(t *testing.T) {
@@ -97,5 +100,60 @@ func TestRelaxReplayCORP(t *testing.T) {
 	relaxReplayCORP(h)
 	if got := h.Get("Cross-Origin-Resource-Policy"); got != "cross-origin" {
 		t.Fatalf("a looser policy was changed: %q", got)
+	}
+}
+
+func TestPageRequestOnlyForPagesAndFrames(t *testing.T) {
+	for dest, want := range map[string]bool{"": true, "document": true, "iframe": true, "Frame": true, "empty": false, "script": false, "style": false, "image": false} {
+		r := httptest.NewRequest("GET", "https://app.example/x", nil)
+		if dest != "" {
+			r.Header.Set("Sec-Fetch-Dest", dest)
+		}
+		if got := pageRequest(r); got != want {
+			t.Errorf("Sec-Fetch-Dest %q: pageRequest = %v, want %v", dest, got, want)
+		}
+	}
+}
+
+func TestLooksLikeHTMLDocument(t *testing.T) {
+	yes := []string{"<!DOCTYPE html><html><body>x</body></html>", "\xef\xbb\xbf\r\n  <html>", "<HEAD><title>t</title>", "<div>x</div><body>"}
+	no := []string{`"H*=@2AHVhdtq"`, "secret", `{"a":1}`, "", "   ", "<div>fragment</div>"}
+	for _, s := range yes {
+		if !looksLikeHTMLDocument([]byte(s)) {
+			t.Errorf("%q: want document", s)
+		}
+	}
+	for _, s := range no {
+		if looksLikeHTMLDocument([]byte(s)) {
+			t.Errorf("%q: want not a document", s)
+		}
+	}
+}
+
+// CyberArk PVWA's "Show password" answers an XHR with the bare secret as
+// text/html; it must reach the app byte for byte, with no recorder tag.
+func TestWriteProxyResponseLeavesAPIBodiesAlone(t *testing.T) {
+	p := &BrowserProxy{}
+	secret := `"H*=@2AHVhdtq"`
+	hdr := map[string][]string{"Content-Type": {"text/html; charset=utf-8"}}
+	rec := injections{record: true, keystrokes: true, upload: true, download: true}
+
+	for name, inj := range map[string]injections{
+		"xhr":  func() injections { i := rec; i.page = false; return i }(),
+		"page": func() injections { i := rec; i.page = true; return i }(),
+	} {
+		w := httptest.NewRecorder()
+		p.writeProxyResponse(w, tunnel.DialResponse{Status: 200, Header: hdr}, strings.NewReader(secret), inj)
+		if got := w.Body.String(); got != secret {
+			t.Errorf("%s: body = %q, want the secret unchanged", name, got)
+		}
+	}
+
+	w := httptest.NewRecorder()
+	page := rec
+	page.page = true
+	p.writeProxyResponse(w, tunnel.DialResponse{Status: 200, Header: hdr}, strings.NewReader("<html><head></head><body></body></html>"), page)
+	if !strings.Contains(w.Body.String(), "/__captivo/rec.js") {
+		t.Errorf("a real page lost its recorder: %q", w.Body.String())
 	}
 }
