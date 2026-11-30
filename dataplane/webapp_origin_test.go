@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 )
@@ -63,5 +64,24 @@ func TestPlatformCookiesNeverReachTheApp(t *testing.T) {
 	got := filteredCookieHeader(r)
 	if got != "CA11111=app; PreferredCulture=en" {
 		t.Fatalf("cookies forwarded: %q", got)
+	}
+}
+
+func TestRewriteRespLocationsKeepsTheBrowserOnTheProxy(t *testing.T) {
+	cases := []struct{ upstream, loc, want string }{
+		{"https://pam.css.lab/PasswordVault/v10/", "https://pam.css.lab/PasswordVault/v10/", "https://cyberark.acme.cloud.captivo.io/PasswordVault/v10/"},
+		{"https://pam.css.lab/PasswordVault/v10/", "https://PAM.css.lab:443/PasswordVault/v10/logon/cyberark?x=1", "https://cyberark.acme.cloud.captivo.io/PasswordVault/v10/logon/cyberark?x=1"},
+		{"http://10.0.0.5:8080/", "http://10.0.0.5:8080/login", "https://cyberark.acme.cloud.captivo.io/login"},
+		{"https://pam.css.lab/", "/relative/path", "/relative/path"},
+		{"https://pam.css.lab/", "https://login.microsoftonline.com/x", "https://login.microsoftonline.com/x"},
+		{"https://pam.css.lab/", "https://pam.css.lab:8443/other", "https://pam.css.lab:8443/other"},
+	}
+	for _, c := range cases {
+		h := http.Header{}
+		h.Set("Location", c.loc)
+		rewriteRespLocations(h, "cyberark.acme.cloud.captivo.io", c.upstream)
+		if got := h.Get("Location"); got != c.want {
+			t.Errorf("%s via %s: got %q, want %q", c.loc, c.upstream, got, c.want)
+		}
 	}
 }
