@@ -1737,6 +1737,11 @@ button.rs-cell{cursor:pointer;}
 .rc-day{margin-bottom:22px;}
 .rc-dayhead{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:4px 2px 12px;}
 .rc-dayhead i{flex:1;height:1px;background:var(--line);}
+.rc-daycheck{width:16px;height:16px;accent-color:var(--p);cursor:pointer;margin:0;}
+.rc-dates{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--muted);}
+.rc-dates input[type=date]{height:42px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--radius);background:var(--field);color:var(--fg);font:inherit;font-size:14px;}
+.rc-selall{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);cursor:pointer;white-space:nowrap;}
+.rc-selall input{width:16px;height:16px;accent-color:var(--p);margin:0;}
 .rc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:14px;}
 .rc-card{display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:visible;transition:border-color .15s,box-shadow .15s;min-width:0;}
 .rc-card:hover{border-color:rgba(var(--p-rgb),.45);box-shadow:0 22px 44px -30px rgba(0,0,0,.6);}
