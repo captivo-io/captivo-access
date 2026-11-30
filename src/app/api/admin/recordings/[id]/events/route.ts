@@ -4,7 +4,8 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { fetchFromHolders, isFailure } from "@/lib/recording/holders";
 import { assembleEvents } from "@/lib/recording/assemble";
-import { rewriteReplayFonts } from "@/lib/recording/replay-assets";
+import { rewriteReplayAssets } from "@/lib/recording/replay-assets";
+import { managerBaseUrlFromHeaders } from "@/lib/url";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
  * a named reason -- never an empty 200. An empty event list renders as "the session
  * happened and nothing was captured", which is a different and wrong claim.
  */
-export const GET = withTenantRoute(async (_req: Request, { params }: { params: Promise<{ id: string }> }) => {
+export const GET = withTenantRoute(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const admin = await getCurrentUser();
   if (!admin) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -46,9 +47,10 @@ export const GET = withTenantRoute(async (_req: Request, { params }: { params: P
   const raw = Buffer.from(await new Response(got.body).arrayBuffer());
   // The connector already decrypted and ordered the chunks, so what arrives is the
   // concatenated plaintext of the rrweb batches.
-  // Fonts on the app's host cannot be loaded from the console (CORS, no
-  // cookies); point them at the console's own asset route.
-  const events = rewriteReplayFonts(assembleEvents(raw), rec.host ?? "", rec.id);
+  // Fonts and un-inlined stylesheets on the app's host cannot be loaded from
+  // the console (CORS, no cookies); point them at the console's asset route.
+  const origin = managerBaseUrlFromHeaders(req.headers, { fallbackOrigin: new URL(req.url).origin });
+  const events = rewriteReplayAssets(assembleEvents(raw), { host: rec.host ?? "", id: rec.id, origin });
 
   return NextResponse.json({ id: rec.id, startedAt: rec.startedAt, events });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });

@@ -2,7 +2,8 @@ import { request as httpRequest } from "node:http";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
-import { isReplayFontUrl } from "@/lib/recording/replay-assets";
+import { isReplayFontUrl, isReplayStyleUrl, rewriteCss, type ReplayAssetKind } from "@/lib/recording/replay-assets";
+import { managerBaseUrlFromHeaders } from "@/lib/url";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { clientIp } from "@/lib/request-ip";
 
@@ -10,12 +11,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * A font used by a replayed web recording, served from the console's own
- * origin (see lib/recording/replay-assets.ts for why).
+ * A font or stylesheet used by a replayed web recording, served from the
+ * console's own origin (see lib/recording/replay-assets.ts for why).
  *
  * Only for someone who may watch recordings, only for this recording, and only
- * for a font file on the recording's own app host. The font is fetched through
- * the browser proxy with the viewer's own cookies, so the proxy makes its usual
+ * for a file on the recording's own app host: a font file, or a response the
+ * app itself labels text/css (so this never hands back the app's pages). A
+ * stylesheet's own URLs are rewritten so its fonts come here too. The file is
+ * fetched through the browser proxy with the viewer's own cookies, so the proxy makes its usual
  * access decision for that person; nothing here widens who can reach the app.
  */
 const PROXY = (() => {
@@ -35,17 +38,22 @@ export const GET = withTenantRoute(async (req: Request, { params }: { params: Pr
   const rec = await db.sessionRecording.findUnique({ where: { id }, select: { host: true, format: true } });
   if (!rec || rec.format !== "RRWEB" || !rec.host) return new Response(null, { status: 404 });
 
-  const u = new URL(req.url).searchParams.get("u") ?? "";
-  if (!isReplayFontUrl(u, rec.host)) return new Response(null, { status: 400 });
+  const q = new URL(req.url).searchParams;
+  const kind: ReplayAssetKind = q.get("k") === "style" ? "style" : "font";
+  const u = q.get("u") ?? "";
+  if (!(kind === "font" ? isReplayFontUrl(u, rec.host) : isReplayStyleUrl(u, rec.host))) {
+    return new Response(null, { status: 400 });
+  }
   const target = new URL(u);
+  const host = rec.host;
 
-  const consoleOrigin = new URL(req.url).origin;
+  const consoleOrigin = managerBaseUrlFromHeaders(req.headers, { fallbackOrigin: new URL(req.url).origin });
   const headers: Record<string, string> = {
     host: rec.host,
-    accept: "*/*",
+    accept: kind === "style" ? "text/css,*/*;q=0.1" : "*/*",
     // Marks this as the recording player's subresource (dataplane replayAsset):
     // audited as a replay, not as the viewer using the app.
-    "sec-fetch-dest": "font",
+    "sec-fetch-dest": kind,
     referer: `${consoleOrigin}/admin/recordings/${id}`,
     "x-forwarded-proto": "https",
   };
@@ -81,12 +89,21 @@ export const GET = withTenantRoute(async (req: Request, { params }: { params: Pr
         });
         res.on("end", () => {
           const type = String(res.headers["content-type"] || "application/octet-stream");
-          resolve(new Response(Buffer.concat(chunks), {
-            status: 200,
-            headers: { "content-type": type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
-          }));
+          const cache = { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" };
+          if (kind === "font") {
+            resolve(new Response(Buffer.concat(chunks), { status: 200, headers: { "content-type": type, ...cache } }));
+            return;
+          }
+          if (!/^text\/css\b/i.test(type)) {
+            resolve(new Response(null, { status: 404 }));
+            return;
+          }
+          const css = rewriteCss(Buffer.concat(chunks).toString("utf8"), { host, id, origin: consoleOrigin }, target.href);
+          resolve(new Response(css, { status: 200, headers: { "content-type": "text/css; charset=utf-8", ...cache } }));
         });
         res.on("error", () => resolve(new Response(null, { status: 502 })));
+        // Destroyed over the size cap: no "end" follows (a later resolve is a no-op).
+        res.on("close", () => resolve(new Response(null, { status: 502 })));
       },
     );
     up.on("timeout", () => up.destroy(new Error("timeout")));
