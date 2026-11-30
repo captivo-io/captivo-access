@@ -4,7 +4,7 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { isReplayFontUrl, isReplayStyleUrl, rewriteCss, type ReplayAssetKind } from "@/lib/recording/replay-assets";
 import { managerBaseUrlFromHeaders } from "@/lib/url";
-import { withTenantRoute } from "@/lib/tenant/request";
+import { inTenant, withDeferredTenantRoute } from "@/lib/tenant/request";
 import { clientIp } from "@/lib/request-ip";
 
 export const runtime = "nodejs";
@@ -20,6 +20,11 @@ export const dynamic = "force-dynamic";
  * stylesheet's own URLs are rewritten so its fonts come here too. The file is
  * fetched through the browser proxy with the viewer's own cookies, so the proxy makes its usual
  * access decision for that person; nothing here widens who can reach the app.
+ *
+ * The check runs in a tenant scope; the fetch runs outside one. The scope is a
+ * transaction with a 5 s budget, and a replay asks for every font and sheet at
+ * once through the app's connector: holding a pooled connection across that
+ * wait expired the transaction and the asset came back as a 500.
  */
 const PROXY = (() => {
   const explicit = process.env.DATAPLANE_PROXY_URL;
@@ -29,14 +34,18 @@ const PROXY = (() => {
   return u;
 })();
 
-export const GET = withTenantRoute(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const admin = await getCurrentUser();
-  if (!admin) return new Response(null, { status: 401 });
-  if (!can(admin.role, "configure")) return new Response(null, { status: 403 });
-
+export const GET = withDeferredTenantRoute(async (tenantId, req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const { id } = await params;
-  const rec = await db.sessionRecording.findUnique({ where: { id }, select: { host: true, format: true } });
-  if (!rec || rec.format !== "RRWEB" || !rec.host) return new Response(null, { status: 404 });
+  const gate = await inTenant(tenantId, async () => {
+    const admin = await getCurrentUser();
+    if (!admin) return { status: 401 } as const;
+    if (!can(admin.role, "configure")) return { status: 403 } as const;
+    const rec = await db.sessionRecording.findUnique({ where: { id }, select: { host: true, format: true } });
+    if (!rec || rec.format !== "RRWEB" || !rec.host) return { status: 404 } as const;
+    return { status: 200, host: rec.host } as const;
+  });
+  if (gate.status !== 200) return new Response(null, { status: gate.status });
+  const rec = { host: gate.host };
 
   const q = new URL(req.url).searchParams;
   const kind: ReplayAssetKind = q.get("k") === "style" ? "style" : "font";
