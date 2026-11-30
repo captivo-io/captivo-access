@@ -268,6 +268,7 @@ type BrowserProxy struct {
 
 func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	host := forwardedHost(r)
+	start := time.Now()
 
 	// 1. Session: a person's cookie, or an agent's token in its own header (an
 	// agent calls the app's API through here; the app's Authorization header stays its own).
@@ -402,6 +403,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 4. Stream through the connector.
+	checked := time.Now()
 	sess := p.reg.Get(connectorID)
 	if sess == nil || sess.mux == nil {
 		errorPage(w, http.StatusBadGateway, "Application unavailable", "The connector for this application is offline.", "Try again shortly, or contact your administrator.")
@@ -423,18 +425,13 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload, page: pageRequest(r),
 		origin: newOriginRewriter(upstream, host)}
-	if inj.any() {
-		// Force uncompressed HTML from the upstream so the response-path
-		// injection below can buffer, modify, and recompute Content-Length
-		// without also having to decompress it. (Only recording asked for
-		// this before, so a compressing app lost the clipboard guard and the
-		// watermark.)
-		reqHeaders["Accept-Encoding"] = []string{"identity"}
-	} else {
-		// Only a coding the proxy can open again, so a body naming the app's
-		// internal address can still be rewritten (originRewriter).
-		reqHeaders["Accept-Encoding"] = []string{upstreamAcceptEncoding(r.Header.Get("Accept-Encoding"))}
-	}
+	// Ask the app only for a coding the proxy can open again: a page still gets
+	// the recorder and the guards, and a body naming the app's internal address
+	// can still be rewritten. Everything the proxy leaves alone then crosses the
+	// tunnel and reaches the browser compressed. (Recording used to force
+	// identity for every response: an 8.6 MB script crossed uncompressed.)
+	reqHeaders["Accept-Encoding"] = []string{upstreamAcceptEncoding(r.Header.Get("Accept-Encoding"))}
+	inj.clientGzip = acceptsGzip(r.Header.Get("Accept-Encoding"))
 	dr := tunnel.DialRequest{
 		UpstreamUrl:        upstream,
 		Method:             r.Method,
@@ -469,6 +466,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
+	answered := time.Now()
 	var resp tunnel.DialResponse
 	if err := json.Unmarshal(respBytes, &resp); err != nil {
 		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
@@ -497,7 +495,9 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	body := tunnel.NewBodyReader(st)
 	written := p.writeProxyResponse(w, resp, body, inj)
-	accessLog(userID, siteID, host, r.Method, r.URL.Path, resp.Status, written)
+	accessLog(userID, siteID, host, r.Method, r.URL.Path, resp.Status, written, requestTimes{
+		check: checked.Sub(start), app: answered.Sub(checked), body: time.Since(answered),
+	})
 	if uploads != nil {
 		for _, f := range uploads() {
 			p.audit.Enqueue(webTransferEvent(true, true, f, userID, siteID, host, r))
@@ -626,8 +626,13 @@ func (p *BrowserProxy) writeProxyResponse(w http.ResponseWriter, resp tunnel.Dia
 	if !changed {
 		return asIs()
 	}
-	if coding != "" {
-		w.Header().Del("Content-Encoding")
+	w.Header().Del("Content-Encoding")
+	if inj.clientGzip {
+		if z, ok := gzipBody(buf); ok {
+			buf = z
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Add("Vary", "Accept-Encoding")
+		}
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(buf)))
 	w.WriteHeader(resp.Status)
@@ -689,6 +694,8 @@ type injections struct {
 	page               bool // the browser is opening a page or frame (pageRequest)
 	// origin rewrites the app's internal address in text bodies; nil for none.
 	origin *originRewriter
+	// clientGzip: the browser takes gzip, so a body the proxy changed goes back compressed.
+	clientGzip bool
 }
 
 // pageRequest reports whether r is the browser loading a page or a frame, the
@@ -1104,9 +1111,16 @@ func firstHop(xff string) string {
 // accessLog emits one structured line per proxied request. log's default
 // flags prefix it with a date/time, giving lines of the shape:
 // "2026/01/02 15:04:05 user=<id> site=<id> host=<h> method=<m> path=<p> status=<s> bytes=<n>".
-func accessLog(userID, siteID, host, method, path string, status int, bytes int64) {
-	log.Printf("user=%s site=%s host=%s method=%s path=%s status=%d bytes=%d",
-		userID, siteID, host, method, path, status, bytes)
+// requestTimes splits where a proxied request spent its time: check is the
+// session, site and access decision; app is from asking the connector to the
+// app's response headers (the tunnel both ways and the app's own work); body
+// is sending the response on to the browser.
+type requestTimes struct{ check, app, body time.Duration }
+
+func accessLog(userID, siteID, host, method, path string, status int, bytes int64, t requestTimes) {
+	log.Printf("user=%s site=%s host=%s method=%s path=%s status=%d bytes=%d ms=%d check_ms=%d app_ms=%d body_ms=%d",
+		userID, siteID, host, method, path, status, bytes,
+		(t.check + t.app + t.body).Milliseconds(), t.check.Milliseconds(), t.app.Milliseconds(), t.body.Milliseconds())
 }
 
 // platformCookie reports whether a cookie belongs to the Captivo sites rather

@@ -794,7 +794,10 @@ flowchart TD
   one long connection, so the data-plane re-checks it every minute: the sign-in
   (expired, ended, idle), the user, the grant (expiry, schedule window,
   revocation) and the vendor IP allowlist, the same checks a web app gets on
-  every request. When access no longer holds the session is closed, the reason
+  every request. (A page loads dozens of requests at once, so the data plane
+  reuses a yes for up to 5 seconds and asks once for a burst: a sign-out or a
+  revocation reaches a web app within those 5 seconds. A no, an unknown address
+  or an unanswered check is never reused.) When access no longer holds the session is closed, the reason
   is written to the audit log, and the vendor's page says why. A web app's own
   long-lived WebSockets are re-checked the same way. If the control plane cannot
   be reached, nothing is cut.
