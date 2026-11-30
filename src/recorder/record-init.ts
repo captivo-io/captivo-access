@@ -77,8 +77,14 @@ type RRWebEvent = { type?: number };
       let seen = false;
       try { seen = sessionStorage.getItem("__captivo_rec_seen") === "1"; sessionStorage.setItem("__captivo_rec_seen", "1"); } catch { /* ignore */ }
       if (seen) compact(); else { expanded(); setTimeout(compact, 6000); }
+      // A page the app shows inside its own frame (CyberArk PVWA's content
+      // pane) runs this script too; the notice belongs to the window the
+      // person sees, so a framed page never shows a second one. A frame we
+      // cannot inspect counts as framed.
+      let framed = true;
+      try { framed = window.self !== window.top; } catch { /* cross-origin parent */ }
       const mount = () => { if (document.body) document.body.appendChild(badge); };
-      if (document.body) mount(); else addEventListener("DOMContentLoaded", mount);
+      if (!framed) { if (document.body) mount(); else addEventListener("DOMContentLoaded", mount); }
     } catch { /* never break the app */ }
 
     let buf: RRWebEvent[] = [];
