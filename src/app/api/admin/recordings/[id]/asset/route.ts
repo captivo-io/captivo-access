@@ -1,0 +1,96 @@
+import { request as httpRequest } from "node:http";
+import { getCurrentUser } from "@/lib/current-user";
+import { can } from "@/lib/auth/roles";
+import { db } from "@/lib/db";
+import { isReplayFontUrl } from "@/lib/recording/replay-assets";
+import { withTenantRoute } from "@/lib/tenant/request";
+import { clientIp } from "@/lib/request-ip";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+/**
+ * A font used by a replayed web recording, served from the console's own
+ * origin (see lib/recording/replay-assets.ts for why).
+ *
+ * Only for someone who may watch recordings, only for this recording, and only
+ * for a font file on the recording's own app host. The font is fetched through
+ * the browser proxy with the viewer's own cookies, so the proxy makes its usual
+ * access decision for that person; nothing here widens who can reach the app.
+ */
+const PROXY = (() => {
+  const explicit = process.env.DATAPLANE_PROXY_URL;
+  if (explicit) return new URL(explicit);
+  const u = new URL(process.env.DATAPLANE_URL || "http://access-dataplane:3102");
+  u.port = "3103";
+  return u;
+})();
+
+export const GET = withTenantRoute(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const admin = await getCurrentUser();
+  if (!admin) return new Response(null, { status: 401 });
+  if (!can(admin.role, "configure")) return new Response(null, { status: 403 });
+
+  const { id } = await params;
+  const rec = await db.sessionRecording.findUnique({ where: { id }, select: { host: true, format: true } });
+  if (!rec || rec.format !== "RRWEB" || !rec.host) return new Response(null, { status: 404 });
+
+  const u = new URL(req.url).searchParams.get("u") ?? "";
+  if (!isReplayFontUrl(u, rec.host)) return new Response(null, { status: 400 });
+  const target = new URL(u);
+
+  const consoleOrigin = new URL(req.url).origin;
+  const headers: Record<string, string> = {
+    host: rec.host,
+    accept: "*/*",
+    // Marks this as the recording player's subresource (dataplane replayAsset):
+    // audited as a replay, not as the viewer using the app.
+    "sec-fetch-dest": "font",
+    referer: `${consoleOrigin}/admin/recordings/${id}`,
+    "x-forwarded-proto": "https",
+  };
+  const cookie = req.headers.get("cookie");
+  if (cookie) headers.cookie = cookie;
+  // The viewer's address, so the proxy's source-IP rules see the person, not the console.
+  const ip = clientIp(req.headers);
+  if (ip) Object.assign(headers, { "x-forwarded-for": ip });
+
+  return await new Promise<Response>((resolve) => {
+    const up = httpRequest(
+      {
+        hostname: PROXY.hostname,
+        port: PROXY.port || 80,
+        path: target.pathname + target.search,
+        method: "GET",
+        headers,
+        timeout: 15_000,
+      },
+      (res) => {
+        const status = res.statusCode ?? 502;
+        if (status !== 200) {
+          res.resume();
+          resolve(new Response(null, { status: status === 304 ? 304 : 404 }));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        let size = 0;
+        res.on("data", (c: Buffer) => {
+          size += c.length;
+          if (size > 10 * 1024 * 1024) { res.destroy(); return; }
+          chunks.push(c);
+        });
+        res.on("end", () => {
+          const type = String(res.headers["content-type"] || "application/octet-stream");
+          resolve(new Response(Buffer.concat(chunks), {
+            status: 200,
+            headers: { "content-type": type, "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },
+          }));
+        });
+        res.on("error", () => resolve(new Response(null, { status: 502 })));
+      },
+    );
+    up.on("timeout", () => up.destroy(new Error("timeout")));
+    up.on("error", () => resolve(new Response(null, { status: 502 })));
+    up.end();
+  });
+});
