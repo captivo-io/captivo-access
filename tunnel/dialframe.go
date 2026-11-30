@@ -10,6 +10,11 @@ type DialRequest struct {
 	Path               string              `json:"path"`
 	Header             map[string][]string `json:"header,omitempty"`
 	InsecureSkipVerify bool                `json:"insecureSkipVerify,omitempty"`
+	// Host, when set, is the Host header the app is sent instead of its
+	// internal address's (the resource's "Send the public address" setting).
+	// The connection and its certificate check still go to the internal
+	// address. A connector before 2.91.8 ignores it.
+	Host string `json:"host,omitempty"`
 }
 
 // DialResponse is the control frame returned in reply to a DialRequest,

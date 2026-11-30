@@ -245,11 +245,16 @@ type siteRoute struct {
 	ClipboardMode                           string
 	FileTransferMode                        string // allow | no_upload | no_download | none
 	InsecureSkipVerify                      bool
-	RecordSessions                          bool
-	Gateway                                 bool
-	ConsentRequired                         bool
-	Watermark                               bool
-	Keystrokes                              bool
+	// SendPublicHost: the app is sent the public host as its Host header
+	// (the resource's "Send the public address" setting), so it knows itself
+	// by the address people use. CyberArk PVWA refuses a return address that
+	// is not on its own host, and builds its links from it.
+	SendPublicHost  bool
+	RecordSessions  bool
+	Gateway         bool
+	ConsentRequired bool
+	Watermark       bool
+	Keystrokes      bool
 }
 
 // BrowserProxy is the browser-facing identity-aware reverse proxy: it
@@ -370,7 +375,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// WebSocket upgrades take a dedicated raw-relay path — they must branch
 	// here, before sanitizeReqHeaders strips the Upgrade/Connection headers.
 	if isWebSocketUpgrade(r) {
-		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, gateway, email)
+		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email)
 		return
 	}
 
@@ -417,7 +422,11 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer st.Close() // also unblocks a still-running WriteBody goroutine below
 
 	reqHeaders := sanitizeReqHeaders(r, host)
-	rewriteSameOrigin(reqHeaders, host, upstream)
+	// An app told its public address checks Origin and Referer against that
+	// address, so they reach it as the browser sent them.
+	if !site.SendPublicHost {
+		rewriteSameOrigin(reqHeaders, host, upstream)
+	}
 	setGatewayIdentity(reqHeaders, gateway, email)
 	watermarkText := ""
 	if watermark && !gateway {
@@ -438,6 +447,9 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Path:               r.URL.RequestURI(),
 		Header:             reqHeaders,
 		InsecureSkipVerify: insecureSkipVerify,
+	}
+	if site.SendPublicHost {
+		dr.Host = host
 	}
 	reqBytes, err := json.Marshal(dr)
 	if err != nil {

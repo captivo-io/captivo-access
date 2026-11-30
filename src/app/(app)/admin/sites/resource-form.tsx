@@ -74,6 +74,8 @@ export interface ResourceInitial {
   upstreamUrl: string;
   description: string;
   insecureSkipVerify: boolean;
+  /** Web apps: the app is sent its public host (needs connector 2.91.8). */
+  sendPublicHost?: boolean;
   recordSessions: boolean;
   keystrokeLogging: boolean;
   nativeRdp: boolean;
@@ -252,6 +254,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
   const [addrTouched, setAddrTouched] = useState(false);
   const [probe, setProbe] = useState<Probe>({ state: "idle" });
   const [insecure, setInsecure] = useState(site?.insecureSkipVerify ?? false);
+  const [sendPublicHost, setSendPublicHost] = useState(site?.sendPublicHost ?? false);
   const [username, setUsername] = useState(vault?.username ?? "");
   const [secret, setSecret] = useState("");
   // Keep the saved password when the address, user name or connector changes: the connector seals it again for the new target.
@@ -540,6 +543,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
         upstreamUrl: cred || isTunnel ? undefined : addr,
         description: description.trim() || undefined,
         insecureSkipVerify: https && insecure,
+        sendPublicHost: kind === "web" && sendPublicHost,
         recordSessions: record, keystrokeLogging: keystrokes,
         nativeRdp: nativeRdpOn,
         nativeSsh: nativeSshOn,
@@ -602,6 +606,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
   }
   if (moderatedOn) chips.push({ text: "Moderator required", tone: "warn" });
   if (https && insecure) chips.push({ text: "TLS verification off", tone: "warn" });
+  if (kind === "web" && sendPublicHost) chips.push({ text: "Sends the public address", tone: "p" });
   if (!isDb && !isTunnel && !isKube && (watermark === "on" || (watermark === "inherit" && ctx.watermarkDefault))) chips.push({ text: "Watermark", tone: "violet" });
   if (!isDb && !isTunnel && !isKube && clipboard !== "inherit") chips.push({ text: `Clipboard: ${CLIP.find(([v]) => v === clipboard)?.[1]}`, tone: "p" });
   if (!isDb && !isTunnel && !isKube && ftMode !== "inherit") chips.push({ text: `Files: ${FT.find(([v]) => v === ftMode)?.[1]}`, tone: "p" });
@@ -743,6 +748,15 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
               <input type="checkbox" checked={insecure} onChange={(e) => setInsecure(e.target.checked)} />
               <span><b>Allow a self-signed certificate</b>
                 <span className="cell-sub">{insecure ? "Certificate checks are off for this resource. You're not protected against a man in the middle." : "Only for an internal app whose certificate isn't from a public authority."}</span></span>
+            </label>
+          )}
+          {kind === "web" && (
+            <label className="rf-check-card">
+              <input type="checkbox" checked={sendPublicHost} onChange={(e) => setSendPublicHost(e.target.checked)} />
+              <span><b>Send the public address to the app</b>
+                <span className="cell-sub">{sendPublicHost
+                  ? "The app is told it is reached at its Captivo address, and builds its links and checks with it. If the app stops answering, it only accepts its internal name: turn this off. Needs connector 2.91.8."
+                  : "For an app that rejects or rewrites links to its own address (CyberArk PVWA). Leave off unless the app needs it."}</span></span>
             </label>
           )}
           {isKube && (

@@ -143,6 +143,12 @@ describe("validateSiteInput", () => {
     expect(validateSiteInput({ ...b }, { ...base, isolationEnabled: true }))
       .toMatchObject({ ok: true, mode: "ISOLATED" });
   });
+  it("web app: sends its public address only when asked", () => {
+    const b = { accessMode: "TRANSPARENT", connectorId: "c", name: "PVWA", hostname: "pvwa", upstreamUrl: "https://pam.lab/PasswordVault/" };
+    expect(validateSiteInput(b, cloud)).toMatchObject({ ok: true, sendPublicHost: false });
+    expect(validateSiteInput({ ...b, sendPublicHost: "yes" }, cloud)).toMatchObject({ ok: true, sendPublicHost: false });
+    expect(validateSiteInput({ ...b, sendPublicHost: true }, cloud)).toMatchObject({ ok: true, sendPublicHost: true });
+  });
   it("ISOLATED: insecureSkipVerify defaults false, true when set", () => {
     const b = { connectorId: "c1", name: "Wiki", accessMode: "ISOLATED", upstreamUrl: "https://wiki.internal" };
     expect(validateSiteInput(b, base)).toMatchObject({ ok: true, insecureSkipVerify: false });

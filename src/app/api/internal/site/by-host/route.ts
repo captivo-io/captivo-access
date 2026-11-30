@@ -32,7 +32,7 @@ async function handler(req: NextRequest) {
   // this lookup runs already scoped in cloud (RLS) via the ambient `db`.
   const site = await db.site.findFirst({
     where: { hostname },
-    select: { id: true, ...siteRoutingSelect, upstreamUrl: true, insecureSkipVerify: true, recordSessions: true, clipboardMode: true, accessMode: true, watermark: true, keystrokeLogging: true, fileTransferMode: true },
+    select: { id: true, ...siteRoutingSelect, upstreamUrl: true, insecureSkipVerify: true, sendPublicHost: true, recordSessions: true, clipboardMode: true, accessMode: true, watermark: true, keystrokeLogging: true, fileTransferMode: true },
   });
   if (!site) return NextResponse.json({ error: "no_site" }, { status: 404 });
 
@@ -45,6 +45,8 @@ async function handler(req: NextRequest) {
     tenantId: currentTenantId(),
     upstreamUrl: site.upstreamUrl,
     insecureSkipVerify: site.insecureSkipVerify,
+    // Web apps only: the app is sent its public host (lib/site/validate.ts).
+    sendPublicHost: site.accessMode === "TRANSPARENT" && site.sendPublicHost,
     // Runtime-gated, not just the per-Site toggle: if RECORDING_ENABLED is
     // turned off after a Site was configured to record, the dataplane must
     // stop injecting the recorder script and stripping CSP immediately.
