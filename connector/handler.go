@@ -533,6 +533,7 @@ func handleDial(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		}
 		req.Header.Del("Content-Length") // Go emits Content-Length from req.ContentLength
 	}
+	req.Host = hostHeader(dr.Host, target.Host)
 	if connectionBoundAuth(req.Header) {
 		req.Close = true
 	}
@@ -645,7 +646,7 @@ func handleWS(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	// the validated, host-less path+query.
 	var b strings.Builder
 	b.WriteString("GET " + target.RequestURI() + " HTTP/1.1\r\n")
-	b.WriteString("Host: " + base.Host + "\r\n")
+	b.WriteString("Host: " + hostHeader(wr.Host, base.Host) + "\r\n")
 	for k, vs := range wr.Header {
 		if strings.EqualFold(k, "Host") {
 			continue
@@ -799,4 +800,21 @@ func writeProbe(st io.Writer, pr tunnel.ProbeResponse) {
 		return
 	}
 	_ = tunnel.WriteFrame(st, b)
+}
+
+// hostHeader is the Host header to send the app: the one the data plane asked
+// for (a resource set to send its public address), else the internal
+// address's own. A value that is not a plain host[:port] is ignored, so it can
+// never add a header line or a path.
+func hostHeader(asked, internal string) string {
+	if asked == "" || len(asked) > 255 {
+		return internal
+	}
+	for _, c := range asked {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == ':' || c == '[' || c == ']' || c == '_'
+		if !ok {
+			return internal
+		}
+	}
+	return asked
 }

@@ -725,7 +725,16 @@ Step by step:
    inside it. **Outside it → 502.** Left unset, the connector dials whatever
    address the Manager routes to it.
 9. **The internal app responds.** Jira (or whatever it is) sees the request and
-   produces its response, as if the user were on the internal network.
+   produces its response, as if the user were on the internal network. The app
+   is reached at its internal address and knows itself by it; where its pages,
+   scripts, JSON or redirects name that address, the proxy points them back at
+   the public one. An app that checks its own links against the address it is
+   called by (CyberArk PVWA refuses a return address on another host) can
+   instead be told the public address: the resource's **Send the public
+   address to the app** setting sends it as the `Host` header, while the
+   connection and its certificate check still go to the internal address. It
+   is off by default, since some servers answer only to their internal name,
+   and needs connector 2.91.8.
 10. **The response flows back** — connector → tunnel → proxy → Caddy → browser.
     The user sees Jira. They never "entered" the network; they only spoke to the
     one app they're allowed to, from behind the gates.

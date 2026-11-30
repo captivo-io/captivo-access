@@ -69,7 +69,7 @@ func wsRequestHeaders(r *http.Request, host string) map[string][]string {
 // the tunnel handshake first (so a failure needs no hijack), then hijacks the
 // browser connection and raw-relays bytes both directions until either side
 // closes. Two audit events bracket the session.
-func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, connectorID, siteID, userID, host, upstream string, insecureSkipVerify, gateway bool, email string) {
+func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, connectorID, siteID, userID, host, upstream string, insecureSkipVerify, sendPublicHost, gateway bool, email string) {
 	sess := p.reg.Get(connectorID)
 	if sess == nil || sess.mux == nil {
 		http.Error(w, "connector offline", http.StatusBadGateway)
@@ -83,7 +83,9 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 	defer st.Close()
 
 	hdr := wsRequestHeaders(r, host)
-	rewriteSameOrigin(hdr, host, upstream)
+	if !sendPublicHost {
+		rewriteSameOrigin(hdr, host, upstream)
+	}
 	setGatewayIdentity(hdr, gateway, email)
 
 	wr := tunnel.WsDialRequest{
@@ -92,6 +94,9 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 		Path:               r.URL.RequestURI(),
 		Header:             hdr,
 		InsecureSkipVerify: insecureSkipVerify,
+	}
+	if sendPublicHost {
+		wr.Host = host
 	}
 	reqBytes, err := json.Marshal(wr)
 	if err != nil {

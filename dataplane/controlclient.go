@@ -337,6 +337,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		TenantID           string           `json:"tenantId"`
 		UpstreamUrl        string           `json:"upstreamUrl"`
 		InsecureSkipVerify bool             `json:"insecureSkipVerify"`
+		SendPublicHost     bool             `json:"sendPublicHost"`
 		RecordSessions     bool             `json:"recordSessions"`
 		ClipboardMode      string           `json:"clipboardMode"`
 		FileTransferMode   string           `json:"fileTransferMode"`
@@ -365,6 +366,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ClipboardMode:      out.ClipboardMode,
 		FileTransferMode:   out.FileTransferMode,
 		InsecureSkipVerify: out.InsecureSkipVerify,
+		SendPublicHost:     out.SendPublicHost,
 		RecordSessions:     out.RecordSessions,
 		Gateway:            out.AccessMode == "GATEWAY",
 		ConsentRequired:    out.ConsentRequired,

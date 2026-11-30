@@ -20,6 +20,7 @@ export type SiteValidation =
       upstreamUrl: string;
       description: string | null;
       insecureSkipVerify: boolean;
+      sendPublicHost: boolean;
       clipboardMode: string | null;
       recordSessions: boolean;
       keystrokeLogging: boolean;
@@ -276,6 +277,7 @@ export function validateSiteInput(
     upstreamUrl,
     description,
     insecureSkipVerify: body.insecureSkipVerify === true,
+    sendPublicHost: body.sendPublicHost === true,
     clipboardMode,
     recordSessions,
     keystrokeLogging: recordSessions && body.keystrokeLogging === true,

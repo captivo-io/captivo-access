@@ -31,6 +31,7 @@ type fakeControl struct {
 	siteID, connID, tenantID, upstream string
 	clipboardMode                      string
 	insecureSkipVerify                 bool
+	sendPublicHost                     bool
 	recordSessions                     bool
 	gateway                            bool
 	consentRequired                    bool
@@ -68,7 +69,7 @@ func (f *fakeControl) SiteByHost(string) (siteRoute, error) {
 		SiteID: f.siteID, ConnectorID: f.connID, TenantID: f.tenantID, Upstream: f.upstream,
 		ClipboardMode: f.clipboardMode, FileTransferMode: ft, InsecureSkipVerify: f.insecureSkipVerify,
 		RecordSessions: f.recordSessions, Gateway: f.gateway, ConsentRequired: f.consentRequired,
-		Watermark: f.watermark, Keystrokes: f.keystrokes,
+		Watermark: f.watermark, Keystrokes: f.keystrokes, SendPublicHost: f.sendPublicHost,
 	}, f.siteErr
 }
 

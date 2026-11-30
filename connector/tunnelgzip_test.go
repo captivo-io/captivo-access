@@ -221,3 +221,36 @@ func TestQuietLogDropsOnlyTheIdleChannelNotice(t *testing.T) {
 		t.Fatalf("log = %q", b.String())
 	}
 }
+
+// The app gets the Host the data plane asked for, or its internal one; a value
+// that is not a plain host[:port] is never sent.
+func TestConnectorSendsTheAskedHost(t *testing.T) {
+	var got string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { got = r.Host }))
+	defer upstream.Close()
+	dp, conn := pairedSessions(t)
+	go serveStreams(conn, openMatcher(t), testStore(t))
+	internal := strings.TrimPrefix(upstream.URL, "http://")
+
+	for asked, want := range map[string]string{
+		"":                      internal,
+		"pvwa.acme.test":        "pvwa.acme.test",
+		"pvwa.acme.test:8443":   "pvwa.acme.test:8443",
+		"evil\r\nX-Injected: 1": internal,
+		"pvwa.acme.test/../x":   internal,
+	} {
+		st, err := dp.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(tunnel.DialRequest{UpstreamUrl: upstream.URL, Method: "GET", Path: "/", Host: asked})
+		_ = tunnel.WriteFrame(st, b)
+		_ = tunnel.WriteBody(st, bytes.NewReader(nil))
+		_, _ = tunnel.ReadFrame(st)
+		_, _ = io.ReadAll(tunnel.NewBodyReader(st))
+		st.Close()
+		if got != want {
+			t.Errorf("asked %q: app saw Host %q, want %q", asked, got, want)
+		}
+	}
+}

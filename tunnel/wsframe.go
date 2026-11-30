@@ -10,6 +10,8 @@ type WsDialRequest struct {
 	Path               string              `json:"path"`
 	Header             map[string][]string `json:"header,omitempty"`
 	InsecureSkipVerify bool                `json:"insecureSkipVerify,omitempty"`
+	// Host: as DialRequest.Host.
+	Host string `json:"host,omitempty"`
 }
 
 // WsDialResponse is the control frame the connector returns after attempting

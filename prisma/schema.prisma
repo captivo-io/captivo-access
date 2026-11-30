@@ -474,6 +474,10 @@ model Site {
   domainVerifiedAt   DateTime? // set when the custom domain's DNS is verified to point at this server
   upstreamUrl        String?
   insecureSkipVerify Boolean          @default(false)
+  // Web apps: send the app its public host as the Host header instead of the
+  // internal address's, so it knows itself by the address people use (CyberArk
+  // PVWA refuses return addresses not on its own host). Needs connector 2.91.8.
+  sendPublicHost     Boolean          @default(false)
   description        String?
   probedAt           DateTime?
   probeOk            Boolean?
