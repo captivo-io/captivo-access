@@ -5,6 +5,7 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { parseRecordingFilter } from "@/lib/recording/filter";
 import { listRecordings } from "@/lib/recording/query";
+import { erasureWaits } from "@/lib/recording/erasure";
 import { withTenantRoute } from "@/lib/tenant/request";
 
 export const runtime = "nodejs";
@@ -23,6 +24,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
   const users = new Map((await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, email: true } })).map((u) => [u.id, u]));
   const sites = new Map((await db.site.findMany({ where: { id: { in: siteIds } }, select: SITE_TILE_SELECT })).map((s) => [s.id, s]));
 
+  const waits = await erasureWaits(rows.filter((r) => r.purgePendingAt !== null).map((r) => r.id));
   const out = rows.map((r) => ({
     id: r.id,
     startedAt: r.startedAt.toISOString(),
@@ -40,6 +42,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
     protocol: r.protocol,
     truncated: r.truncated,
     purgePending: r.purgePendingAt !== null,
+    purgeWaiting: waits.get(r.id) ?? null,
     videoReady: r.videoReady,
     ticketRef: r.ticketRef,
   }));

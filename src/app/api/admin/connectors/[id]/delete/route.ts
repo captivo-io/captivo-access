@@ -7,6 +7,7 @@ import { canDeleteConnector } from "@/lib/connector/deletion";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
 
 // Body { withResources: true, confirmName } also deletes the revoked
 // connector's resources (and their grants) in the same transaction.
@@ -31,6 +32,9 @@ export const POST = withTenantRoute(async (req: NextRequest, ctx: { params: Prom
   if (!check.ok) return NextResponse.json({ error: check.reason }, { status: check.reason === "confirm_mismatch" ? 400 : 409 });
 
   const siteIds = withSites ? connector.sites.map((s) => s.id) : [];
+  // Its recordings keep naming it, so an erasure waits for it rather than being
+  // confirmed by connectors that never held them.
+  await pinRecordingsToConnectors(siteIds);
   await db.$transaction(async (tx) => {
     if (siteIds.length) await tx.site.deleteMany({ where: { id: { in: siteIds } } }); // cascades their AccessGrant rows
     await tx.connector.delete({ where: { id } });

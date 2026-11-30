@@ -6,6 +6,7 @@ vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (h: unknown) => h }));
 vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => ({ id: "a1", email: "a@x", role: "ADMIN" }) }));
 vi.mock("@/lib/audit/admin", () => ({ recordAdminAction: vi.fn() }));
 vi.mock("@/lib/connector/groups", () => ({ releaseConnectorFromGroups: vi.fn() }));
+vi.mock("@/lib/recording/connector-of", () => ({ pinRecordingsToConnectors: vi.fn(async () => 0) }));
 vi.mock("@/lib/db", () => ({
   db: {
     connector: { findUnique: vi.fn() },

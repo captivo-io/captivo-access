@@ -9,6 +9,8 @@ import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { recordingType, type RecordingType } from "@/lib/recording/filter";
 import type { RecordingKpis } from "@/lib/recording/kpis";
 import { dayKey, dayLabel, hm, useZone } from "../audit/audit-zone";
+import type { ErasureWait } from "@/lib/recording/erasure";
+import { erasureNote } from "@/lib/recording/erasure-note";
 import {
   Thumb, clockOf, copyRecordingLink, downloadRecording, downloadable, fileNameFor, humanBytes, initials,
   protocolLabel, requestErasure, spanOf,
@@ -35,6 +37,8 @@ export interface RecordingRowJSON {
   truncated: boolean;
   /** An erasure was asked for; the card stays until the connector confirms. */
   purgePending: boolean;
+  /** Who the erasure still waits for (erasureWaits); absent right after asking. */
+  purgeWaiting?: ErasureWait | null;
   videoReady: boolean;
   /** The ticket of the grant the session ran under. */
   ticketRef?: string | null;
@@ -355,7 +359,7 @@ function Card({ r, c }: { r: RecordingRowJSON; c: CardCtx }) {
         {!blocked && <span className="rc-len mono">{clockOf(len)}</span>}
         {r.truncated ? <span className="rc-cut">cut short</span> : null}
         {r.purgePending ? (
-          <span className="rc-scrim"><b>Erasure pending</b><span>Removed when its connector confirms</span></span>
+          <span className="rc-scrim"><b>Erasure pending</b><span>{erasureNote(r.purgeWaiting)}</span></span>
         ) : empty ? (
           <span className="rc-scrim"><b>Empty session</b><span>The connection closed at once</span></span>
         ) : (

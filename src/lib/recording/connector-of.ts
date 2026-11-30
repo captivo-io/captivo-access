@@ -59,3 +59,26 @@ async function findHolder(recordingKey: string, format: string): Promise<string 
   }
   return null;
 }
+
+/**
+ * Before resources are deleted: write each one's connector onto its recordings
+ * that do not name one yet. Afterwards nothing else says where those bytes are,
+ * and an erasure of a recording with no known holder has to ask every connector.
+ * Harmless to run ahead of a deletion that then fails: the name is true either way.
+ */
+export async function pinRecordingsToConnectors(siteIds: string[]): Promise<number> {
+  if (siteIds.length === 0) return 0;
+  const sites = await db.site.findMany({
+    where: { id: { in: siteIds } },
+    select: { id: true, connectorId: true },
+  });
+  let n = 0;
+  for (const s of sites) {
+    const res = await db.sessionRecording.updateMany({
+      where: { siteId: s.id, connectorId: { equals: null } },
+      data: { connectorId: s.connectorId },
+    });
+    n += res.count;
+  }
+  return n;
+}

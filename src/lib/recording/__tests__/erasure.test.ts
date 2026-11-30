@@ -17,6 +17,7 @@ vi.mock("@/lib/db", () => ({
   db: {
     sessionRecording: { update, deleteMany, findMany: findManyRec, findUnique },
     site: { findMany: findManySite },
+    connector: { findMany: async () => [] },
   },
 }));
 vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => "t1" }));

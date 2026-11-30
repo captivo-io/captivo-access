@@ -2,6 +2,7 @@ import { siteTile, SITE_TILE_SELECT } from "@/lib/access/grant-rows";
 import { requireAdmin } from "@/lib/current-user";
 import { db } from "@/lib/db";
 import { listRecordings } from "@/lib/recording/query";
+import { erasureWaits } from "@/lib/recording/erasure";
 import { recordingKpis } from "@/lib/recording/kpis";
 import { resolvedRecordingRetentionDays } from "@/lib/settings/platform";
 import { workspaceView } from "@/lib/mobile/views";
@@ -25,6 +26,7 @@ async function AdminRecordingsPageImpl() {
 
   const userMap = new Map(users.map((u) => [u.id, u]));
   const siteMap = new Map(sites.map((s) => [s.id, s]));
+  const waits = await erasureWaits(rows.filter((r) => r.purgePendingAt !== null).map((r) => r.id));
   const initialRows: RecordingRowJSON[] = rows.map((r) => ({
     id: r.id,
     startedAt: r.startedAt.toISOString(),
@@ -42,6 +44,7 @@ async function AdminRecordingsPageImpl() {
     protocol: r.protocol,
     truncated: r.truncated,
     purgePending: r.purgePendingAt !== null,
+    purgeWaiting: waits.get(r.id) ?? null,
     videoReady: r.videoReady,
     ticketRef: r.ticketRef,
   }));

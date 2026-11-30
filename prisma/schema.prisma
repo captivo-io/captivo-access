@@ -985,6 +985,10 @@ model SessionRecording {
   // The carrying connector confirmed an erasure of its own copy. With copies on
   // other members, the row goes only when every holder has confirmed.
   originPurgedAt DateTime?
+  // A recording that names no connector (connectorId null and no site connector):
+  // its erasure is asked of every connector in the workspace, and these are the
+  // ones that confirmed (src/lib/recording/erasure.ts).
+  purgeConfirmedBy String[] @default([])
 
   @@unique([tenantId, recordingKey])
   @@index([siteId])

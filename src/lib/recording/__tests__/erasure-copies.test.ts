@@ -5,8 +5,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * goes with the last one. An early delete would orphan the bytes on the holders
  * that have not confirmed -- nothing would be left to tell them what to erase.
  */
-type Rec = { id: string; recordingKey: string; siteId: string; connectorId: string | null; purgePendingAt: Date | null; originPurgedAt: Date | null; replicas: { connectorId: string; purgedAt: Date | null }[] };
-const s = vi.hoisted(() => ({ recs: [] as Rec[], sites: new Map<string, string | null>() }));
+type Rec = { id: string; recordingKey: string; siteId: string; connectorId: string | null; purgePendingAt: Date | null; originPurgedAt: Date | null; purgeConfirmedBy?: string[]; replicas: { connectorId: string; purgedAt: Date | null }[] };
+const s = vi.hoisted(() => ({ recs: [] as Rec[], sites: new Map<string, string | null>(), connectors: [] as string[] }));
 
 vi.mock("@/lib/db", () => ({
   db: {
@@ -27,6 +27,7 @@ vi.mock("@/lib/db", () => ({
         return { count: 1 };
       },
     },
+    connector: { findMany: async () => s.connectors.map((id) => ({ id })) },
     site: {
       findMany: async () => [...s.sites.entries()].map(([id, connectorId]) => ({ id, connectorId })),
       findUnique: async ({ where }: { where: { id: string } }) => (s.sites.has(where.id) ? { connectorId: s.sites.get(where.id) } : null),
@@ -43,6 +44,7 @@ describe("erasing a recording with copies", () => {
   beforeEach(() => {
     s.recs = [rec()];
     s.sites = new Map([["s1", "A"]]);
+    s.connectors = ["A", "B", "C"];
   });
 
   it("owes the erasure to the original and to every copy", async () => {
@@ -75,9 +77,10 @@ describe("erasing a recording with copies", () => {
     expect(s.recs).toHaveLength(1);
   });
 
-  it("an original that cannot be reached keeps the erasure pending even when every copy confirmed", async () => {
+  it("an original no one names keeps the erasure pending until every connector confirmed, not just the copies", async () => {
     s.recs = [rec({ connectorId: null })];
     s.sites = new Map([["s1", null]]);
+    s.connectors = ["A", "B", "C"];
     await confirmErasures(["k1"], "B");
     expect(await confirmErasures(["k1"], "C")).toBe(0);
     expect(s.recs).toHaveLength(1);
@@ -86,5 +89,51 @@ describe("erasing a recording with copies", () => {
   it("finds the original through the site for an older recording", async () => {
     s.recs = [rec({ connectorId: null, replicas: [] })];
     expect(await confirmErasures(["k1"], "A")).toBe(1);
+  });
+});
+
+describe("erasing a recording no connector is known to hold", () => {
+  // From before 2.46.0, with its resource deleted: neither it nor a site names a connector.
+  const orphan = () => rec({ connectorId: null, siteId: "gone", replicas: [] });
+
+  it("asks every connector in the workspace", async () => {
+    s.recs = [orphan()];
+    s.sites = new Map();
+    s.connectors = ["Home", "Lab"];
+    const got = await pendingErasuresByConnector();
+    expect(got.get("Home")).toEqual(["k1"]);
+    expect(got.get("Lab")).toEqual(["k1"]);
+    expect(await holdersOwing("r1")).toEqual(["Home", "Lab"]);
+  });
+
+  it("is erased only once every connector has confirmed", async () => {
+    s.recs = [orphan()];
+    s.sites = new Map();
+    s.connectors = ["Home", "Lab"];
+    expect(await confirmErasures(["k1"], "Home")).toBe(0);
+    expect(s.recs).toHaveLength(1);
+    expect(s.recs[0].purgeConfirmedBy).toEqual(["Home"]);
+    // Home is not asked again; Lab still owes it.
+    expect((await pendingErasuresByConnector()).get("Home")).toBeUndefined();
+    expect(await holdersOwing("r1")).toEqual(["Lab"]);
+    expect(await confirmErasures(["k1"], "Lab")).toBe(1);
+    expect(s.recs).toHaveLength(0);
+  });
+
+  it("stays pending when the workspace has no connector to ask", async () => {
+    s.recs = [orphan()];
+    s.sites = new Map();
+    s.connectors = [];
+    expect((await pendingErasuresByConnector()).size).toBe(0);
+    expect(s.recs).toHaveLength(1);
+  });
+});
+
+describe("unknownHolderErased", () => {
+  it("needs a confirmation and every current connector", async () => {
+    const { unknownHolderErased } = await import("../erasure");
+    expect(unknownHolderErased([], [])).toBe(false);
+    expect(unknownHolderErased(["A", "B"], ["A"])).toBe(false);
+    expect(unknownHolderErased(["A"], ["A", "removed"])).toBe(true);
   });
 });

@@ -16,6 +16,11 @@ import { currentTenantId } from "@/lib/tenant/context";
  * several connectors, and the erasure is complete only when EVERY holder has
  * confirmed: the original (`originPurgedAt`) and each copy (`RecordingReplica.purgedAt`).
  * The row goes with the last confirmation.
+ *
+ * A recording that names no connector (from before 2.46.0, whose resource was
+ * deleted) has an unknown holder. Its erasure is asked of every connector in the
+ * workspace, each confirmation is kept (`purgeConfirmedBy`; a connector that never
+ * had it confirms too), and the original counts as erased once all of them have.
  */
 
 /** Mark a recording for erasure. Returns false when it does not exist. */
@@ -33,9 +38,10 @@ export async function requestErasure(id: string): Promise<boolean> {
 export async function pendingErasuresByConnector(): Promise<Map<string, string[]>> {
   const pending = await db.sessionRecording.findMany({
     where: { purgePendingAt: { not: null } },
-    select: { recordingKey: true, siteId: true, connectorId: true, originPurgedAt: true, replicas: { select: { connectorId: true, purgedAt: true } } },
+    select: { recordingKey: true, siteId: true, connectorId: true, originPurgedAt: true, purgeConfirmedBy: true, replicas: { select: { connectorId: true, purgedAt: true } } },
   });
   if (pending.length === 0) return new Map();
+  let everyConnector: string[] | null = null;
 
   const sites = await db.site.findMany({
     where: { id: { in: [...new Set(pending.map((p) => p.siteId))] } },
@@ -52,10 +58,14 @@ export async function pendingErasuresByConnector(): Promise<Map<string, string[]
   for (const p of pending) {
     // A connector group's recording is on the member that carried it.
     const connectorId = p.connectorId ?? connectorBySite.get(p.siteId);
-    // A recording whose site or connector is gone can never be confirmed erased.
-    // It stays pending on purpose: silently dropping it would report an erasure
-    // that no one performed.
     if (connectorId && !p.originPurgedAt) owe(connectorId, p.recordingKey);
+    // No connector named: every connector in the workspace is asked. With none
+    // left it stays pending on purpose: silently dropping it would report an
+    // erasure that no one performed.
+    if (!connectorId && !p.originPurgedAt) {
+      everyConnector ??= await workspaceConnectors();
+      for (const c of everyConnector) if (!(p.purgeConfirmedBy ?? []).includes(c)) owe(c, p.recordingKey);
+    }
     // Every member holding a copy owes the erasure too.
     for (const r of p.replicas ?? []) if (!r.purgedAt) owe(r.connectorId, p.recordingKey);
   }
@@ -87,9 +97,10 @@ async function confirmHolder(recordingKeys: string[], connectorId: string): Prom
   const tenantId = currentTenantId();
   const pending = await db.sessionRecording.findMany({
     where: { tenantId, recordingKey: { in: recordingKeys }, purgePendingAt: { not: null } },
-    select: { id: true, siteId: true, connectorId: true, originPurgedAt: true, replicas: { select: { connectorId: true, purgedAt: true } } },
+    select: { id: true, siteId: true, connectorId: true, originPurgedAt: true, purgeConfirmedBy: true, replicas: { select: { connectorId: true, purgedAt: true } } },
   });
   if (pending.length === 0) return 0;
+  let everyConnector: string[] | null = null;
   const sites = await db.site.findMany({
     where: { id: { in: [...new Set(pending.filter((p) => !p.connectorId).map((p) => p.siteId))] } },
     select: { id: true, connectorId: true },
@@ -103,6 +114,16 @@ async function confirmHolder(recordingKeys: string[], connectorId: string): Prom
     if (origin === connectorId && !originDone) {
       await db.sessionRecording.update({ where: { id: rec.id }, data: { originPurgedAt: now } });
       originDone = true;
+    } else if (origin === null && !originDone) {
+      // Unknown holder: this connector has it no more (or never had it). The
+      // original is erased once every connector in the workspace has said so.
+      const confirmed = [...new Set([...(rec.purgeConfirmedBy ?? []), connectorId])];
+      everyConnector ??= await workspaceConnectors();
+      originDone = unknownHolderErased(everyConnector, confirmed);
+      await db.sessionRecording.update({
+        where: { id: rec.id },
+        data: originDone ? { purgeConfirmedBy: confirmed, originPurgedAt: now } : { purgeConfirmedBy: confirmed },
+      });
     }
     await db.recordingReplica.updateMany({ where: { recordingId: rec.id, connectorId, purgedAt: null }, data: { purgedAt: now } });
     const stillOwed = rec.replicas.some((r) => r.connectorId !== connectorId && r.purgedAt === null);
@@ -121,15 +142,33 @@ async function confirmHolder(recordingKeys: string[], connectorId: string): Prom
 export async function holdersOwing(recordingId: string): Promise<string[]> {
   const rec = await db.sessionRecording.findUnique({
     where: { id: recordingId },
-    select: { siteId: true, connectorId: true, originPurgedAt: true, replicas: { select: { connectorId: true, purgedAt: true } } },
+    select: { siteId: true, connectorId: true, originPurgedAt: true, purgeConfirmedBy: true, replicas: { select: { connectorId: true, purgedAt: true } } },
   });
   if (!rec) return [];
   const out: string[] = [];
   let origin = rec.connectorId;
   if (!origin) origin = (await db.site.findUnique({ where: { id: rec.siteId }, select: { connectorId: true } }))?.connectorId ?? null;
   if (origin && !rec.originPurgedAt) out.push(origin);
-  for (const r of rec.replicas) if (!r.purgedAt) out.push(r.connectorId);
+  if (!origin && !rec.originPurgedAt) {
+    for (const c of await workspaceConnectors()) if (!(rec.purgeConfirmedBy ?? []).includes(c)) out.push(c);
+  }
+  for (const r of rec.replicas) if (!r.purgedAt && !out.includes(r.connectorId)) out.push(r.connectorId);
   return out;
+}
+
+/** Every connector of the current workspace, by id. */
+async function workspaceConnectors(): Promise<string[]> {
+  const rows = await db.connector.findMany({ select: { id: true } });
+  return rows.map((c) => c.id);
+}
+
+/**
+ * Whether a recording with no known holder is erased: at least one connector
+ * confirmed, and every connector the workspace has now did. A connector removed
+ * since is not waited for; it can no longer be asked.
+ */
+export function unknownHolderErased(workspace: string[], confirmed: string[]): boolean {
+  return confirmed.length > 0 && workspace.every((c) => confirmed.includes(c));
 }
 
 /**
@@ -144,4 +183,35 @@ export async function trimIndexAfterRetention(retentionDays: number): Promise<nu
     where: { tenantId: currentTenantId(), lastEventAt: { lt: cutoff } },
   });
   return res.count;
+}
+
+/** What a pending erasure is waiting for, as the recordings list shows it. */
+export type ErasureWait = {
+  /** Connectors still to confirm that exist, with when an offline one was last seen. */
+  connectors: { name: string; online: boolean; lastSeenAt: string | null }[];
+  /** Holders still to confirm that were removed from the workspace (they can never confirm). */
+  removed: number;
+};
+
+/** ErasureWait for each of these pending recordings, by recording id. */
+export async function erasureWaits(recordingIds: string[]): Promise<Map<string, ErasureWait>> {
+  const out = new Map<string, ErasureWait>();
+  if (recordingIds.length === 0) return out;
+  const owing = new Map<string, string[]>();
+  for (const id of recordingIds) owing.set(id, await holdersOwing(id));
+  const ids = [...new Set([...owing.values()].flat())];
+  const found = ids.length
+    ? await db.connector.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, status: true, lastSeenAt: true } })
+    : [];
+  const byId = new Map(found.map((c) => [c.id, c]));
+  for (const [id, list] of owing) {
+    const w: ErasureWait = { connectors: [], removed: 0 };
+    for (const cid of list) {
+      const c = byId.get(cid);
+      if (!c) { w.removed++; continue; }
+      w.connectors.push({ name: c.name, online: c.status === "ONLINE", lastSeenAt: c.lastSeenAt ? c.lastSeenAt.toISOString() : null });
+    }
+    out.set(id, w);
+  }
+  return out;
 }
