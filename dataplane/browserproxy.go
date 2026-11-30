@@ -373,6 +373,15 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The resource's internal address may carry a path (an app that lives at
+	// https://pam.example/PasswordVault/v10/). The browser opens the app's own
+	// host at "/", which on such a server is some other site's root (an IIS
+	// default page); start the person at the address the admin entered.
+	if to := basePathRedirect(r, upstream); to != "" {
+		http.Redirect(w, r, to, http.StatusFound)
+		return
+	}
+
 	// Uploads: a multipart body with a file in it never reaches the app when
 	// uploads are off (held back until a file part shows or the form ends);
 	// otherwise its files are noted on the way through for the audit log.
@@ -406,6 +415,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer st.Close() // also unblocks a still-running WriteBody goroutine below
 
 	reqHeaders := sanitizeReqHeaders(r, host)
+	rewriteSameOrigin(reqHeaders, host, upstream)
 	setGatewayIdentity(reqHeaders, gateway, email)
 	watermarkText := ""
 	if watermark && !gateway {
@@ -916,7 +926,7 @@ func filteredCookieHeader(r *http.Request) string {
 	cookies := r.Cookies()
 	parts := make([]string, 0, len(cookies))
 	for _, c := range cookies {
-		if reservedAuthCookies[strings.ToLower(c.Name)] {
+		if reservedAuthCookies[strings.ToLower(c.Name)] || platformCookie(c.Name) {
 			continue
 		}
 		parts = append(parts, c.Name+"="+c.Value)
@@ -1034,4 +1044,84 @@ func firstHop(xff string) string {
 func accessLog(userID, siteID, host, method, path string, status int, bytes int64) {
 	log.Printf("user=%s site=%s host=%s method=%s path=%s status=%d bytes=%d",
 		userID, siteID, host, method, path, status, bytes)
+}
+
+// platformCookie reports whether a cookie belongs to the Captivo sites rather
+// than to the app. captivo.io's own sign-in (Auth.js) is scoped to the parent
+// domain, so a browser sends it to every *.captivo.io host, a tenant's app
+// hosts included; forwarding it would hand a person's Captivo session to a
+// customer's internal application. The app never set these, so it loses
+// nothing.
+func platformCookie(name string) bool {
+	n := strings.ToLower(name)
+	for _, p := range []string{"__secure-next-auth.", "__host-next-auth.", "next-auth.", "__secure-authjs.", "__host-authjs.", "authjs."} {
+		if strings.HasPrefix(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// upstreamParts splits a resource's internal address into its origin
+// (scheme://host[:port]) and its path ("" when it has none beyond "/").
+func upstreamParts(upstream string) (origin, basePath string) {
+	u, err := url.Parse(upstream)
+	if err != nil || u.Host == "" {
+		return "", ""
+	}
+	p := u.EscapedPath()
+	if p == "/" {
+		p = ""
+	}
+	return u.Scheme + "://" + u.Host, p
+}
+
+// basePathRedirect returns where to send a top-level GET for "/" when the
+// internal address has a path, or "" to proxy the request as it is. Only the
+// bare root is redirected: every other path is the app's own and goes through
+// untouched, and a query on "/" is kept.
+func basePathRedirect(r *http.Request, upstream string) string {
+	if r.Method != http.MethodGet || r.URL.Path != "/" {
+		return ""
+	}
+	_, base := upstreamParts(upstream)
+	if base == "" {
+		return ""
+	}
+	if r.URL.RawQuery != "" {
+		return base + "?" + r.URL.RawQuery
+	}
+	return base
+}
+
+// rewriteSameOrigin points the Origin and Referer headers of a request the
+// app's own pages made at the app's internal address instead of its public
+// one. Some apps (CyberArk PVWA among them) check these against the address
+// they know themselves by, and through the proxy they would otherwise always
+// see a foreign host. Only values naming this
+// proxy host are rewritten: a request carrying another site's Origin or
+// Referer reaches the app as it was sent, so its cross-site defences keep
+// working.
+func rewriteSameOrigin(h map[string][]string, host, upstream string) {
+	origin, _ := upstreamParts(upstream)
+	if origin == "" {
+		return
+	}
+	for k, vs := range h {
+		lk := strings.ToLower(k)
+		if lk != "origin" && lk != "referer" {
+			continue
+		}
+		for i, v := range vs {
+			u, err := url.Parse(v)
+			if err != nil || u.Host == "" || !strings.EqualFold(u.Hostname(), host) {
+				continue
+			}
+			if lk == "origin" {
+				vs[i] = origin
+			} else {
+				vs[i] = origin + u.RequestURI()
+			}
+		}
+	}
 }
