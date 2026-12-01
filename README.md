@@ -156,11 +156,12 @@ Shipped and working today:
   `STAFF`; the console may narrow it, never raise it), and removal at the centre
   disables the user here. A tenant's own provider, when configured, wins. Captivo
   ID is never used on a self-hosted install. Vendors stay passkey-only.
-- **AD / LDAP directory + group mapping** — connect an LDAP/Active Directory
-  (reached through a connector, bind tested from the console), then map
-  directory groups by DN to a console **role** or a specific **Resource** at
-  `/admin/directory`. Membership drives authorization, so revoking a user in
-  your directory removes their mapped access.
+- **AD / LDAP directories + group mapping** — connect one or more LDAP/Active
+  Directory servers (each reached through its own connectors, with failover;
+  bind tested from the console), then map each directory's groups by DN to a
+  console **role** or a specific **Resource** at `/admin/directory`. Membership
+  drives authorization, so revoking a user in your directory removes their
+  mapped access.
 - **Roles** — five fixed roles (`ADMIN`, `OPERATOR`, `AUDITOR`, `STAFF`,
   `VENDOR`) drive a capability layer across the console and APIs.
 - **Custom domains** — publish a Resource on its own hostname with automatic TLS

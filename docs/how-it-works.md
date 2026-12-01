@@ -73,7 +73,8 @@ for the evidence.
   Revoked grants record who revoked them and in which review.
 - **Directory grants** can't be revoked here: the next sign-in would give them
   back while the person is in the group. They are marked "remove from group" and
-  listed for the directory administrator.
+  listed for the directory administrator, with the name of the directory the
+  group is in (kept with the review, as it was when the review opened).
 - **Reminders** go to reviewers by email, mobile push and the bell when a review
   opens, a week before and a day before it is due. A recurring review (every 3,
   6 or 12 months) schedules the next one when it closes; an hourly job opens,
@@ -156,7 +157,9 @@ choose the group on a resource instead of a single connector.
 - Native RDP and native SSH sessions go through members on 2.39.0 or later (recorded native SSH: 2.49.0, recorded native RDP: 2.52.0).
 - Revoking or deleting a member moves the group's resources onto another member;
   a group that still serves resources cannot be deleted.
-- Not yet covered: the directory (AD/LDAP) connection still uses one connector.
+- A directory (AD/LDAP) lists its own connectors instead of using a group: see
+  *Directories* below. "Add the members of <group>" on the directory page copies
+  a group's members into that list once.
 
 ### Keeping copies of recordings (connector groups, 2.84.0)
 
@@ -203,6 +206,68 @@ another member, and the recording page says which one.
   backups of each member's volume and key (see *Backing up a connector* in
   `install.md`).
 
+## Directories (LDAP / Active Directory)
+
+A workspace can connect several directories (Settings › Directory): separate
+Active Directory forests, a lab domain, an OpenLDAP server. Sign-in itself does
+not change: people sign in with a passkey or Captivo ID, and are known by
+their email. A directory is asked at sign-in for the person's groups, and its
+groups are mapped to console roles and resource access.
+
+- **One directory, its own connectors.** Each directory lists the connectors
+  that may reach it, in failover order (Settings › Directory › the directory ›
+  Connection). Only those connectors are ever used for it, and only they are
+  handed its service account (through the data plane) and its password reset
+  account (sealed to their keys). A connector in another network never sees
+  them. The list is explicit rather than a connector group, so adding a
+  connector to a group for load reasons never gives it a directory's
+  credentials; each change of the list is in the admin audit log.
+- **Failover.** A call tries the listed connectors online first, then in their
+  order, and moves to the next one when a connector is offline or cannot reach
+  the domain controller from where it stands. A wrong password or a TLS error
+  is the directory's answer and is not retried elsewhere. The connection test
+  says which connector answered.
+- **Tenant check.** Each call to the data plane names the workspace it is for,
+  and the data plane refuses a connector that belongs to another workspace
+  (or one whose workspace it has not learnt yet; reconnecting fixes that), so
+  even a fault in the console could not send a directory's password through
+  someone else's connector.
+- **Which directory knows a person.** At sign-in Captivo asks, in order: the
+  directory the person is bound to (the one that last provisioned them, or the
+  one an admin set on the People page); the directory whose *sign-in email
+  domains*, *UPN suffixes* or domain match the email's domain; then every other
+  enabled directory at once. Each directory finds the person by `mail` (the
+  default), by `userPrincipalName`, or by either. The whole lookup shares the
+  same few seconds one directory used to take.
+- **Groups are per directory.** A mapping belongs to one directory and is
+  matched only against that directory's answer, so a group called "Domain
+  Admins" in a lab grants nothing that "Domain Admins" in production does. The
+  highest role within that one directory wins.
+- **Found in two directories:** nothing changes for that person, the event is
+  in the audit log (`directory.ambiguous`) and the admins see it in the bell.
+  Set the person's directory on the People page, or give each directory its
+  email domains.
+- **Deprovisioning needs a definitive answer.** A directory-managed person is
+  disabled when the directory that knows them finds them in no mapped group, or
+  when every enabled directory answered that they are not there. A directory
+  that could not be asked (offline connector, unreachable domain controller,
+  timeout) never counts as "not there": nothing changes, and when that is what
+  held a deprovisioning back, the audit log says so (`directory.unresolved`).
+  Moving from one directory to another is recorded (`directory.move`).
+- **Turning a directory off** keeps its settings and stops consulting it;
+  people bound to it are left as they are. **Removing** a directory removes its
+  mappings; the people it managed become local accounts and keep the access
+  they have.
+- **Plan limit.** `maxDirectories` caps how many directories a cloud workspace
+  can add; unset means no limit (self-hosted installations have none).
+- **Upgrading from one directory.** The migration copies the single directory
+  into the new list once: its name and domain come from the base DN
+  (`DC=acme,DC=local` → `acme.local`), the NetBIOS name from a `DOMAIN\user`
+  reset or bind account, its connector becomes the only one on the list, and
+  the password reset account keeps only that connector's copy (the console
+  used to seal it to every connector). Add the other connectors afterwards;
+  they get their copy within a few minutes.
+
 ## Password rotation
 
 A remote-desktop, SSH or database resource can have its saved password changed
@@ -214,7 +279,12 @@ by the connector, so that nobody, Captivo included, knows the password in use.
   stores only sealed values.
 - **How.** A Linux account changes its own password with `passwd` over SSH. A
   domain account used for RDP changes its own in Active Directory over LDAPS or
-  StartTLS, through the directory configured under Settings › Directory. A
+  StartTLS, in the directory it belongs to (Settings › Directory): the one
+  chosen on the resource's rotation panel, else the one its name points at
+  (`user@suffix`, `NETBIOS\user`, the resource's domain), else the one
+  directory that lists one of the resource's connectors, else the workspace's
+  only directory. Only a connector that serves the resource *and* is listed
+  on that directory changes it. A
   local Windows account (an RDP user named `Administrator`, `.\name` or
   `COMPUTER\name`; connector 2.63.0) changes its own over SMB (port 445, the
   MS-SAMR password change that Ctrl+Alt+Del uses) and needs no directory; the
@@ -251,7 +321,8 @@ by the connector, so that nobody, Captivo included, knows the password in use.
   a sudo account on the Linux host (password or SSH key), the built-in
   `Administrator` of a Windows server (or a domain account in its
   Administrators group; remote UAC refuses any other local administrator), a
-  directory account with the *Reset password* right (Settings › Directory), or a database account
+  directory account with the *Reset password* right (one per directory, under
+  Settings › Directory, sealed only to that directory's connectors), or a database account
   on the same server (PostgreSQL: CREATEROLE or a superuser; SQL Server: ALTER
   ANY LOGIN, such as sa; MySQL: CREATE USER,
   which finds the account's host in `mysql.user` and stops if several accounts
