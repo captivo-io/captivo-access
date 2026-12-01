@@ -41,6 +41,30 @@ jobs:
             GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go vet . && GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null .
           done
 
+  # A new self-hosted install runs migrate/entrypoint.sh on an empty database.
+  # rls-integration below applies the schema in another order, which is how
+  # fresh installs broke unnoticed from 2026-09-21 to 2.92.1: db push refused a
+  # unique constraint on the already-seeded Tenant table. Build the real migrate
+  # image and run it twice (the second run proves it is idempotent).
+  fresh-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: access
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: fresh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U access" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f migrate/Dockerfile -t migrate-under-test .
+      - run: docker run --rm --network host -e DATABASE_URL=postgresql://access:test@localhost:5432/fresh migrate-under-test
+      - run: docker run --rm --network host -e DATABASE_URL=postgresql://access:test@localhost:5432/fresh migrate-under-test
+
   rls-integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
