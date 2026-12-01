@@ -124,8 +124,9 @@ Shipped and working today:
 - **Append-only audit log** — every allowed request and every authenticated
   denial is recorded, with KVKK/5651-oriented retention cleanup and CSV
   export from the admin console.
-- **Light / dark / system theme** — the console follows the OS by default, with
-  a light/dark switcher in the header.
+- **Light and dark themes** — the console is light until a person picks dark
+  with the switcher in the header; the choice is shared with Captivo Portal and
+  Captivo ID on the same browser.
 
 - **Approval flow** — a vendor can request access to a resource; the request is
   pending (and denied) until an admin approves it, or the admin denies it.

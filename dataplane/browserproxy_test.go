@@ -954,7 +954,7 @@ func TestBrowserProxyNonRecordedSiteHTMLUnchanged(t *testing.T) {
 
 func TestErrorPage_RendersHTML(t *testing.T) {
 	rec := httptest.NewRecorder()
-	errorPage(rec, http.StatusBadGateway, "Application unavailable", "The app didn't respond.", "Try again shortly.")
+	errorPage(rec, httptest.NewRequest("GET", "/", nil), http.StatusBadGateway, "Application unavailable", "The app didn't respond.", "Try again shortly.")
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status: want 502, got %d", rec.Code)
@@ -972,13 +972,39 @@ func TestErrorPage_RendersHTML(t *testing.T) {
 
 func TestErrorPage_EscapesDynamicText(t *testing.T) {
 	rec := httptest.NewRecorder()
-	errorPage(rec, http.StatusForbidden, "<script>x</script>", "d&d", "h")
+	errorPage(rec, httptest.NewRequest("GET", "/", nil), http.StatusForbidden, "<script>x</script>", "d&d", "h")
 	body := rec.Body.String()
 	if strings.Contains(body, "<script>x</script>") {
 		t.Fatalf("title was not HTML-escaped: %s", body)
 	}
 	if !strings.Contains(body, "&lt;script&gt;") {
 		t.Fatalf("expected escaped title in body: %s", body)
+	}
+}
+
+// The pages are light unless the person chose dark (the captivo-theme cookie);
+// the OS preference does not switch them.
+func TestErrorPage_LightUnlessDarkChosen(t *testing.T) {
+	render := func(cookie string) string {
+		r := httptest.NewRequest("GET", "/", nil)
+		if cookie != "" {
+			r.AddCookie(&http.Cookie{Name: "captivo-theme", Value: cookie})
+		}
+		rec := httptest.NewRecorder()
+		errorPage(rec, r, http.StatusBadGateway, "t", "d", "h")
+		return rec.Body.String()
+	}
+	for _, c := range []string{"", "light", "bogus"} {
+		body := render(c)
+		if strings.Contains(body, `<html lang="en" data-theme="dark">`) {
+			t.Fatalf("cookie %q: page is dark", c)
+		}
+		if strings.Contains(body, "prefers-color-scheme") {
+			t.Fatalf("cookie %q: page still follows the OS theme", c)
+		}
+	}
+	if !strings.Contains(render("dark"), `<html lang="en" data-theme="dark">`) {
+		t.Fatal("an explicit dark choice was ignored")
 	}
 }
 
@@ -991,7 +1017,7 @@ func TestDenyPage_ReasonMessages(t *testing.T) {
 	}
 	for reason, want := range cases {
 		rec := httptest.NewRecorder()
-		denyPage(rec, reason)
+		denyPage(rec, httptest.NewRequest("GET", "/", nil), reason)
 		if rec.Code != http.StatusForbidden {
 			t.Fatalf("[%s] status: want 403, got %d", reason, rec.Code)
 		}
@@ -1045,6 +1071,15 @@ func TestConsentPage(t *testing.T) {
 	}
 	if strings.Contains(body, "<script") {
 		t.Fatalf("consent page must contain no script")
+	}
+	if !strings.Contains(body, `<html lang="en">`) || strings.Contains(body, "prefers-color-scheme") {
+		t.Fatalf("consent page must be light without a dark choice")
+	}
+	r.AddCookie(&http.Cookie{Name: "captivo-theme", Value: "dark"})
+	rec = httptest.NewRecorder()
+	p.consentPage(rec, r)
+	if !strings.Contains(rec.Body.String(), `<html lang="en" data-theme="dark">`) {
+		t.Fatalf("consent page ignored an explicit dark choice")
 	}
 }
 

@@ -68,19 +68,18 @@ var denyReasonText = map[string]string{
 }
 
 // errPageTmpl renders the browser-facing proxy error page: a neutral,
-// self-contained "Captivo Access" card, light/dark aware, no external assets
-// or JS. Dynamic fields are auto-HTML-escaped by html/template.
+// self-contained "Captivo Access" card, light unless the person chose dark
+// (pageDark), no external assets or JS. Dynamic fields are auto-HTML-escaped
+// by html/template.
 var errPageTmpl = template.Must(template.New("errpage").Parse(`<!doctype html>
-<html lang="en">
+<html lang="en"{{if .Dark}} data-theme="dark"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · Captivo Access</title>
 <style>
 :root { --bg:#f6f7f9; --card:#fff; --fg:#1a1d21; --muted:#6b7280; --border:#e5e7eb; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#0f1115; --card:#171a1f; --fg:#e6e8eb; --muted:#9aa1ab; --border:#262a30; }
-}
+:root[data-theme="dark"] { --bg:#0f1115; --card:#171a1f; --fg:#e6e8eb; --muted:#9aa1ab; --border:#262a30; }
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:1.5rem}
@@ -105,6 +104,7 @@ h1{font-size:1.4rem;line-height:1.25;margin:0 0 .6rem;font-weight:650}
 `))
 
 type errPageData struct {
+	Dark   bool
 	Status int
 	Title  string
 	Detail string
@@ -118,10 +118,24 @@ type errPageData struct {
 // rewrites &, <, >, and apostrophes as needed (an apostrophe becomes an HTML
 // entity that browsers render back as a literal apostrophe) -- expected and
 // safe, not a bug.
-func errorPage(w http.ResponseWriter, status int, title, detail, hint string) {
+func errorPage(w http.ResponseWriter, r *http.Request, status int, title, detail, hint string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = errPageTmpl.Execute(w, errPageData{Status: status, Title: title, Detail: detail, Hint: hint})
+	_ = errPageTmpl.Execute(w, errPageData{Dark: pageDark(r), Status: status, Title: title, Detail: detail, Hint: hint})
+}
+
+// themeCookieName is the Captivo family's theme choice, set by the console,
+// Portal and Captivo ID (on .captivo.io where the host is under it).
+const themeCookieName = "captivo-theme"
+
+// pageDark reports whether the person chose the dark theme. Without a choice
+// these pages are light, like the console; the OS preference is not a choice.
+func pageDark(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	c, err := r.Cookie(themeCookieName)
+	return err == nil && c.Value == "dark"
 }
 
 // gatewayUserHeader carries the authenticated vendor's identity to a gateway
@@ -169,22 +183,23 @@ func consentReturnTo(r *http.Request) string {
 }
 
 type consentData struct {
+	Dark         bool
 	ContinueHref template.URL
 	BackHref     template.URL
 }
 
 // consentTmpl is the self-contained recording-consent interstitial (inline CSS,
-// light/dark, no JS). The hrefs are server-built and marked template.URL; there
+// light unless the person chose dark, no JS). The hrefs are server-built and marked template.URL; there
 // is no free dynamic text.
 var consentTmpl = template.Must(template.New("consent").Parse(`<!doctype html>
-<html lang="en">
+<html lang="en"{{if .Dark}} data-theme="dark"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>This session is recorded · Captivo Access</title>
 <style>
 :root { --bg:#f6f7f9; --card:#fff; --fg:#1a1d21; --muted:#6b7280; --border:#e5e7eb; --accent:#3358d4; }
-@media (prefers-color-scheme: dark){ :root{ --bg:#0f1115; --card:#171a1f; --fg:#e6e8eb; --muted:#9aa1ab; --border:#262a30; --accent:#5b8cff; } }
+:root[data-theme="dark"]{ --bg:#0f1115; --card:#171a1f; --fg:#e6e8eb; --muted:#9aa1ab; --border:#262a30; --accent:#5b8cff; }
 *{box-sizing:border-box} html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;padding:1.5rem}
 .card{background:var(--card);border:1px solid var(--border);border-radius:14px;max-width:31rem;width:100%;padding:2.25rem 2rem;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.06)}
@@ -220,6 +235,7 @@ func (p *BrowserProxy) consentPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_ = consentTmpl.Execute(w, consentData{
+		Dark:         pageDark(r),
 		ContinueHref: template.URL(consentPath + "?returnTo=" + url.QueryEscape(r.URL.RequestURI())),
 		BackHref:     template.URL(p.managerURL + "/access"),
 	})
@@ -291,9 +307,9 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	siteFailed := func() {
 		if errors.Is(siteErr, ErrNoSite) {
-			errorPage(w, http.StatusNotFound, "No application here", "There's no application published at this address.", "Check the link, or contact your administrator.")
+			errorPage(w, r, http.StatusNotFound, "No application here", "There's no application published at this address.", "Check the link, or contact your administrator.")
 		} else {
-			errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+			errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		}
 	}
 	if agentTok := r.Header.Get(agentTokenHeader); agentTok != "" {
@@ -331,12 +347,12 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 3. Access decision.
 	allow, reason, err := p.ctrl.CheckAccess(userID, siteID, trustedClientIP(r))
 	if err != nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
 	if !allow {
 		p.audit.Enqueue(auditEvent("DENY", reason, userID, siteID, host, r, http.StatusForbidden, 0))
-		denyPage(w, reason)
+		denyPage(w, r, reason)
 		return
 	}
 	// A resource on a connector group: keep this user on one online member.
@@ -398,7 +414,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fwd, f := screenUpload(r.Body, boundary)
 			if f != nil {
 				p.audit.Enqueue(webTransferEvent(true, false, *f, userID, siteID, host, r))
-				errorPage(w, http.StatusForbidden, "Upload not allowed", "File uploads are turned off for this application.", "Contact your administrator if you need to send files.")
+				errorPage(w, r, http.StatusForbidden, "Upload not allowed", "File uploads are turned off for this application.", "Contact your administrator if you need to send files.")
 				return
 			}
 			reqBody = fwd
@@ -411,12 +427,12 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	checked := time.Now()
 	sess := p.reg.Get(connectorID)
 	if sess == nil || sess.mux == nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The connector for this application is offline.", "Try again shortly, or contact your administrator.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The connector for this application is offline.", "Try again shortly, or contact your administrator.")
 		return
 	}
 	st, err := sess.mux.Open()
 	if err != nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The connector for this application is offline.", "Try again shortly, or contact your administrator.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The connector for this application is offline.", "Try again shortly, or contact your administrator.")
 		return
 	}
 	defer st.Close() // also unblocks a still-running WriteBody goroutine below
@@ -453,11 +469,11 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reqBytes, err := json.Marshal(dr)
 	if err != nil {
-		errorPage(w, http.StatusInternalServerError, "Something went wrong", "An unexpected error occurred.", "Try again shortly.")
+		errorPage(w, r, http.StatusInternalServerError, "Something went wrong", "An unexpected error occurred.", "Try again shortly.")
 		return
 	}
 	if err := tunnel.WriteFrame(st, reqBytes); err != nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
 
@@ -475,17 +491,17 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	respBytes, err := tunnel.ReadFrame(st)
 	if err != nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
 	answered := time.Now()
 	var resp tunnel.DialResponse
 	if err := json.Unmarshal(respBytes, &resp); err != nil {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
 	if resp.Error != "" {
-		errorPage(w, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
 		return
 	}
 
@@ -496,7 +512,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if download != nil && !allowDownload {
 		p.audit.Enqueue(webTransferEvent(false, false, *download, userID, siteID, host, r))
-		errorPage(w, http.StatusForbidden, "Download not allowed", "File downloads are turned off for this application.", "Contact your administrator if you need this file.")
+		errorPage(w, r, http.StatusForbidden, "Download not allowed", "File downloads are turned off for this application.", "Contact your administrator if you need this file.")
 		return
 	}
 
@@ -1082,12 +1098,12 @@ func setCookieName(setCookie string) string {
 
 // denyPage writes a 403 response with a short, human-readable message for
 // the given access-decision reason.
-func denyPage(w http.ResponseWriter, reason string) {
+func denyPage(w http.ResponseWriter, r *http.Request, reason string) {
 	msg, ok := denyReasonText[reason]
 	if !ok {
 		msg = "You don't have access to this application."
 	}
-	errorPage(w, http.StatusForbidden, "Access denied", msg,
+	errorPage(w, r, http.StatusForbidden, "Access denied", msg,
 		"Contact your administrator if you think this is a mistake.")
 }
 
