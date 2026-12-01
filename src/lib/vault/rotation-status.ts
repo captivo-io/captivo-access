@@ -3,7 +3,7 @@ import { readHistory } from "@/lib/vault/history";
 import { sealsOf } from "@/lib/vault/store";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
 import { activeCheckout } from "@/lib/vault/checkout";
-import { canRotate, directoryForRotation, nativeBlocksRotation, rotationMethod, rotationMinConnector, rotationOn, windowsAccountOf, type RotationMethod, type WindowsAccount } from "@/lib/vault/rotation";
+import { canRotate, directoriesForRotation, directoryForCredential, nativeBlocksRotation, rotationMethod, rotationMinConnector, rotationOn, windowsAccountOf, type RotationMethod, type WindowsAccount } from "@/lib/vault/rotation";
 import { parseDbParams } from "@/lib/database/params";
 
 // What the resource page shows about rotation, and what the settings API
@@ -40,6 +40,10 @@ export type RotationStatus = {
   /** Linux, Windows, a database: this server's reconcile account. AD: the directory's reset account. */
   reconcile: { username: string; kind: "PASSWORD" | "KEY"; missingFor: string[] } | null;
   directoryReset: { username: string; host: string; port: number; missingFor: string[] } | null;
+  /** RDP domain account: the directory it is rotated in, and whether an admin chose it (else worked out by rule). */
+  directory: { id: string; name: string; chosen: boolean } | null;
+  /** The tenant's directories, for choosing one (RDP only; empty otherwise). */
+  directories: { id: string; name: string }[];
   /** The keys a reconcile account is sealed to (the resource's connectors). */
   keys: { connectorId: string; name: string; key: string }[];
   target: { host: string; port: number; username: string };
@@ -58,7 +62,7 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
       protocol: true, secretKind: true, secret: true, dbParams: true, sealedTo: true, extraSeals: true, targetHost: true, targetPort: true, username: true,
       rotateAfterSession: true, rotateEveryDays: true, rotateVerifyDaily: true, rotateDueAt: true, rotatedAt: true, verifiedAt: true,
       rotationState: true, rotationDetail: true, rotationFailures: true, pendingSeals: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true,
-      guacParams: true, rotationAccount: true, secretSource: true, elevate: true, history: true,
+      guacParams: true, rotationAccount: true, secretSource: true, elevate: true, history: true, directoryId: true,
       site: {
         select: {
           nativeRdp: true, nativeSsh: true, recordSessions: true,
@@ -73,17 +77,23 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     ? await db.adminAuditEvent.findFirst({ where: { action: "resource.password_rotate", targetId: siteId }, orderBy: { timestamp: "desc" }, select: { metadata: true } })
     : null;
   const byId = (last?.metadata as { connectorId?: string } | null)?.connectorId;
-  const dir = c.protocol === "RDP" ? await directoryForRotation() : null;
-  const m = rotationMethod(c, dir);
   const holders = (c.site.connectorGroup ? c.site.connectorGroup.members.map((x) => x.connector) : [c.site.connector]).filter((x) => x.status !== "REVOKED");
+  const dirs = c.protocol === "RDP" ? await directoriesForRotation() : [];
+  const dir = c.protocol === "RDP" ? directoryForCredential(c, holders.map((h) => h.id), dirs) : null;
+  const m = rotationMethod(c, dir, { directories: dirs.length > 0 });
   const keyed = holders.filter((h) => h.vaultPublicKey);
+  // The directory's reset account is only ever copied to its own connectors.
+  const dirKeyed = dir?.connectorIds ? keyed.filter((h) => dir.connectorIds!.includes(h.id)) : keyed;
   const seals = sealsOf(c);
-  const missing = (v: unknown) => {
+  const missingAmong = (list: typeof keyed, v: unknown) => {
     const have = v && typeof v === "object" ? Object.keys(v as object) : [];
-    return keyed.filter((h) => !have.includes(h.vaultPublicKey!)).map((h) => h.name);
+    return list.filter((h) => !have.includes(h.vaultPublicKey!)).map((h) => h.name);
   };
+  const missing = (v: unknown) => missingAmong(keyed, v);
   const holdsCopy = keyed.filter((h) => seals[h.vaultPublicKey!]);
+  const adUnbound = "method" in m && m.method === "ad" && !!dir?.connectorIds && !holders.some((h) => dir.connectorIds!.includes(h.id));
   const waiting = !c.sealedTo ? "The saved password is not sealed to a connector yet."
+    : adUnbound ? `None of this resource's connectors is bound to the directory ${dir?.name ?? ""}. Add one to the directory's connectors.`
     : holdsCopy.some((h) => canRotate(h, "method" in m ? m.method : null)) ? null
     : holdsCopy.some((h) => h.status === "ONLINE") ? `The connectors that have this password run a version older than ${rotationMinConnector("method" in m ? m.method : null)}. Update one to rotate it.`
     : "No connector that has this password is online.";
@@ -109,7 +119,9 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     dueAt: c.rotateDueAt?.toISOString() ?? null,
     pending: c.pendingSeals != null,
     reconcile: c.reconcileUsername ? { username: c.reconcileUsername, kind: c.reconcileKind === "KEY" ? "KEY" : "PASSWORD", missingFor: missing(c.reconcileSeals) } : null,
-    directoryReset: dir?.resetUsername ? { username: dir.resetUsername, host: dir.host, port: dir.port, missingFor: missing(dir.resetSeals) } : null,
+    directoryReset: dir?.resetUsername ? { username: dir.resetUsername, host: dir.host, port: dir.port, missingFor: missingAmong(dirKeyed, dir.resetSeals) } : null,
+    directory: dir?.id ? { id: dir.id, name: dir.name ?? dir.domain ?? "", chosen: !!c.directoryId } : null,
+    directories: dirs.filter((d) => d.id).map((d) => ({ id: d.id!, name: d.name ?? d.domain ?? "" })),
     keys: keyed.map((h) => ({ connectorId: h.id, name: h.name, key: h.vaultPublicKey! })),
     target: { host: c.targetHost, port: c.targetPort, username: c.username },
     waiting,

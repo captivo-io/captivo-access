@@ -1,25 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/current-user";
+import { db } from "@/lib/db";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
-import { can } from "@/lib/auth/roles";
 import { updateGroupMapping, deleteGroupMapping } from "@/lib/directory/mappings";
+import { directoryAdmin } from "@/lib/directory/admin-guard";
 import { withTenantRoute } from "@/lib/tenant/request";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function guard() {
-  const admin = await getCurrentUser();
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  return null;
+type Ctx = { params: Promise<{ id: string }> };
+
+async function describe(id: string): Promise<string> {
+  const m = await db.groupMapping.findFirst({ where: { id }, select: { groupDN: true, directory: { select: { name: true } } } }).catch(() => null);
+  return m ? `${m.groupDN}${m.directory ? ` in ${m.directory.name}` : ""}` : id;
 }
 
-export const PATCH = withTenantRoute(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-  const denied = await guard();
-  if (denied) return denied;
-  const admin = (await getCurrentUser())!;
+export const PATCH = withTenantRoute(async (req: NextRequest, { params }: Ctx) => {
+  const g = await directoryAdmin();
+  if (g.error) return g.error;
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
   await updateGroupMapping(id, {
@@ -29,26 +28,26 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: { para
     enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
   });
   await recordAdminAction({
-    actor: { id: admin.id, email: admin.email },
+    actor: { id: g.admin.id, email: g.admin.email },
     action: "config.directory_mapping_update",
     targetType: "mapping", targetId: id,
-    summary: `Updated directory mapping ${id}`,
+    summary: `Updated the directory mapping ${await describe(id)}`,
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });
 });
 
-export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { params: Promise<{ id: string }> }) => {
-  const denied = await guard();
-  if (denied) return denied;
-  const admin = (await getCurrentUser())!;
+export const DELETE = withTenantRoute(async (req: NextRequest, { params }: Ctx) => {
+  const g = await directoryAdmin();
+  if (g.error) return g.error;
   const { id } = await params;
+  const what = await describe(id);
   await deleteGroupMapping(id);
   await recordAdminAction({
-    actor: { id: admin.id, email: admin.email },
+    actor: { id: g.admin.id, email: g.admin.email },
     action: "config.directory_mapping_delete",
     targetType: "mapping", targetId: id,
-    summary: `Deleted directory mapping ${id}`,
+    summary: `Deleted the directory mapping ${what}`,
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });

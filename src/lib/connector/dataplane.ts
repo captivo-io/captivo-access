@@ -70,11 +70,14 @@ export async function probeConnector(input: {
   return { ok: true, latencyMs: data.latencyMs };
 }
 
-// testDirectory asks the data-plane to reach the customer's LDAP/AD directory
-// through the connector's tunnel and run a bind + base-DN search — the
-// enabling round-trip for AD integration. bindPassword is sent cleartext over
-// the internal, secret-gated channel (the Manager decrypts it first).
-export async function testDirectory(input: {
+/**
+ * One call to a directory through one connector. `tenantId` is the tenant the
+ * manager is acting for: the data plane refuses a connector that belongs to
+ * another tenant (dataplane/main.go ldapTenantOK), so a manager bug can never
+ * send a directory's bind password through a foreign connector.
+ */
+export type DirectoryCall = {
+  tenantId: string;
   connectorId: string;
   host: string;
   port: number;
@@ -84,7 +87,13 @@ export async function testDirectory(input: {
   baseDN: string;
   bindDN: string;
   bindPassword: string;
-}): Promise<{ ok: boolean; baseDnFound?: boolean; error?: string }> {
+};
+
+// testDirectory asks the data-plane to reach the customer's LDAP/AD directory
+// through the connector's tunnel and run a bind + base-DN search — the
+// enabling round-trip for AD integration. bindPassword is sent cleartext over
+// the internal, secret-gated channel (the Manager decrypts it first).
+export async function testDirectory(input: DirectoryCall): Promise<{ ok: boolean; baseDnFound?: boolean; error?: string }> {
   const base = process.env.DATAPLANE_URL || "http://access-dataplane:3102";
   const secret = process.env.DATAPLANE_SECRET || "";
   const res = await fetchWithTimeout(`${base}/ldap-test`, {
@@ -112,25 +121,18 @@ export function directoryResolveTimeoutMs(): number {
 // login-time sync engine. bindPassword is sent cleartext over the internal,
 // secret-gated channel (the Manager decrypts it first). A thrown/failed/timed-out
 // request surfaces as { error } so the caller can fail open.
-export async function resolveDirectoryUser(input: {
-  connectorId: string;
-  host: string;
-  port: number;
-  security: "PLAIN" | "STARTTLS" | "LDAPS";
-  insecureSkipVerify: boolean;
-  caCertPem: string;
-  baseDN: string;
-  bindDN: string;
-  bindPassword: string;
+export async function resolveDirectoryUser(input: DirectoryCall & {
   email: string;
-}): Promise<{ found: boolean; dn?: string; memberOf?: string[]; displayName?: string; error?: string }> {
+  /** mail (default) | upn | mail_or_upn: which attribute the email is matched against. */
+  userAttribute?: "mail" | "upn" | "mail_or_upn";
+}, opts: { timeoutMs?: number } = {}): Promise<{ found: boolean; dn?: string; memberOf?: string[]; displayName?: string; error?: string }> {
   const base = process.env.DATAPLANE_URL || "http://access-dataplane:3102";
   const secret = process.env.DATAPLANE_SECRET || "";
   const res = await fetch(`${base}/ldap-resolve`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-dataplane-secret": secret },
     body: JSON.stringify(input),
-    signal: AbortSignal.timeout(directoryResolveTimeoutMs()),
+    signal: AbortSignal.timeout(Math.max(1, Math.min(opts.timeoutMs ?? Infinity, directoryResolveTimeoutMs()))),
   }).catch(() => null);
   if (!res) return { found: false, error: "The directory resolve timed out or the data-plane is unreachable." };
   if (!res.ok) return { found: false, error: "The directory resolve request failed." };
@@ -143,18 +145,7 @@ export interface DirectoryGroup { name: string; dn: string; description?: string
 // contains `query` (at most 25), for the Group mappings picker. Same channel and
 // timeout as resolveDirectoryUser; any failure is { error } so the admin can
 // still type the group by hand.
-export async function searchDirectoryGroups(input: {
-  connectorId: string;
-  host: string;
-  port: number;
-  security: "PLAIN" | "STARTTLS" | "LDAPS";
-  insecureSkipVerify: boolean;
-  caCertPem: string;
-  baseDN: string;
-  bindDN: string;
-  bindPassword: string;
-  query: string;
-}): Promise<{ groups: DirectoryGroup[]; truncated?: boolean; error?: string }> {
+export async function searchDirectoryGroups(input: DirectoryCall & { query: string }): Promise<{ groups: DirectoryGroup[]; truncated?: boolean; error?: string }> {
   const base = process.env.DATAPLANE_URL || "http://access-dataplane:3102";
   const secret = process.env.DATAPLANE_SECRET || "";
   const res = await fetch(`${base}/ldap-groups`, {

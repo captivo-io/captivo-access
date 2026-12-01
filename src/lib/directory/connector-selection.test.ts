@@ -1,27 +1,27 @@
 import { describe, it, expect } from "vitest";
-import { resolveConnectorChoice } from "./connector-selection";
+import { addConnectors, moveConnector, resolveConnectorBinding } from "./connector-selection";
 
-const conns = [{ id: "a" }, { id: "b" }];
+const conns = [{ id: "a" }, { id: "b" }, { id: "c" }];
 
-describe("resolveConnectorChoice", () => {
-  it("keeps a saved id that still resolves", () => {
-    expect(resolveConnectorChoice("b", conns)).toEqual({ value: "b", savedMissing: false });
+describe("resolveConnectorBinding", () => {
+  it("keeps saved connectors that still resolve, in their order", () => {
+    expect(resolveConnectorBinding(["c", "a"], conns)).toEqual({ ids: ["c", "a"], missing: 0 });
   });
-
-  it("flags a dangling saved id (deleted/revoked connector) and forces a re-pick", () => {
-    expect(resolveConnectorChoice("gone", conns)).toEqual({ value: "", savedMissing: true });
+  it("drops and counts a deleted or revoked one so the form asks for a save", () => {
+    expect(resolveConnectorBinding(["gone", "b"], conns)).toEqual({ ids: ["b"], missing: 1 });
   });
-
-  it("convenience-defaults to the first connector when never configured", () => {
-    expect(resolveConnectorChoice(null, conns)).toEqual({ value: "a", savedMissing: false });
-    expect(resolveConnectorChoice("", conns)).toEqual({ value: "a", savedMissing: false });
+  it("never picks a connector on its own: a binding hands it the bind password", () => {
+    expect(resolveConnectorBinding([], conns)).toEqual({ ids: [], missing: 0 });
   });
+});
 
-  it("does not warn when there are no connectors at all", () => {
-    expect(resolveConnectorChoice(null, [])).toEqual({ value: "", savedMissing: false });
+describe("failover order", () => {
+  it("moves one step and stops at the ends", () => {
+    expect(moveConnector(["a", "b", "c"], "b", -1)).toEqual(["b", "a", "c"]);
+    expect(moveConnector(["a", "b", "c"], "a", -1)).toEqual(["a", "b", "c"]);
+    expect(moveConnector(["a", "b", "c"], "c", 1)).toEqual(["a", "b", "c"]);
   });
-
-  it("a dangling id with no connectors still flags missing", () => {
-    expect(resolveConnectorChoice("gone", [])).toEqual({ value: "", savedMissing: true });
+  it("adds a group's members after the chosen ones, without repeats", () => {
+    expect(addConnectors(["b"], ["a", "b", "c"])).toEqual(["b", "a", "c"]);
   });
 });

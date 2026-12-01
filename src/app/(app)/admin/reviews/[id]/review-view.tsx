@@ -10,6 +10,8 @@ import { OUTCOME_LABEL, RECURRENCE_LABEL, STALE_DAYS, type Decision, type Outcom
 export type ReviewItemVM = {
   id: string; userId: string; userLabel: string; userEmail: string | null; userRole: string | null; siteName: string;
   grantCreatedAt: string; grantedBy: string | null; grantEndsAt: string | null; scheduled: boolean; directoryManaged: boolean;
+  /** The directory the group is in, as named when the review opened. */
+  directoryName?: string | null;
   lastUsedAt: string | null; decision: string | null; limitTo: string | null; decidedByLabel: string | null; decidedAt: string | null; outcome: string | null;
 };
 type ReviewVM = { id: string; name: string; status: string; dueAt: string | null; openedAt: string | null; opensAt: string; closedAt: string | null; onNoAnswer: string; recurrence: string | null; scope: string };
@@ -196,7 +198,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
                   <tr key={i.id} className={sel.has(i.id) ? "on" : undefined}>
                     {editable && <td className="arv-ck">{!own && <input type="checkbox" checked={sel.has(i.id)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i.id)) n.delete(i.id); else n.add(i.id); return n; })} aria-label={`Select ${i.userLabel} on ${i.siteName}`} />}</td>}
                     <td><b>{i.userLabel}</b><div className="cell-sub mono">{i.userEmail}{i.userRole ? ` · ${i.userRole.toLowerCase()}` : ""}</div></td>
-                    <td><b>{i.siteName}</b>{i.directoryManaged && <div><span className="chip violet arv-dir">DIRECTORY GROUP</span></div>}</td>
+                    <td><b>{i.siteName}</b>{i.directoryManaged && <div><span className="chip violet arv-dir">DIRECTORY GROUP</span>{i.directoryName && <span className="cell-sub"> · {i.directoryName}</span>}</div>}</td>
                     <td className="cell-sub"><LocalTime iso={i.grantCreatedAt} mode="date" />{i.grantedBy ? ` · ${i.grantedBy}` : ""}<div>{i.grantEndsAt ? <>until <LocalTime iso={i.grantEndsAt} mode="date" /></> : "no end date"}{i.scheduled ? " · set hours" : ""}</div></td>
                     <td className={old ? "arv-stale" : "cell-sub"}>{i.lastUsedAt ? <><LocalTime iso={i.lastUsedAt} mode="date" /><div className="cell-sub">{d} day{d === 1 ? "" : "s"} before</div></> : <b>Never</b>}</td>
                     <td>
@@ -208,7 +210,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
                         <div className="arv-dec">
                           <button type="button" className={i.decision === "keep" ? "rf-pill on ok" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "keep" ? null : "keep")}>Keep</button>
                           {i.directoryManaged
-                            ? <button type="button" className={i.decision === "ad_remove" ? "rf-pill on warn" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "ad_remove" ? null : "ad_remove")}>Remove from group</button>
+                            ? <button type="button" className={i.decision === "ad_remove" ? "rf-pill on warn" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "ad_remove" ? null : "ad_remove")} title={i.directoryName ? `Remove from the group in ${i.directoryName}` : undefined}>Remove from group</button>
                             : <button type="button" className={i.decision === "revoke" ? "rf-pill on bad" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "revoke" ? null : "revoke")}>Revoke</button>}
                           {i.decision === "limit" && <span className="pill warn">until <LocalTime iso={i.limitTo!} mode="date" /></span>}
                           {i.decidedByLabel && <div className="cell-sub arv-who">{i.decidedByLabel}</div>}
@@ -229,7 +231,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
         <section className="arv-ad">
           <h2>Remove in the directory</h2>
           <p className="cell-sub">These grants come from directory groups: Captivo gives them back at the next sign-in while the person is in the group. Remove the person from the group in Active Directory.</p>
-          <ul>{adList.map((i) => <li key={i.id}><b>{i.userLabel}</b> <span className="mono cell-sub">{i.userEmail}</span> → {i.siteName}</li>)}</ul>
+          <ul>{adList.map((i) => <li key={i.id}><b>{i.userLabel}</b> <span className="mono cell-sub">{i.userEmail}</span> → {i.siteName}{i.directoryName ? <span className="cell-sub"> · in {i.directoryName}</span> : null}</li>)}</ul>
         </section>
       )}
 

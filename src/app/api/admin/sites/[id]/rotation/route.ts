@@ -9,7 +9,7 @@ import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { isSealedValue, isVaultPublicKey } from "@/lib/vault/seal";
-import { AFTER_REVEAL_ROTATES_MS, callConnector, canRotate, directoryForRotation, nextScheduled, isDbMethod, rotationMethod } from "@/lib/vault/rotation";
+import { AFTER_REVEAL_ROTATES_MS, callConnector, canRotate, directoriesForRotation, directoryForCredential, holders, nextScheduled, isDbMethod, rotationMethod } from "@/lib/vault/rotation";
 import { kickRotation } from "@/lib/vault/rotation-pass";
 import { rotationStatus } from "@/lib/vault/rotation-status";
 import { sealsOf } from "@/lib/vault/store";
@@ -60,7 +60,16 @@ export const PUT = withTenantRoute(async (req: NextRequest, { params }: { params
   if (everyDays !== null && (!Number.isInteger(everyDays) || everyDays < 1 || everyDays > 365)) return NextResponse.json({ error: "invalid_interval" }, { status: 400 });
   const verifyDaily = b.verifyDaily === true;
   const on = afterSession || everyDays !== null;
-  if ((on || verifyDaily) && s.unsupported && b.account === undefined) return NextResponse.json({ error: "rotation_unsupported", detail: s.unsupported }, { status: 400 });
+  // RDP domain account: the directory it is rotated in. undefined keeps, null
+  // goes back to working it out, an id must be one of this tenant's directories.
+  let directory: Record<string, unknown> = {};
+  if (b.directoryId !== undefined) {
+    if (!s.windowsAccount) return NextResponse.json({ error: "account_rdp_only" }, { status: 400 });
+    if (b.directoryId !== null && (typeof b.directoryId !== "string" || !s.directories.some((d) => d.id === b.directoryId))) return NextResponse.json({ error: "directory_not_found" }, { status: 400 });
+    directory = { directoryId: b.directoryId };
+  }
+  const recheck = b.account !== undefined || b.directoryId !== undefined;
+  if ((on || verifyDaily) && s.unsupported && !recheck) return NextResponse.json({ error: "rotation_unsupported", detail: s.unsupported }, { status: 400 });
   if (on && s.native) return NextResponse.json({ error: "rotation_with_native" }, { status: 400 });
 
   // RDP: undefined keeps, null goes back to reading it from the user name.
@@ -69,8 +78,18 @@ export const PUT = withTenantRoute(async (req: NextRequest, { params }: { params
     if (!s.windowsAccount) return NextResponse.json({ error: "account_rdp_only" }, { status: 400 });
     if (b.account !== null && b.account !== "local" && b.account !== "domain") return NextResponse.json({ error: "invalid_account" }, { status: 400 });
     account = { rotationAccount: b.account };
-    const c = await db.vaultCredential.findUnique({ where: { siteId: id }, select: { protocol: true, secretKind: true, username: true, guacParams: true } });
-    const m = c ? rotationMethod({ ...c, rotationAccount: b.account as string | null }, await directoryForRotation()) : null;
+  }
+  if (recheck) {
+    const c = await db.vaultCredential.findUnique({
+      where: { siteId: id },
+      select: {
+        protocol: true, secretKind: true, username: true, guacParams: true, rotationAccount: true, directoryId: true,
+        site: { select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } }, connectorGroup: { select: { members: { select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } } } } } } },
+      },
+    });
+    const dirs = await directoriesForRotation();
+    const next = c ? { ...c, ...(b.account !== undefined ? { rotationAccount: b.account as string | null } : {}), ...(b.directoryId !== undefined ? { directoryId: b.directoryId as string | null } : {}) } : null;
+    const m = next ? rotationMethod(next, directoryForCredential(next, holders(next).map((h) => h.id), dirs), { directories: dirs.length > 0 }) : null;
     if (m && "unsupported" in m) {
       if (on || verifyDaily) return NextResponse.json({ error: "rotation_unsupported", detail: m.unsupported }, { status: 400 });
     } else if (m) s.method = m.method;
@@ -104,7 +123,7 @@ export const PUT = withTenantRoute(async (req: NextRequest, { params }: { params
   const dueAt = !on ? null : everyDays !== cur?.rotateEveryDays || !cur?.rotateDueAt ? nextScheduled({ rotateEveryDays: everyDays, rotatedAt: cur?.rotatedAt ?? null }, now) : cur.rotateDueAt;
   await db.vaultCredential.update({
     where: { siteId: id },
-    data: { rotateAfterSession: afterSession, rotateEveryDays: everyDays, rotateVerifyDaily: verifyDaily, rotateDueAt: dueAt, ...reconcile, ...account },
+    data: { rotateAfterSession: afterSession, rotateEveryDays: everyDays, rotateVerifyDaily: verifyDaily, rotateDueAt: dueAt, ...reconcile, ...account, ...directory },
   });
   const parts = [afterSession && "after each session", everyDays && `every ${everyDays} day${everyDays === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
   const site = await db.site.findUnique({ where: { id }, select: { name: true } });
@@ -112,7 +131,7 @@ export const PUT = withTenantRoute(async (req: NextRequest, { params }: { params
     actor: { id: a.user.id, email: a.user.email },
     action: "resource.rotation_update", targetType: "resource", targetId: id,
     summary: `${on ? `Set "${site?.name}" to rotate its password ${parts}` : `Turned password rotation off for "${site?.name}"`}${verifyDaily ? ", checked daily" : ""}${b.reconcile === null ? "; removed the reconcile account" : b.reconcile ? `; reconcile account ${String((b.reconcile as Record<string, unknown>).username)}` : ""}`,
-    metadata: { afterSession, everyDays, verifyDaily, ...(b.account !== undefined ? { account: b.account } : {}) },
+    metadata: { afterSession, everyDays, verifyDaily, ...(b.account !== undefined ? { account: b.account } : {}), ...(b.directoryId !== undefined ? { directoryId: b.directoryId } : {}) },
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });

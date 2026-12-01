@@ -235,53 +235,7 @@ func main() {
 		found := hub.Terminate(body.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "found": found})
 	})
-	in.HandleFunc("/ldap-test", func(w http.ResponseWriter, r *http.Request) {
-		if !dpAuthorized(r, secret) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		var body struct {
-			ConnectorID string `json:"connectorId"`
-			LdapConfig
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_body"})
-			return
-		}
-		writeJSON(w, http.StatusOK, TestLdap(reg.Get(body.ConnectorID), body.LdapConfig))
-	})
-	in.HandleFunc("/ldap-resolve", func(w http.ResponseWriter, r *http.Request) {
-		if !dpAuthorized(r, secret) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		var body struct {
-			ConnectorID string `json:"connectorId"`
-			Email       string `json:"email"`
-			LdapConfig
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_body"})
-			return
-		}
-		writeJSON(w, http.StatusOK, ResolveUser(reg.Get(body.ConnectorID), body.LdapConfig, body.Email))
-	})
-	in.HandleFunc("/ldap-groups", func(w http.ResponseWriter, r *http.Request) {
-		if !dpAuthorized(r, secret) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		var body struct {
-			ConnectorID string `json:"connectorId"`
-			Query       string `json:"query"`
-			LdapConfig
-		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_body"})
-			return
-		}
-		writeJSON(w, http.StatusOK, SearchGroups(reg.Get(body.ConnectorID), body.LdapConfig, body.Query))
-	})
+	registerLdapRoutes(in, reg, secret)
 	in.HandleFunc("/connector-telemetry", func(w http.ResponseWriter, r *http.Request) {
 		if !dpAuthorized(r, secret) {
 			http.Error(w, "forbidden", http.StatusForbidden)

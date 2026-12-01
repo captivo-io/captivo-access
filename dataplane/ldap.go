@@ -192,10 +192,25 @@ func entryToResolve(e *ldap.Entry) LdapResolveResult {
 	}
 }
 
-// ResolveUser binds, then subtree-searches baseDN for (mail=<email>) and returns
+// userFilter finds the person signing in by email: in the mail attribute (the
+// default), in userPrincipalName ("upn"), or in either ("mail_or_upn", for
+// directories where the UPN is the sign-in email). The email is escaped.
+func userFilter(email, attr string) string {
+	e := ldap.EscapeFilter(email)
+	switch attr {
+	case "upn":
+		return fmt.Sprintf("(&(objectClass=user)(userPrincipalName=%s))", e)
+	case "mail_or_upn":
+		return fmt.Sprintf("(&(objectClass=user)(|(mail=%s)(userPrincipalName=%s)))", e, e)
+	default:
+		return fmt.Sprintf("(&(objectClass=user)(mail=%s))", e)
+	}
+}
+
+// ResolveUser binds, then subtree-searches baseDN for the email (userFilter) and returns
 // the entry's DN + memberOf group DNs. Zero matches → {Found:false}. Any
 // transport/bind/query failure → {Error:...} (caller fails open).
-func ResolveUser(s *Session, cfg LdapConfig, email string) LdapResolveResult {
+func ResolveUser(s *Session, cfg LdapConfig, email, userAttribute string) LdapResolveResult {
 	conn, raw, err := connectAndBind(s, cfg)
 	if err != nil {
 		return LdapResolveResult{Error: err.Error()}
@@ -203,7 +218,7 @@ func ResolveUser(s *Session, cfg LdapConfig, email string) LdapResolveResult {
 	defer conn.Close()
 	defer raw.Close()
 
-	filter := fmt.Sprintf("(&(objectClass=user)(mail=%s))", ldap.EscapeFilter(email))
+	filter := userFilter(email, userAttribute)
 	req := ldap.NewSearchRequest(
 		cfg.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 12, false,
 		filter, []string{"memberOf", "displayName", "distinguishedName"}, nil,

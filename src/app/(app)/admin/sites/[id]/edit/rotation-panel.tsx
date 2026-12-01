@@ -20,6 +20,7 @@ const STATE: Record<string, [string, string]> = {
 };
 
 const ERRORS: Record<string, string> = {
+  directory_not_found: "That directory no longer exists. Reload the page.",
   rotation_with_native: "Turn off the native RDP/SSH client first: a native client needs a password the user knows. On a recorded resource it works with rotation, as Captivo signs in for the user.",
   reason_required: "Say why you need it (at least 10 characters). The reason goes into the audit log.",
   invalid_reconcile_user: "Use a user name without spaces or quotes (on Linux: letters, digits, . _ -; on Windows: Administrator or DOMAIN\\name).",
@@ -175,6 +176,22 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
       </div>
     </div>
   );
+  // A domain account is rotated in one directory: shown when there is a choice to make.
+  const directoryRow = s.windowsAccount?.account === "domain" && s.directories.length > 1 && (
+    <div className="rf-row">
+      <span className="rf-row-t"><b>Directory</b><span className="cell-sub">{s.directory
+        ? `Changed in ${s.directory.name}, through a connector of this resource that the directory lists.${s.directory.chosen ? "" : " Worked out from the account name and the connectors; pick one if that is wrong."}`
+        : "Choose the directory this account belongs to."}</span></span>
+      <div className="rf-row-c">
+        <select className="input" aria-label="Directory" disabled={!!busy} value={s.directory?.chosen ? s.directory.id : ""}
+          onChange={(e) => void save({ directoryId: e.target.value || null })}>
+          <option value="">{s.directory && !s.directory.chosen ? `Automatic (${s.directory.name})` : "Automatic"}</option>
+          {s.directories.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+  const dirHref = s.directory ? `/admin/directory/${s.directory.id}` : "/admin/directory";
   return (
     <section className="rot" aria-labelledby="rot-h">
       <div className="rot-head">
@@ -200,7 +217,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
           {s.waiting && <p className="rf-msg warn">{s.waiting}</p>}
           {msg && <p className={`rf-msg ${msg.tone}`} role="status">{msg.text}</p>}
         </div>
-      ) : s.unsupported ? <>{accountRow}<p className="rf-msg warn">{s.unsupported}</p>{msg && <p className={`rf-msg ${msg.tone}`} role="status">{msg.text}</p>}</> : (
+      ) : s.unsupported ? <>{accountRow}{directoryRow}<p className="rf-msg warn">{s.unsupported}</p>{msg && <p className={`rf-msg ${msg.tone}`} role="status">{msg.text}</p>}</> : (
         <>
           <dl className="rot-facts">
             <div><dt>Account</dt><dd className="mono">{s.target.username}@{s.target.host}{s.method === "ad" ? " · Active Directory" : s.method === "windows" ? " · Windows (SMB)" : s.method === "postgres" ? " · PostgreSQL" : s.method === "mysql" ? " · MySQL" : s.method === "mssql" ? " · SQL Server" : s.method === "redis" ? " · Redis" : s.method === "mongodb" ? " · MongoDB" : " · SSH"}</dd></div>
@@ -209,6 +226,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
             {s.verifyDaily && <div><dt>Last checked</dt><dd>{s.verifiedAt ? <LocalTime iso={s.verifiedAt} /> : "Not yet"}</dd></div>}
           </dl>
           {accountRow}
+          {directoryRow}
           {s.detail && s.state !== "ok" && <p className={s.state === "unknown" ? "rf-msg warn" : "rf-msg bad"}>{s.detail}{s.state === "unknown" ? " Both passwords are kept until the next attempt finds out which one the target uses." : ""}</p>}
           {s.state === "ok" && s.detail && <p className="rf-msg ok">{s.detail}</p>}
           {s.waiting && <p className="rf-msg warn">{s.waiting}</p>}
@@ -241,9 +259,9 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
             <span className="rq-label"><span>{s.method === "ad" ? "Password reset account" : "Reconcile account"}</span><span className="t-muted rf-opt">(recommended)</span></span>
             {s.method === "ad" ? (
               s.directoryReset ? (
-                <p className="cell-sub"><b className="mono">{s.directoryReset.username}</b> resets it when the account cannot change its own password (Active Directory allows one change a day by default) or when it no longer matches.{s.directoryReset.missingFor.length ? ` ${s.directoryReset.missingFor.join(", ")} has no copy yet; it is copied within a few minutes.` : ""} <Link href="/admin/directory">Directory settings</Link></p>
+                <p className="cell-sub"><b className="mono">{s.directoryReset.username}</b> resets it when the account cannot change its own password (Active Directory allows one change a day by default) or when it no longer matches.{s.directoryReset.missingFor.length ? ` ${s.directoryReset.missingFor.join(", ")} has no copy yet; it is copied within a few minutes.` : ""} <Link href={dirHref}>Directory settings</Link></p>
               ) : (
-                <p className="cell-sub">None yet. Active Directory lets an account change its own password once a day by default, so “after each session” needs an account with the Reset password right. <Link href="/admin/directory">Add it in Directory settings</Link>.</p>
+                <p className="cell-sub">None yet. Active Directory lets an account change its own password once a day by default, so “after each session” needs an account with the Reset password right. <Link href={dirHref}>Add it in Directory settings</Link>.</p>
               )
             ) : (
               <>

@@ -24,7 +24,7 @@ async function ReviewPageImpl({ params }: { params: Promise<{ id: string }> }) {
   const items: ReviewItemVM[] = r.items.map((i) => ({
     id: i.id, userId: i.userId, userLabel: i.userLabel, userEmail: i.userEmail, userRole: i.userRole, siteName: i.siteName,
     grantCreatedAt: i.grantCreatedAt.toISOString(), grantedBy: i.grantedBy, grantEndsAt: iso(i.grantEndsAt), scheduled: i.scheduled,
-    directoryManaged: i.directoryManaged, lastUsedAt: iso(i.lastUsedAt), decision: i.decision, limitTo: iso(i.limitTo),
+    directoryManaged: i.directoryManaged, directoryName: i.directoryName, lastUsedAt: iso(i.lastUsedAt), decision: i.decision, limitTo: iso(i.limitTo),
     decidedByLabel: i.decidedByLabel, decidedAt: iso(i.decidedAt), outcome: i.outcome,
   }));
   return (

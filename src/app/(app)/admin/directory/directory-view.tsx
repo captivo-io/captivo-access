@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { GroupMappingRow } from "@/lib/directory/mappings";
-import { ConnectionCard, type DirectoryInitial, type ConnectorOption } from "./directory-form";
+import { ConnectionCard, type DirectoryInitial, type ConnectorOption, type ConnectorGroupOption } from "./directory-form";
 import { GroupMappings } from "./group-mappings";
 import { ResolvePreview } from "./resolve-preview";
 
@@ -12,15 +12,17 @@ const CHECKLIST = [
   ["Turn on integration", "Applied at sign-in"],
 ] as const;
 
-/** The Directory page: the three numbered cards and the sticky SETUP checklist. */
+/** One directory's page: the numbered cards and the sticky SETUP checklist. */
 export function DirectoryView({
-  initial, configured, lastTestOk, lastTestDetail, connectors, mappings, sites,
+  directoryId, initial, configured, lastTestOk, lastTestDetail, connectors, groups, mappings, sites,
 }: {
+  directoryId: string | null;
   initial: DirectoryInitial;
   configured: boolean;
   lastTestOk: boolean | null;
   lastTestDetail: string | null;
   connectors: ConnectorOption[];
+  groups: ConnectorGroupOption[];
   mappings: GroupMappingRow[];
   sites: { id: string; name: string }[];
 }) {
@@ -32,15 +34,17 @@ export function DirectoryView({
     <div className="dr-grid">
       <div className="dr-main">
         <ConnectionCard
+          directoryId={directoryId}
           initial={initial}
           connectors={connectors}
+          groups={groups}
           lastTestOk={lastTestOk}
           lastTestDetail={lastTestDetail}
           onSaved={(s) => setSaved((v) => ({ ...v, configured: s.configured, enabled: s.enabled, testOk: s.changedConnection ? false : v.testOk }))}
           onTested={(ok) => setSaved((v) => ({ ...v, testOk: ok }))}
         />
-        <GroupMappings mappings={mappings} sites={sites} />
-        <ResolvePreview sites={sites} />
+        {directoryId && <GroupMappings directoryId={directoryId} mappings={mappings} sites={sites} />}
+        {directoryId && <ResolvePreview directoryId={directoryId} sites={sites} />}
       </div>
       <aside className="dr-aside" aria-label="Setup">
         <span className="dr-sec">SETUP</span>
@@ -54,7 +58,7 @@ export function DirectoryView({
           ))}
         </ol>
         <span className="dr-rule" />
-        <p className="dr-how">The connector reaches your directory from inside the network; no inbound ports are needed. The bind password is stored encrypted.</p>
+        <p className="dr-how">The connectors listed on this directory reach it from inside its network; no inbound ports are needed. Only they are given its service account and its password reset account. The bind password is stored encrypted.</p>
       </aside>
     </div>
   );

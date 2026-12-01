@@ -7,6 +7,7 @@ type ConsoleRole = (typeof CONSOLE_ROLES)[number];
 
 export interface GroupMappingRow {
   id: string;
+  directoryId: string | null;
   groupDN: string;
   kind: "ROLE" | "SITE";
   role: Role | null;
@@ -16,10 +17,12 @@ export interface GroupMappingRow {
   createdAt: Date;
 }
 
-export async function listGroupMappings(): Promise<GroupMappingRow[]> {
+/** One directory's mappings (the directory page), or every mapping of the tenant. */
+export async function listGroupMappings(directoryId?: string): Promise<GroupMappingRow[]> {
   let rows;
   try {
     rows = await db.groupMapping.findMany({
+      ...(directoryId ? { where: { directoryId } } : {}),
       orderBy: { createdAt: "asc" },
       include: { site: { select: { name: true } } },
     });
@@ -28,6 +31,7 @@ export async function listGroupMappings(): Promise<GroupMappingRow[]> {
   }
   return rows.map((r) => ({
     id: r.id,
+    directoryId: r.directoryId,
     groupDN: r.groupDN,
     kind: r.kind === "SITE" ? "SITE" : "ROLE",
     role: r.role,
@@ -38,11 +42,13 @@ export async function listGroupMappings(): Promise<GroupMappingRow[]> {
   }));
 }
 
-// Shape used by the login-time reconcile engine — only enabled, well-formed rows.
-export async function listGroupMappingsLite(): Promise<MappingLite[]> {
+// Shape used by the login-time reconcile engine — only well-formed rows of ONE
+// directory, so a bare group name in one forest never matches a mapping made
+// for another.
+export async function listGroupMappingsLite(directoryId: string): Promise<MappingLite[]> {
   let rows;
   try {
-    rows = await db.groupMapping.findMany();
+    rows = await db.groupMapping.findMany({ where: { directoryId } });
   } catch {
     return [];
   }
@@ -58,6 +64,7 @@ export async function listGroupMappingsLite(): Promise<MappingLite[]> {
 }
 
 export async function createGroupMapping(input: {
+  directoryId: string;
   groupDN: string;
   kind: "ROLE" | "SITE";
   role: ConsoleRole | null;
@@ -75,8 +82,12 @@ export async function createGroupMapping(input: {
     if (!input.siteId) return { ok: false, error: "Choose a site." };
   }
 
-  // Reject an exact duplicate (same group DN + same target).
-  const existing = await db.groupMapping.findMany({ where: { groupDN } });
+  // The directory must be one of this tenant's (RLS-scoped read).
+  const dir = await db.directory.findFirst({ where: { id: input.directoryId }, select: { id: true } });
+  if (!dir) return { ok: false, error: "That directory no longer exists." };
+
+  // Reject an exact duplicate (same directory + group DN + target).
+  const existing = await db.groupMapping.findMany({ where: { directoryId: input.directoryId, groupDN } });
   const dupe = existing.some((e) =>
     input.kind === "ROLE"
       ? e.kind === "ROLE" && e.role === input.role
@@ -86,6 +97,7 @@ export async function createGroupMapping(input: {
 
   await db.groupMapping.create({
     data: {
+      directoryId: input.directoryId,
       groupDN,
       kind: input.kind,
       role: input.kind === "ROLE" ? (input.role as Role) : null,
