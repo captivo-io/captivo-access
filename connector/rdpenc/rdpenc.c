@@ -196,15 +196,26 @@ static BOOL ptShapeSent, ptPosSent;
 
 static BYTE* screenFrame;         /* the screen; lastFrame is it with the pointer */
 
+/* Where the desktop sits in the fixed-size frame. The output size is fixed at
+ * the first paint, but a session's desktop can change size later (a native
+ * client asked for full screen or dynamic resolution sends a new layout once
+ * it is up). The current desktop is then scaled to fit the frame, centred,
+ * with black around it: before, it was copied into the top-left corner over
+ * what the old, larger desktop had left there, and the video showed one
+ * Windows desktop inside another (or a cropped one when it grew). */
+static UINT32 fitX, fitY, fitW, fitH; /* the desktop's place in the frame */
+static UINT32 srcW, srcH;             /* the desktop's own size */
+
 /* Put the pointer on the screen into lastFrame. */
 static void compose(void)
 {
 	if (!lastFrame)
 		return;
 	memcpy(lastFrame, screenFrame, (size_t)outW * outH * 4);
-	if (!ptVisible || !ptPixels || ptX < 0)
+	if (!ptVisible || !ptPixels || ptX < 0 || !srcW || !srcH)
 		return;
-	const INT32 ox = ptX - (INT32)ptHotX, oy = ptY - (INT32)ptHotY;
+	const INT32 ox = (INT32)fitX + (INT32)((INT64)ptX * fitW / srcW) - (INT32)ptHotX,
+	            oy = (INT32)fitY + (INT32)((INT64)ptY * fitH / srcH) - (INT32)ptHotY;
 	for (UINT32 y = 0; y < ptH; y++) {
 		const INT32 fy = oy + (INT32)y;
 		if (fy < 0 || fy >= (INT32)outH)
@@ -222,7 +233,9 @@ static void compose(void)
 	}
 }
 
-/* Copy the GDI surface into the fixed-size frame (cropped or padded). */
+/* Copy the GDI surface into the fixed-size frame: as it is while the desktop
+ * has the frame's size, scaled to fit (aspect kept, black around) once it has
+ * another. */
 static void grab(rdpGdi* gdi)
 {
 	if (!outW) {
@@ -233,9 +246,36 @@ static void grab(rdpGdi* gdi)
 		fprintf(stderr, "size %ux%u\n", outW, outH);
 		fflush(stderr);
 	}
-	const UINT32 w = MIN(outW, (UINT32)gdi->width), h = MIN(outH, (UINT32)gdi->height);
-	for (UINT32 y = 0; y < h; y++)
-		memcpy(screenFrame + (size_t)y * outW * 4, gdi->primary_buffer + (size_t)y * gdi->stride, (size_t)w * 4);
+	const UINT32 gw = (UINT32)gdi->width, gh = (UINT32)gdi->height;
+	if (!gw || !gh)
+		return;
+	if (gw != srcW || gh != srcH) {
+		srcW = gw, srcH = gh;
+		if ((gw & ~1u) == outW && (gh & ~1u) == outH) {
+			fitX = fitY = 0, fitW = gw, fitH = gh;
+		} else if ((UINT64)outW * gh <= (UINT64)outH * gw) {
+			fitW = outW, fitH = MAX(1u, (UINT32)((UINT64)gh * outW / gw));
+			fitX = 0, fitY = (outH - MIN(fitH, outH)) / 2;
+		} else {
+			fitH = outH, fitW = MAX(1u, (UINT32)((UINT64)gw * outH / gh));
+			fitY = 0, fitX = (outW - MIN(fitW, outW)) / 2;
+		}
+		fitW = MIN(fitW, outW), fitH = MIN(fitH, outH);
+		memset(screenFrame, 0, (size_t)outW * outH * 4);
+	}
+	if (fitX == 0 && fitY == 0 && fitW >= gw && fitH >= gh) {
+		/* Same size (the frame may be one pixel narrower: even sizes only). */
+		const UINT32 w = MIN(outW, gw), h = MIN(outH, gh);
+		for (UINT32 y = 0; y < h; y++)
+			memcpy(screenFrame + (size_t)y * outW * 4, gdi->primary_buffer + (size_t)y * gdi->stride, (size_t)w * 4);
+	} else {
+		for (UINT32 y = 0; y < fitH; y++) {
+			const BYTE* srow = gdi->primary_buffer + (size_t)((UINT64)y * gh / fitH) * gdi->stride;
+			UINT32* drow = (UINT32*)(screenFrame + ((size_t)(fitY + y) * outW + fitX) * 4);
+			for (UINT32 x = 0; x < fitW; x++)
+				drow[x] = *(const UINT32*)(srow + (size_t)((UINT64)x * gw / fitW) * 4);
+		}
+	}
 	compose();
 }
 
