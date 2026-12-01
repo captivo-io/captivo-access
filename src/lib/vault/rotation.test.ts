@@ -6,7 +6,7 @@ vi.mock("@/lib/connector/history", () => ({ recordConnectorEvent: vi.fn() }));
 vi.mock("@/lib/mobile/push", () => ({ pushToCapability: vi.fn() }));
 vi.mock("@/lib/tenant/console-url", () => ({ consoleBaseUrl: async () => "" }));
 
-import { acceptPrepared, canRotate, isDbMethod, rotationMinConnector, nativeBlocksRotation, nextScheduled, planJob, retryDelayMs, rotationMethod, runJob, windowsAccountOf, type RotationJob } from "./rotation";
+import { acceptPrepared, CHOOSE_DIRECTORY, canRotate, directoryForCredential, isDbMethod, rotationMinConnector, nativeBlocksRotation, nextScheduled, planJob, retryDelayMs, rotationMethod, runJob, windowsAccountOf, type RotationJob } from "./rotation";
 import { planCopy } from "./reconcile-reshare";
 
 const SEAL = (n: number) => "cv1:" + Buffer.alloc(60, n).toString("base64");
@@ -156,5 +156,58 @@ describe("reconcile account copies", () => {
     expect(planCopy({ "k-a": SEAL(1) }, [conn("a"), conn("b"), conn("r", { status: "REVOKED" })])).toEqual({ source: { id: "a", name: "A" }, sourceKey: "k-a", to: { "k-b": { id: "b", name: "B" } } });
     expect(planCopy({ "k-a": SEAL(1) }, [conn("a", { version: "2.44.0" }), conn("b")])).toBeNull();
     expect(planCopy({ "k-a": SEAL(1), "k-b": SEAL(2) }, [conn("a"), conn("b")])).toBeNull();
+  });
+});
+
+describe("several directories", () => {
+  const d = (id: string, over: Record<string, unknown> = {}) => ({
+    id, name: id, domain: `${id}.local`, netbiosName: id.toUpperCase(), upnSuffixes: [] as string[], enabled: true, host: `dc.${id}.local`, port: 636, security: "LDAPS",
+    caCertPem: "", insecureSkipVerify: false, baseDN: `DC=${id},DC=local`, resetUsername: "", resetSeals: null, connectorIds: [] as string[], connectorKeys: [] as string[], ...over,
+  });
+  const acme = d("acme", { connectorIds: ["a", "b"], connectorKeys: ["k-a", "k-b"] });
+  const css = d("css", { domain: "css.lab", netbiosName: "CSS", upnSuffixes: ["css.example"], connectorIds: ["cw"], connectorKeys: ["k-cw"] });
+
+  it("picks the directory: chosen, then by name, then by connectors, then the only one", () => {
+    expect(directoryForCredential({ username: "bob", directoryId: "css" }, ["a"], [acme, css])?.id).toBe("css");
+    expect(directoryForCredential({ username: "bob@css.example" }, ["a"], [acme, css])?.id).toBe("css");
+    expect(directoryForCredential({ username: "ACME\\bob" }, ["cw"], [acme, css])?.id).toBe("acme");
+    expect(directoryForCredential({ username: "bob", guacParams: { domain: "CSS" } }, [], [acme, css])?.id).toBe("css");
+    // A bare name on Home (acme's connector): DC-Native-RDP.
+    expect(directoryForCredential({ username: "bob" }, ["a"], [acme, css])?.id).toBe("acme");
+    expect(directoryForCredential({ username: "bob" }, ["x"], [acme])?.id).toBe("acme");
+    expect(directoryForCredential({ username: "bob" }, ["x"], [acme, css])).toBeNull();
+  });
+
+  it("asks the admin to choose when it cannot tell", () => {
+    expect(rotationMethod({ protocol: "RDP", secretKind: "PASSWORD", username: "bob", rotationAccount: "domain" }, null, { directories: true })).toEqual({ unsupported: CHOOSE_DIRECTORY });
+  });
+
+  const rdp = (connector: ReturnType<typeof conn>, over: Record<string, unknown> = {}) => row({
+    protocol: "RDP", username: "ACME\\svc", rotationAccount: "domain", sealedTo: "k-a", extraSeals: { "k-b": SEAL(2), "k-cw": SEAL(3) },
+    site: { id: "s1", name: "DC", connector, connectorGroup: { members: [{ connector: conn("cw") }, { connector: conn("b") }] } }, ...over,
+  });
+
+  it("has only a connector bound to the directory change a domain account", () => {
+    const j = planJob(rdp(conn("a")), [acme, css], NOW) as RotationJob;
+    expect(j.method).toBe("ad");
+    expect(j.connector.id).toBe("b");
+    expect(j.directory).toMatchObject({ host: "dc.acme.local", domain: "ACME" });
+  });
+
+  it("skips with a reason when none of the resource's connectors is bound", () => {
+    const solo = rdp(conn("cw"), { extraSeals: null, sealedTo: "k-cw", site: { id: "s1", name: "DC", connector: conn("cw"), connectorGroup: null } });
+    expect(planJob(solo, [acme, css], NOW)).toMatchObject({ reason: expect.stringContaining("bound to the directory acme") });
+  });
+
+  it("never hands the reset account to a connector outside the binding", () => {
+    const leaky = { ...acme, resetUsername: "ACME\\reset", resetSeals: { "k-b": SEAL(7), "k-cw": SEAL(8) } };
+    const j = planJob(rdp(conn("a")), [leaky, css], NOW) as RotationJob;
+    expect(j.connector.id).toBe("b");
+    expect(j.reconcile).toMatchObject({ username: "ACME\\reset", sealed: SEAL(7) });
+    // Bound to cw only: cw never gets acme's reset account, even with a stray copy.
+    const onlyCw = { ...leaky, connectorIds: ["cw"], connectorKeys: ["k-cw"], resetSeals: { "k-b": SEAL(7) } };
+    const k = planJob(rdp(conn("a")), [onlyCw], NOW) as RotationJob;
+    expect(k.connector.id).toBe("cw");
+    expect(k.reconcile).toBeNull();
   });
 });

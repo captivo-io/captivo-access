@@ -64,7 +64,53 @@ export function rotationMinConnector(m?: RotationMethod | null): string {
 export type DirectoryForRotation = {
   enabled: boolean; host: string; port: number; security: string; caCertPem: string; insecureSkipVerify: boolean; baseDN: string;
   resetUsername: string; resetSeals: unknown;
+  /** Absent in the single-directory shape some callers and tests still build. */
+  id?: string; name?: string; domain?: string; netbiosName?: string; upnSuffixes?: string[];
+  /** The directory's bound connectors (not revoked): only they may run its jobs or hold its reset account. */
+  connectorIds?: string[];
+  /** Their vault keys. */
+  connectorKeys?: string[];
 };
+
+/** Why an RDP domain account has no directory, when the tenant has some. */
+export const CHOOSE_DIRECTORY = "Choose the directory this account belongs to: it could not be told from the account name or the resource's connectors.";
+
+/** The parts of an account name that say which domain it belongs to: "user@suffix", "NETBIOS\user", or the resource's domain setting. */
+export function accountDomainHints(c: { username: string; guacParams?: unknown }): string[] {
+  const u = c.username.trim();
+  const out: string[] = [];
+  const at = u.lastIndexOf("@");
+  if (at > 0) out.push(u.slice(at + 1));
+  const bs = u.indexOf("\\");
+  if (bs > 0) out.push(u.slice(0, bs));
+  const g = (c.guacParams ?? {}) as Record<string, unknown>;
+  if (typeof g.domain === "string" && g.domain.trim()) out.push(g.domain.trim());
+  return [...new Set(out.map((h) => h.toLowerCase()).filter((h) => h && h !== "."))];
+}
+
+/**
+ * The directory an RDP domain account is rotated in:
+ *   1. the one an admin chose for it (VaultCredential.directoryId);
+ *   2. the one its name points at (user@suffix, NETBIOS\user, the resource's domain);
+ *   3. the one directory whose connectors include one of the resource's;
+ *   4. the tenant's only directory.
+ * Otherwise null: the admin chooses (CHOOSE_DIRECTORY).
+ */
+export function directoryForCredential(
+  c: { username: string; guacParams?: unknown; directoryId?: string | null },
+  holderIds: string[],
+  dirs: DirectoryForRotation[],
+): DirectoryForRotation | null {
+  if (c.directoryId) return dirs.find((d) => d.id === c.directoryId) ?? null;
+  const hints = accountDomainHints(c);
+  if (hints.length) {
+    const byName = dirs.filter((d) => hints.some((h) => h === (d.domain ?? "").toLowerCase() || h === (d.netbiosName ?? "").toLowerCase() || (d.upnSuffixes ?? []).includes(h)));
+    if (byName.length === 1) return byName[0];
+  }
+  const byConnector = dirs.filter((d) => (d.connectorIds ?? []).some((id) => holderIds.includes(id)));
+  if (byConnector.length === 1) return byConnector[0];
+  return dirs.length === 1 ? dirs[0] : null;
+}
 
 export type WindowsAccount = "local" | "domain";
 
@@ -84,7 +130,7 @@ export function windowsAccountOf(c: { username: string; guacParams?: unknown; ro
 }
 
 /** How this resource's account is rotated, or why it cannot be. */
-export function rotationMethod(c: { protocol: string; secretKind: string; username?: string; guacParams?: unknown; rotationAccount?: string | null; secretSource?: string | null }, dir: DirectoryForRotation | null): { method: RotationMethod } | { unsupported: string } {
+export function rotationMethod(c: { protocol: string; secretKind: string; username?: string; guacParams?: unknown; rotationAccount?: string | null; secretSource?: string | null }, dir: DirectoryForRotation | null, opts: { directories?: boolean } = {}): { method: RotationMethod } | { unsupported: string } {
   if (c.secretSource === "sshca") return { unsupported: "There is no password to rotate: every session signs in with a certificate the connector signs for two minutes." };
   if (c.secretSource) return { unsupported: `This credential lives in ${providerLabel(c.secretSource) ?? "your own vault"}: rotate it there. Captivo asks the vault each time a session needs it.` };
   if (c.secretKind !== "PASSWORD") return { unsupported: "Only passwords are rotated, not SSH keys." };
@@ -94,6 +140,7 @@ export function rotationMethod(c: { protocol: string; secretKind: string; userna
       if ((c.username ?? "").includes("@")) return { unsupported: "A local Windows account is named NAME, .\\NAME or COMPUTER\\NAME." };
       return { method: "windows" };
     }
+    if (!dir && opts.directories) return { unsupported: CHOOSE_DIRECTORY };
     if (!dir || !dir.host || !dir.baseDN) return { unsupported: "A domain account is rotated in Active Directory. Set up the directory first (Settings › Directory), or mark it as a local account of the server." };
     if (dir.security !== "LDAPS" && dir.security !== "STARTTLS") return { unsupported: "Active Directory changes passwords only over an encrypted connection. Set the directory to LDAPS or StartTLS." };
     return { method: "ad" };
@@ -174,7 +221,7 @@ export type RotationSkip = { siteId: string; siteName: string; reason: string };
 const credSelect = {
   id: true, secret: true, sealedTo: true, extraSeals: true, protocol: true, secretKind: true, targetHost: true, targetPort: true, username: true, guacParams: true, dbParams: true, secretSource: true,
   rotateAfterSession: true, rotateEveryDays: true, rotateVerifyDaily: true, rotateDueAt: true, rotatedAt: true, verifiedAt: true,
-  rotationFailures: true, pendingSeals: true, sshHostKey: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true, rotationAccount: true, history: true,
+  rotationFailures: true, pendingSeals: true, sshHostKey: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true, rotationAccount: true, history: true, directoryId: true,
   site: {
     select: {
       id: true, name: true,
@@ -186,13 +233,24 @@ const credSelect = {
 
 type CredRow = Prisma.VaultCredentialGetPayload<{ select: typeof credSelect }>;
 
-export async function directoryForRotation(): Promise<DirectoryForRotation | null> {
-  const d = await db.directoryConfig.findFirst({ select: { enabled: true, host: true, port: true, security: true, caCertPem: true, insecureSkipVerify: true, baseDN: true, resetUsername: true, resetSeals: true } });
-  return d;
+/** The tenant's directories, as rotation needs them: each with its bound connectors and their keys. */
+export async function directoriesForRotation(): Promise<DirectoryForRotation[]> {
+  const rows = await db.directory.findMany({
+    orderBy: [{ priority: "asc" }, { name: "asc" }],
+    select: {
+      id: true, name: true, domain: true, netbiosName: true, upnSuffixes: true,
+      enabled: true, host: true, port: true, security: true, caCertPem: true, insecureSkipVerify: true, baseDN: true, resetUsername: true, resetSeals: true,
+      connectors: { orderBy: { priority: "asc" }, select: { connector: { select: { id: true, status: true, vaultPublicKey: true } } } },
+    },
+  });
+  return rows.map(({ connectors, ...d }) => {
+    const bound = connectors.map((b) => b.connector).filter((c) => c.status !== "REVOKED");
+    return { ...d, connectorIds: bound.map((c) => c.id), connectorKeys: bound.filter((c) => c.vaultPublicKey).map((c) => c.vaultPublicKey!) };
+  });
 }
 
 /** The members (or the one connector) that serve the resource. */
-function holders(r: CredRow): KeyedConnector[] {
+export function holders(r: { site: { connector: KeyedConnector; connectorGroup: { members: { connector: KeyedConnector }[] } | null } }): KeyedConnector[] {
   const list = r.site.connectorGroup ? r.site.connectorGroup.members.map((m) => m.connector) : [r.site.connector];
   return list.filter((c) => c.status !== "REVOKED");
 }
@@ -201,17 +259,26 @@ function holders(r: CredRow): KeyedConnector[] {
  * One job for one credential: which connector does it, with what. A reason
  * instead when nothing can (it is planned again on the next pass).
  */
-export function planJob(r: CredRow, dir: DirectoryForRotation | null, now: Date, opts: { force?: boolean } = {}): RotationJob | RotationSkip | null {
+export function planJob(r: CredRow, dirs: DirectoryForRotation[] | DirectoryForRotation | null, now: Date, opts: { force?: boolean } = {}): RotationJob | RotationSkip | null {
   if (!r.sealedTo) return { siteId: r.site.id, siteName: r.site.name, reason: "The saved password is not sealed to a connector yet." };
   const due = opts.force || (r.rotateDueAt != null && r.rotateDueAt <= now);
   const verifyDue = !due && r.rotateVerifyDaily && (!r.verifiedAt || now.getTime() - r.verifiedAt.getTime() >= DAY_MS);
   if (!due && !verifyDue) return null;
-  const m = rotationMethod(r, dir);
+  const list = Array.isArray(dirs) ? dirs : dirs ? [dirs] : [];
+  const dir = r.protocol === "RDP" ? directoryForCredential(r, holders(r).map((c) => c.id), list) : null;
+  const m = rotationMethod(r, dir, { directories: list.length > 0 });
   if ("unsupported" in m) return { siteId: r.site.id, siteName: r.site.name, reason: m.unsupported };
 
   const seals = sealsOf(r);
   const pending = r.pendingSeals ? sealMap(r.pendingSeals) : null;
-  const live = holders(r).filter((c) => c.vaultPublicKey);
+  // A directory account is changed by a connector the directory is bound to:
+  // only those may reach its domain controller with its reset account. A
+  // directory without the binding list (the single-directory shape) limits nothing.
+  const bound = m.method === "ad" && dir?.connectorIds ? new Set(dir.connectorIds) : null;
+  const live = holders(r).filter((c) => c.vaultPublicKey && (!bound || bound.has(c.id)));
+  if (bound && live.length === 0) {
+    return { siteId: r.site.id, siteName: r.site.name, reason: `None of this resource's connectors is bound to the directory${dir?.name ? ` ${dir.name}` : ""}. Add one to the directory's connectors.` };
+  }
   const recipients = [...new Set(live.map((c) => c.vaultPublicKey!))];
 
   const target = { host: r.targetHost, port: r.targetPort, username: r.username };
@@ -220,7 +287,10 @@ export function planJob(r: CredRow, dir: DirectoryForRotation | null, now: Date,
   if (m.method !== "ad" && r.reconcileUsername && r.reconcileSeals) {
     reconcileHost = { host: r.targetHost, port: r.targetPort, username: r.reconcileUsername, seals: sealMap(r.reconcileSeals), secretKey: r.reconcileKind === "KEY" };
   } else if (m.method === "ad" && dir?.resetUsername && dir.resetSeals) {
-    reconcileHost = { host: dir.host, port: dir.port, username: dir.resetUsername, seals: sealMap(dir.resetSeals), secretKey: false };
+    const sealed = sealMap(dir.resetSeals);
+    // Never hand the reset account to a connector outside the binding, even if a stray copy exists.
+    const allowed = dir.connectorKeys ? Object.fromEntries(Object.entries(sealed).filter(([k]) => dir.connectorKeys!.includes(k))) : sealed;
+    reconcileHost = { host: dir.host, port: dir.port, username: dir.resetUsername, seals: allowed, secretKey: false };
   }
 
   const able = live
@@ -253,7 +323,7 @@ export function planJob(r: CredRow, dir: DirectoryForRotation | null, now: Date,
     recipients,
     reconcile: reconcileHost?.seals[key] ? { host: reconcileHost.host, port: reconcileHost.port, username: reconcileHost.username, sealed: reconcileHost.seals[key], secretKey: reconcileHost.secretKey } : null,
     db: dbp ? { database: dbp.database, tls: dbp.tls, caCertPem: dbp.caCertPem ?? "" } : null,
-    directory: m.method === "ad" && dir ? { host: dir.host, port: dir.port, security: dir.security, caCertPem: dir.caCertPem, insecureSkipVerify: dir.insecureSkipVerify, baseDN: dir.baseDN, domain: typeof guac.domain === "string" ? guac.domain : "" } : null,
+    directory: m.method === "ad" && dir ? { host: dir.host, port: dir.port, security: dir.security, caCertPem: dir.caCertPem, insecureSkipVerify: dir.insecureSkipVerify, baseDN: dir.baseDN, domain: typeof guac.domain === "string" && guac.domain.trim() ? guac.domain : dir.netbiosName ?? "" } : null,
     sshHostKey: r.sshHostKey,
     failures: r.rotationFailures,
     rotatedAt: r.rotatedAt,
@@ -271,7 +341,7 @@ export async function planRotations(now: Date, opts: { siteId?: string; force?: 
     select: credSelect,
   });
   if (rows.length === 0) return { jobs: [], skipped: [] };
-  const dir = rows.some((r) => r.protocol === "RDP") ? await directoryForRotation() : null;
+  const dirs = rows.some((r) => r.protocol === "RDP") ? await directoriesForRotation() : [];
   const jobs: RotationJob[] = [];
   const skipped: RotationSkip[] = [];
   // A password somebody has checked out stands until they are done with it.
@@ -281,7 +351,7 @@ export async function planRotations(now: Date, opts: { siteId?: string; force?: 
       skipped.push({ siteId: r.site.id, siteName: r.site.name, reason: `The password is checked out until ${out.get(r.site.id)!.toISOString().slice(11, 16)} UTC; it is changed when that ends.` });
       continue;
     }
-    const j = planJob(r, dir, now, { force: opts.force });
+    const j = planJob(r, dirs, now, { force: opts.force });
     if (!j) continue;
     if ("reason" in j) skipped.push(j);
     else jobs.push(j);
