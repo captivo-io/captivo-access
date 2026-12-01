@@ -34,6 +34,24 @@ type Session struct {
 	// kasmToken is the isolated-browser control service's secret, as the
 	// connector presented it at the handshake. Memory only, this connection only.
 	kasmToken string
+
+	// tenantID is the tenant the control plane says this connector belongs to,
+	// learnt when it connected (ReportStatus). Guarded by mu.
+	tenantID string
+}
+
+// SetTenant records the connector's tenant, as the control plane reported it.
+func (s *Session) SetTenant(id string) {
+	s.mu.Lock()
+	s.tenantID = id
+	s.mu.Unlock()
+}
+
+// Tenant is the connector's tenant, "" when the control plane has not said.
+func (s *Session) Tenant() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.tenantID
 }
 
 // kasmAuth is the header line that authorizes a call to this connector's

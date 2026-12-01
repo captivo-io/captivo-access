@@ -64,6 +64,9 @@ func (s *Server) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 	sess := &Session{mux: mux, kasmToken: kasmTokenFromHeader(r.Header.Get("X-Kasm-Control-Token"))}
 	s.reg.Set(connectorID, sess)
 	policy, logLevel, rec := s.ctrl.ReportStatus(connectorID, "ONLINE", r.RemoteAddr, r.Header.Get("X-Connector-Version"), vaultPublicKeyFromHeader(r.Header.Get("X-Vault-Public-Key")), connectorPlatform(r.Header.Get("X-Connector-Platform")), sshCAKeyFromHeader(r.Header.Get("X-SSH-CA-Public-Key")))
+	// The tenant the connector belongs to: the directory endpoints refuse a
+	// request made for another tenant (ldaproutes.go).
+	sess.SetTenant(rec.TenantID)
 	go runControl(sess, connectorID, s.ctrl, policy, logLevel, rec)
 	defer func() {
 		if s.reg.RemoveIfSame(connectorID, sess) {
