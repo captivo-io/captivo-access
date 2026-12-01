@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { geist, geistMono, grotesk } from "./fonts";
+import { THEME_SCRIPT } from "@/components/theme-boot";
 import "./globals.css";
 import "./styles/people.css";
 import "./styles/directory.css";
@@ -26,15 +27,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#080b14" },
-    { media: "(prefers-color-scheme: light)", color: "#f3f4f7" },
-  ],
+  // The light theme's background: light is the default whatever the OS prefers.
+  themeColor: "#f3f4f7",
 };
-
-// The theme before first paint: the family's captivo-theme cookie, else this
-// host's old ca-theme setting, else dark (see components/theme-switcher.tsx).
-const THEME_SCRIPT = `(function(){var t='dark';try{var m=document.cookie.match(/(?:^|; )captivo-theme=(light|dark)/);if(m){t=m[1];}else{var p=localStorage.getItem('ca-theme');if(p==='light'||p==='dark')t=p;}}catch(e){}document.documentElement.dataset.theme=t;})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

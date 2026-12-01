@@ -1,5 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
+import { DEFAULT_THEME } from "./theme-boot";
 
 export type ThemePref = "light" | "dark" | "system";
 
@@ -12,7 +13,7 @@ export function resolveTheme(pref: ThemePref, systemPrefersDark: boolean): "ligh
 /**
  * The theme is the Captivo family's `captivo-theme` cookie, on `.captivo.io`
  * where the host is under it: Portal, Captivo ID and this console then show
- * the same choice. Without a choice the console is dark (the design's default).
+ * the same choice. Without a choice the console is light (the owner's default).
  */
 export const THEME_COOKIE = "captivo-theme";
 
@@ -25,11 +26,15 @@ function subscribe(l: () => void) {
   listeners.add(l);
   return () => listeners.delete(l);
 }
+// Pure: the theme a data-theme value stands for; anything unset is the default.
+export function themeOf(value: string | undefined): "light" | "dark" {
+  return value === "light" || value === "dark" ? value : DEFAULT_THEME;
+}
 function getSnapshot(): "light" | "dark" {
-  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  return themeOf(document.documentElement.dataset.theme);
 }
 function getServerSnapshot(): "light" | "dark" {
-  return "dark";
+  return DEFAULT_THEME;
 }
 
 export function setTheme(t: "light" | "dark") {
