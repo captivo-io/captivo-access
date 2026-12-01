@@ -728,7 +728,12 @@ Step by step:
    produces its response, as if the user were on the internal network. The app
    is reached at its internal address and knows itself by it; where its pages,
    scripts, JSON or redirects name that address, the proxy points them back at
-   the public one. An app that checks its own links against the address it is
+   the public one. That covers its WebSocket address (`wss://`) and
+   scheme-relative links (`//host/…`), and the `Refresh`, `Link`,
+   `Access-Control-Allow-Origin` and Content-Security-Policy headers. Cookies
+   the app sets lose their `Domain`, so they belong to the app's public host
+   alone: the browser would refuse the internal domain, and a parent domain
+   would share the cookie with the console and the tenant's other apps. An app that checks its own links against the address it is
    called by (CyberArk PVWA refuses a return address on another host) can
    instead be told the public address: the resource's **Send the public
    address to the app** setting sends it as the `Host` header, while the

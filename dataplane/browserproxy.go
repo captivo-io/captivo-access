@@ -502,6 +502,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	copyRespHeaders(w.Header(), resp.Header)
 	rewriteRespLocations(w.Header(), host, upstream)
+	rewriteRespHeaders(w.Header(), inj.origin)
 	if replayAsset(r, host, p.managerURL) {
 		relaxReplayCORP(w.Header())
 	}
@@ -1048,8 +1049,8 @@ func trustedClientIP(r *http.Request) string {
 // hop-by-hop ones. Set-Cookie is handled specially: it may appear multiple
 // times, and any value naming one of our reserved auth cookies (ca_session,
 // ca_challenge, ca_recover) is dropped so an upstream app can never set or
-// overwrite the proxy's own identity cookies (session fixation guard). All
-// other Set-Cookie values — the app's own cookies — are forwarded unchanged.
+// overwrite the proxy's own identity cookies (session fixation guard). The
+// app's own cookies are forwarded without their Domain (proxyCookie).
 func copyRespHeaders(dst http.Header, src map[string][]string) {
 	for k, vs := range src {
 		if hopByHopHeaders[strings.ToLower(k)] {
@@ -1057,10 +1058,9 @@ func copyRespHeaders(dst http.Header, src map[string][]string) {
 		}
 		if strings.EqualFold(k, "Set-Cookie") {
 			for _, v := range vs {
-				if reservedAuthCookies[strings.ToLower(setCookieName(v))] {
-					continue
+				if c, ok := proxyCookie(v); ok {
+					dst.Add(k, c)
 				}
-				dst.Add(k, v)
 			}
 			continue
 		}

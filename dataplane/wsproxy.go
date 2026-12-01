@@ -137,8 +137,17 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 	// Replay the 101 handshake to the browser.
 	var b strings.Builder
 	b.WriteString("HTTP/1.1 101 Switching Protocols\r\n")
+	// Cookies set on the handshake get the same treatment as on any other
+	// response: never one of the proxy's own, never with a Domain.
 	for k, vs := range wresp.Header {
 		for _, v := range vs {
+			if strings.EqualFold(k, "Set-Cookie") {
+				c, ok := proxyCookie(v)
+				if !ok {
+					continue
+				}
+				v = c
+			}
 			b.WriteString(k + ": " + v + "\r\n")
 		}
 	}
