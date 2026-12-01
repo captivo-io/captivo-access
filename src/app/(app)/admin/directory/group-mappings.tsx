@@ -24,7 +24,7 @@ const FILTER_FROM = 7;
 const addError = (msg: string | undefined) => msg || "Couldn't add the mapping.";
 
 /** Card 2: 03 · Group mappings. */
-export function GroupMappings({ mappings, sites }: { mappings: GroupMappingRow[]; sites: SiteOption[] }) {
+export function GroupMappings({ directoryId, mappings, sites }: { directoryId: string; mappings: GroupMappingRow[]; sites: SiteOption[] }) {
   const router = useRouter();
   const [groupDN, setGroupDN] = useState("");
   const [kind, setKind] = useState<"ROLE" | "SITE">("ROLE");
@@ -49,10 +49,10 @@ export function GroupMappings({ mappings, sites }: { mappings: GroupMappingRow[]
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/directory/mappings", {
+      const res = await fetch("/api/admin/directories/mappings", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ groupDN: groupDN.trim(), kind, role: kind === "ROLE" ? role : null, siteId: kind === "SITE" ? siteId : null, enabled: true }),
+        body: JSON.stringify({ directoryId, groupDN: groupDN.trim(), kind, role: kind === "ROLE" ? role : null, siteId: kind === "SITE" ? siteId : null, enabled: true }),
       });
       const body = await res.json().catch(() => ({}));
       if (!res.ok || !body.ok) { setError(addError(body.error)); return; }
@@ -66,7 +66,7 @@ export function GroupMappings({ mappings, sites }: { mappings: GroupMappingRow[]
   }
 
   async function toggle(m: GroupMappingRow) {
-    await fetch(`/api/admin/directory/mappings/${m.id}`, {
+    await fetch(`/api/admin/directories/mappings/${m.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ enabled: !m.enabled }),
@@ -75,16 +75,16 @@ export function GroupMappings({ mappings, sites }: { mappings: GroupMappingRow[]
   }
 
   async function remove(m: GroupMappingRow) {
-    await fetch(`/api/admin/directory/mappings/${m.id}`, { method: "DELETE" }).catch(() => null);
+    await fetch(`/api/admin/directories/mappings/${m.id}`, { method: "DELETE" }).catch(() => null);
     router.refresh();
   }
 
   return (
     <section className="dr-card">
       <div className="dr-card-head col">
-        <span className="dr-sec">03 · MAPPING</span>
+        <span className="dr-sec">04 · MAPPING</span>
         <b className="dr-card-title">Group mappings</b>
-        <span className="dr-card-sub">Link an AD group to a console role or a resource. If a user is in several groups, the highest role wins.</span>
+        <span className="dr-card-sub">Link a group of this directory to a console role or a resource. Only this directory&apos;s groups are matched, so a group with the same name in another directory grants nothing here. If a user is in several groups, the highest role wins.</span>
       </div>
       <div className="dr-body">
         {mappings.length === 0 ? (
@@ -126,7 +126,7 @@ export function GroupMappings({ mappings, sites }: { mappings: GroupMappingRow[]
 
         <form className="dr-add" onSubmit={add}>
           <div className="dr-field"><span className="dr-label" id="dr-group-label">Group name or DN</span>
-            <GroupPicker value={groupDN} onChange={setGroupDN} mapped={mappings.map((m) => m.groupDN)} labelledBy="dr-group-label" />
+            <GroupPicker directoryId={directoryId} value={groupDN} onChange={setGroupDN} mapped={mappings.map((m) => m.groupDN)} labelledBy="dr-group-label" />
           </div>
           <div className="dr-add-row">
             <div className="dr-field">

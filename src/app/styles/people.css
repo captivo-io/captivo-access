@@ -93,3 +93,4 @@
   .pp-irow > .pp-st{grid-area:st;justify-self:end;} .pp-irow > .pp-menu,.pp-irow > span:last-child{grid-area:menu;justify-self:end;}
   .pp-rmenu{width:min(270px,80vw);}
 }
+.rs-mi-h{display:block;padding:6px 10px 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;}

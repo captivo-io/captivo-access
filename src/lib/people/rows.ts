@@ -13,6 +13,9 @@ export interface PersonRow {
   status: "ACTIVE" | "DISABLED";
   passkeys: number;
   source: UserSource;
+  /** The directory that manages this person ("acme.local"), when known. */
+  directoryId: string | null;
+  directoryName: string | null;
   /** Latest console or passkey activity we know of; there is no separate last-login field. */
   lastActive: string | null;
   isSelf: boolean;
@@ -62,6 +65,13 @@ export function inviteState(inv: { usedAt: Date | null; expiresAt: Date }, now: 
 export function userSource(u: { centerRole: string | null; directoryManaged: boolean }): UserSource {
   if (u.centerRole) return "captivo";
   return u.directoryManaged ? "directory" : "local";
+}
+
+/** "From the directory · acme.local", or the plain label when the directory is not known. */
+export function sourceLabel(p: { source: UserSource; directoryName: string | null }): string {
+  if (p.source === "captivo") return "Organisation member";
+  if (p.source === "directory") return p.directoryName ? `From the directory · ${p.directoryName}` : "From the directory";
+  return "Local account";
 }
 
 /** The later of the given dates, as ISO. */

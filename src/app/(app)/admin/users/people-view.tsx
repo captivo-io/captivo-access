@@ -7,7 +7,7 @@ import { useZone, fmt, hm, dayKey } from "@/app/(app)/admin/audit/audit-zone";
 import { filterUsers, type UserFilter } from "@/lib/admin/filter-users";
 import { ROLE_LABELS } from "@/lib/auth/roles";
 import type { Role } from "@/generated/prisma/enums";
-import type { ConsoleSessionRow, InviteRowJSON, InviteState, PersonRow } from "@/lib/people/rows";
+import { sourceLabel, type ConsoleSessionRow, type InviteRowJSON, type InviteState, type PersonRow } from "@/lib/people/rows";
 import { InviteDialogBody, OneTimeLink } from "./invite-dialog";
 
 export type PeopleTab = "users" | "invites" | "sessions";
@@ -47,7 +47,7 @@ function date(iso: string, zone: string, now: number): string {
 }
 
 export function PeopleView({
-  workspace, initialTab, initialQuery, openInvite, people, invites, sessions, canEmail, inviteTtlHours, centerUrl, serverNow,
+  workspace, initialTab, initialQuery, openInvite, people, invites, sessions, canEmail, inviteTtlHours, centerUrl, serverNow, directories = [],
 }: {
   workspace: string | null;
   initialTab: PeopleTab;
@@ -61,6 +61,8 @@ export function PeopleView({
   /** Set when the workspace belongs to a Captivo organisation: members are invited there. */
   centerUrl: string | null;
   serverNow: number;
+  /** The workspace's directories, for setting the one a person belongs to. */
+  directories?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const zone = useZone();
@@ -121,7 +123,7 @@ export function PeopleView({
         ))}
       </div>
 
-      {tab === "users" && <UsersTab people={people} initialQuery={initialQuery} zone={zone} now={now} say={say} canEmail={canEmail} />}
+      {tab === "users" && <UsersTab people={people} initialQuery={initialQuery} zone={zone} now={now} say={say} canEmail={canEmail} directories={directories} />}
       {tab === "invites" && <InvitesTab invites={invites} fresh={fresh} zone={zone} now={now} say={say} />}
       {tab === "sessions" && <SessionsTab sessions={sessions} zone={zone} now={now} say={say} />}
 
@@ -146,7 +148,7 @@ const ROLE_FILTERS: ("all" | Role)[] = ["all", "ADMIN", "OPERATOR", "AUDITOR", "
 
 type ResetLink = { email: string; link: string; emailed: boolean | null; removed: number };
 
-function UsersTab({ people, initialQuery, zone, now, say, canEmail }: { people: PersonRow[]; initialQuery: string; zone: string; now: number; say: Say; canEmail: boolean }) {
+function UsersTab({ people, initialQuery, zone, now, say, canEmail, directories }: { people: PersonRow[]; initialQuery: string; zone: string; now: number; say: Say; canEmail: boolean; directories: Dir[] }) {
   const [f, setF] = useState<UserFilter>({ q: initialQuery, status: "all", role: "all" });
   const [reset, setReset] = useState<ResetLink | null>(null);
   const shown = useMemo(() => filterUsers(people, f), [people, f]);
@@ -178,7 +180,7 @@ function UsersTab({ people, initialQuery, zone, now, say, canEmail }: { people: 
       ) : (
         <div className="pp-card">
           <div className="pp-urow pp-cols" aria-hidden="true"><span>Person</span><span>Role</span><span>Sign-in</span><span>Last active</span><span>Status</span><span /></div>
-          {shown.map((p) => <UserRow key={p.id} p={p} zone={zone} now={now} say={say} canEmail={canEmail} onReset={setReset} />)}
+          {shown.map((p) => <UserRow key={p.id} p={p} zone={zone} now={now} say={say} canEmail={canEmail} onReset={setReset} directories={directories} />)}
         </div>
       )}
       <Modal open={reset !== null} onClose={() => setReset(null)} title="New passkey link"
@@ -189,13 +191,15 @@ function UsersTab({ people, initialQuery, zone, now, say, canEmail }: { people: 
   );
 }
 
-function UserRow({ p, zone, now, say, canEmail, onReset }: { p: PersonRow; zone: string; now: number; say: Say; canEmail: boolean; onReset: (r: ResetLink) => void }) {
+type Dir = { id: string; name: string };
+
+function UserRow({ p, zone, now, say, canEmail, onReset, directories }: { p: PersonRow; zone: string; now: number; say: Say; canEmail: boolean; onReset: (r: ResetLink) => void; directories: Dir[] }) {
   const auth = p.source === "captivo"
     ? { main: "Captivo ID", warn: false }
     : p.passkeys > 0
       ? { main: `${p.passkeys} ${p.passkeys === 1 ? "passkey" : "passkeys"}`, warn: false }
       : { main: p.role === "VENDOR" ? "No passkey yet" : "No passkey", warn: p.role === "VENDOR" };
-  const source = p.source === "captivo" ? "Organisation member" : p.source === "directory" ? "From the directory" : "Local account";
+  const source = sourceLabel(p);
   return (
     <div className={p.status === "DISABLED" ? "pp-urow off" : "pp-urow"}>
       <span className="pp-who">
@@ -212,7 +216,7 @@ function UserRow({ p, zone, now, say, canEmail, onReset }: { p: PersonRow; zone:
       </span>
       <span className="pp-last">{p.isSelf ? "Now" : p.lastActive ? when(p.lastActive, zone, now) : "—"}</span>
       <span className={p.status === "ACTIVE" ? "pp-st ok" : "pp-st muted"}><span aria-hidden="true" />{p.status === "ACTIVE" ? "Active" : "Disabled"}</span>
-      <UserMenu p={p} say={say} canEmail={canEmail} onReset={onReset} />
+      <UserMenu p={p} say={say} canEmail={canEmail} onReset={onReset} directories={directories} />
     </div>
   );
 }
@@ -284,14 +288,29 @@ function RoleMenu({ p, say }: { p: PersonRow; say: Say }) {
   );
 }
 
-function UserMenu({ p, say, canEmail, onReset }: { p: PersonRow; say: Say; canEmail: boolean; onReset: (r: ResetLink) => void }) {
+function UserMenu({ p, say, canEmail, onReset, directories }: { p: PersonRow; say: Say; canEmail: boolean; onReset: (r: ResetLink) => void; directories: Dir[] }) {
   const { open, setOpen, ref } = usePopover();
   const [confirm, setConfirm] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (!open) { setConfirm(false); setConfirmReset(false); } }, [open]);
   const grant = p.status === "ACTIVE";
-  if (!grant && !p.canToggle && !p.canDelete && !p.canReset) return <span />;
+  // Choosing a person's directory matters only with several and for people a directory can manage.
+  const pinnable = directories.length > 1 && p.source !== "captivo";
+  if (!grant && !p.canToggle && !p.canDelete && !p.canReset && !pinnable) return <span />;
+
+  async function pin(directoryId: string | null) {
+    setBusy(true);
+    let ok = false;
+    try {
+      const res = await fetch(`/api/admin/users/${p.id}/directory`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ directoryId }) });
+      ok = res.ok;
+    } catch { /* reported below */ }
+    setBusy(false);
+    setOpen(false);
+    const name = directories.find((d) => d.id === directoryId)?.name;
+    say(ok ? (name ? `${p.name || p.email} belongs to ${name}` : `The next sign-in finds the directory of ${p.name || p.email}`) : "Couldn't set the directory. Try again.", ok);
+  }
 
   async function resetPasskeys() {
     setBusy(true);
@@ -343,6 +362,17 @@ function UserMenu({ p, say, canEmail, onReset }: { p: PersonRow; say: Say; canEm
           ) : (
             <button type="button" role="menuitem" className="rs-mi" title="Removes their passkeys and signs them out; you get a one-time link for a new passkey" onClick={() => setConfirmReset(true)}>Reset passkeys</button>
           ))}
+          {pinnable && (
+            <>
+              <hr />
+              <span className="rs-mi-h cell-sub">Directory</span>
+              <button type="button" role="menuitemradio" aria-checked={!p.directoryId} className="rs-mi" disabled={busy} onClick={() => void pin(null)}>{!p.directoryId ? "✓ " : ""}Find at sign-in</button>
+              {directories.map((d) => (
+                <button key={d.id} type="button" role="menuitemradio" aria-checked={p.directoryId === d.id} className="rs-mi" disabled={busy} onClick={() => void pin(d.id)}>{p.directoryId === d.id ? "✓ " : ""}{d.name}</button>
+              ))}
+              <hr />
+            </>
+          )}
           {p.canToggle && (
             <button type="button" role="menuitem" className="rs-mi" disabled={busy} onClick={() => void toggle()}>{p.status === "ACTIVE" ? "Disable" : "Enable"}</button>
           )}

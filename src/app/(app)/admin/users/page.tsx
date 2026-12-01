@@ -31,7 +31,7 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
     db.user.findMany({
       select: {
         id: true, email: true, name: true, company: true, role: true, status: true,
-        directoryManaged: true, centerRole: true, _count: { select: { passkeys: true } },
+        directoryManaged: true, centerRole: true, directoryId: true, directory: { select: { name: true } }, _count: { select: { passkeys: true } },
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -50,6 +50,7 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
     resolvedInviteTtlHours(),
     db.tenant.findUnique({ where: { id: currentTenantId() }, select: { captivoOrgId: true } }),
   ]);
+  const directories = await db.directory.findMany({ select: { id: true, name: true }, orderBy: [{ priority: "asc" }, { name: "asc" }] }).catch(() => []);
 
   const seen = new Map(lastSession.map((s) => [s.userId, s._max.lastSeenAt]));
   const used = new Map(lastPasskey.map((p) => [p.userId, p._max.lastUsedAt]));
@@ -67,6 +68,8 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
         status: u.status === "DISABLED" ? "DISABLED" : "ACTIVE",
         passkeys: u._count.passkeys,
         source: userSource(u),
+        directoryId: u.directoryId,
+        directoryName: u.directory?.name ?? null,
         lastActive: latest(seen.get(u.id), used.get(u.id)),
         isSelf,
         roles: centre ? consoleRolesFor(centerRoleOf(u.centerRole)) : ASSIGNABLE_ROLES,
@@ -120,6 +123,7 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
         canEmail={!!smtp?.enabled}
         inviteTtlHours={ttl}
         centerUrl={tenant?.captivoOrgId ? captivoAccountUrl() : null}
+        directories={directories}
         serverNow={now.getTime()}
       />
     </main>

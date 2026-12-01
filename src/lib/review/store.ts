@@ -50,7 +50,7 @@ export async function openReview(id: string, now = new Date()): Promise<number> 
     },
     select: {
       id: true, userId: true, siteId: true, createdAt: true, endsAt: true, startsAt: true, schedule: true, directoryManaged: true,
-      user: { select: { name: true, email: true, role: true } },
+      user: { select: { name: true, email: true, role: true, directory: { select: { name: true } } } },
       site: { select: { name: true } },
       createdBy: { select: { name: true, email: true } },
     },
@@ -68,9 +68,10 @@ export async function openReview(id: string, now = new Date()): Promise<number> 
       reviewId: id, grantId: g.id, userId: g.userId, siteId: g.siteId,
       userLabel: g.user.name ?? g.user.email, userEmail: g.user.email, userRole: g.user.role,
       siteName: g.site.name, grantCreatedAt: g.createdAt, grantEndsAt: g.endsAt,
-      grantedBy: g.createdBy ? (g.createdBy.name ?? g.createdBy.email) : g.directoryManaged ? "Directory group" : null,
+      grantedBy: g.createdBy ? (g.createdBy.name ?? g.createdBy.email) : g.directoryManaged ? (g.user.directory ? `Directory group · ${g.user.directory.name}` : "Directory group") : null,
       scheduled: g.schedule != null || (g.startsAt != null && g.startsAt > now),
       directoryManaged: g.directoryManaged,
+      directoryName: g.directoryManaged ? g.user.directory?.name ?? null : null,
       lastUsedAt: last.get(`${g.userId}\x00${g.siteId}`) ?? null,
     })),
   });

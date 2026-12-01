@@ -10,6 +10,11 @@ describe("parseLimits", () => {
     expect(parseLimits("x")).toEqual({});
     expect(parseLimits({ maxUsers: "" })).toEqual({});
   });
+  it("knows the directory allowance, unlimited when unset", () => {
+    expect(parseLimits({ maxDirectories: 2 })).toEqual({ maxDirectories: 2 });
+    expect(withinLimit({}, "maxDirectories", 50)).toBe(true);
+    expect(withinLimit({ maxDirectories: 1 }, "maxDirectories", 1)).toBe(false);
+  });
   it("stores null when empty", () => {
     expect(limitsForStorage({})).toBeNull();
     expect(limitsForStorage({ maxUsers: 1 })).toEqual({ maxUsers: 1 });

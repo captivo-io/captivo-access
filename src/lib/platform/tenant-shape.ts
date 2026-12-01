@@ -12,7 +12,7 @@
 export const PLANS = ["free", "pro", "enterprise"] as const;
 export type Plan = (typeof PLANS)[number];
 
-export const LIMIT_KEYS = ["maxUsers", "maxSites", "maxConnectors", "maxRecordingRetentionDays"] as const;
+export const LIMIT_KEYS = ["maxUsers", "maxSites", "maxConnectors", "maxRecordingRetentionDays", "maxDirectories"] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type TenantLimits = Partial<Record<LimitKey, number>>;
 
@@ -26,6 +26,7 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
   maxSites: "Resources",
   maxConnectors: "Connectors",
   maxRecordingRetentionDays: "Recording retention (days, max)",
+  maxDirectories: "Directories (LDAP/AD)",
 };
 export const CAPABILITY_LABELS: Record<CapabilityKey, string> = {
   recording: "Session recording",

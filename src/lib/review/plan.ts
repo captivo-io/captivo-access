@@ -88,7 +88,7 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
 
 type CsvItem = {
   userLabel: string; userEmail: string | null; userRole: string | null; siteName: string; grantCreatedAt: Date; grantedBy: string | null;
-  grantEndsAt: Date | null; directoryManaged: boolean; lastUsedAt: Date | null; decision: string | null; limitTo: Date | null;
+  grantEndsAt: Date | null; directoryManaged: boolean; directoryName?: string | null; lastUsedAt: Date | null; decision: string | null; limitTo: Date | null;
   decidedByLabel: string | null; decidedAt: Date | null; outcome: string | null;
 };
 
@@ -100,7 +100,7 @@ export function reviewToCsv(items: CsvItem[], esc: (v: string) => string): strin
   for (const i of items) {
     lines.push([
       i.userLabel, i.userEmail ?? "", i.userRole ?? "", i.siteName, iso(i.grantCreatedAt), i.grantedBy ?? "", iso(i.grantEndsAt),
-      i.directoryManaged ? "directory group" : "grant", iso(i.lastUsedAt), i.decision ?? "", iso(i.limitTo), i.decidedByLabel ?? "", iso(i.decidedAt),
+      i.directoryManaged ? (i.directoryName ? `directory group (${i.directoryName})` : "directory group") : "grant", iso(i.lastUsedAt), i.decision ?? "", iso(i.limitTo), i.decidedByLabel ?? "", iso(i.decidedAt),
       i.outcome ? OUTCOME_LABEL[i.outcome as Outcome] ?? i.outcome : "",
     ].map((v) => esc(v)).join(","));
   }

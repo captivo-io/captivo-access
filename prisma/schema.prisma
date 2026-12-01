@@ -27,7 +27,7 @@ model Tenant {
   // `limits` -- so this restricts nothing on its own.
   trialEndsAt           DateTime? // plan=trial: auto-suspended by the platform-ops cron after this
   deletedAt             DateTime? // soft-deleted (hidden from resolvers); purged 30 days later
-  limits                Json? // { maxUsers?, maxSites?, maxConnectors?, maxRecordingRetentionDays? } — null/absent = unlimited
+  limits                Json? // { maxUsers?, maxSites?, maxConnectors?, maxRecordingRetentionDays?, maxDirectories? } — null/absent = unlimited
   capabilities          Json? // { recording?, isolated?, gateway?, vault? } booleans — absent = deployment default
   notes                 String? // internal operator notes (never shown to the tenant)
   /// The Captivo ID organisation this workspace was provisioned for. Unique so

@@ -14,7 +14,7 @@ const DEBOUNCE_MS = 250;
  * in its full DN. Typing a name or DN by hand still works, also when the
  * directory can't be searched.
  */
-export function GroupPicker({ value, onChange, mapped, labelledBy }: { value: string; onChange: (v: string) => void; mapped: string[]; labelledBy?: string }) {
+export function GroupPicker({ directoryId, value, onChange, mapped, labelledBy }: { directoryId: string; value: string; onChange: (v: string) => void; mapped: string[]; labelledBy?: string }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
@@ -31,7 +31,7 @@ export function GroupPicker({ value, onChange, mapped, labelledBy }: { value: st
     const t = window.setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`/api/admin/directory/groups?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
+        const res = await fetch(`/api/admin/directories/${encodeURIComponent(directoryId)}/groups?q=${encodeURIComponent(q)}`, { signal: ctl.signal });
         const body = await res.json().catch(() => ({}));
         setFound({ q, groups: body.groups ?? [], truncated: !!body.truncated, error: body.ok ? null : body.error || "The directory search is not available." });
         setActive(-1);
@@ -42,7 +42,7 @@ export function GroupPicker({ value, onChange, mapped, labelledBy }: { value: st
       }
     }, DEBOUNCE_MS);
     return () => { ctl.abort(); window.clearTimeout(t); };
-  }, [q, searchable, value]);
+  }, [q, searchable, value, directoryId]);
 
   const groups = found && searchable ? found.groups : [];
   const show = open && searchable && (loading || found !== null);
