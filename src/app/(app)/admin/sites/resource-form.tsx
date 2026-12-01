@@ -636,6 +636,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
                 );
               })}
             </div>
+            {(kind === "web" || kind === "isolated") && <WebDeliveryHint kind={kind} />}
             {kind === "remote" && (
               <div className="rf-inline">
                 <span className="cell-sub">Protocol</span>
@@ -1063,6 +1064,33 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
         <button type="submit" className="btn primary" disabled={!ready || busy}>{busy ? "Saving…" : edit ? "Save" : "Add resource"}</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Web app or isolated browser: the same internal app, delivered two ways.
+ * A web app goes through the proxy, which points the app's internal address
+ * back at the public one in redirects, headers and text bodies; an isolated
+ * browser runs the app on the connector's side and streams the screen.
+ */
+function WebDeliveryHint({ kind }: { kind: "web" | "isolated" }) {
+  return (
+    <div className="rf-note" role="note">
+      <span>
+        <b>Web app</b>: the person&apos;s own browser talks to the app through Captivo&apos;s proxy, which
+        points the app&apos;s internal address back at the public one in redirects, headers and pages. The
+        fastest option, and it feels native. An app that builds its internal address into its scripts,
+        checks its own hostname strictly, or leans on complex frames or WebSockets may misbehave.
+        {kind === "web" && <> For an app that refuses links to its own address (CyberArk PVWA), first try <b>Send the public address to the app</b> below.</>}
+      </span>
+      <span>
+        <b>Isolated browser</b>: the app runs in a throwaway browser beside the connector and the person
+        sees a stream of it. Nearly any app works, since the app only ever sees its internal address, and
+        nothing reaches the person&apos;s device: file transfer is off by default, and the
+        clipboard can be limited or blocked. The cost is a video-like stream, with more latency and bandwidth.
+      </span>
+      <span>Pick the web app first; switch to the isolated browser when the app misbehaves through the proxy, or when data must not leave.</span>
+    </div>
   );
 }
 
