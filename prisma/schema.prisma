@@ -66,6 +66,8 @@ model Tenant {
   notifications      Notification[]
   oidcConfigs        OidcConfig[]
   directoryConfigs   DirectoryConfig[]
+  directories        Directory[]
+  directoryConnectors DirectoryConnector[]
   groupMappings      GroupMapping[]
   sessionPolicies    SessionPolicy[]
   cronRuns           CronRun[]
@@ -126,6 +128,11 @@ model User {
 
   directoryManaged        Boolean    @default(false)
   directoryLastVerifiedAt DateTime?
+  /// The directory that manages this person (src/lib/directory/resolve.ts):
+  /// set when a sign-in found them in exactly one directory, or pinned by an
+  /// admin. Null = not bound yet; the next directory sign-in looks them up.
+  directoryId             String?
+  directory               Directory? @relation(fields: [directoryId], references: [id], onDelete: SetNull)
   // The organisation role Captivo ID last reported for this user (OWNER /
   // ADMIN / MEMBER), null for an account the centre never spoke about. Set
   // means the centre manages this user: role ceiling, removal and status
@@ -304,6 +311,7 @@ model Connector {
   sites            Site[]
   pairings         ConnectorPairing[]
   directoryConfigs DirectoryConfig[]
+  directoryBindings DirectoryConnector[]
   /// Active tunnels at each of the last 16 health passes (oldest first): the card's spark.
   tunnelSpark      Int[]                  @default([])
   /// The latest update or removal asked from the console (src/lib/connector/host-action.ts
@@ -585,6 +593,11 @@ model VaultCredential {
   // RDP: whose account it is, "local" (the server's own, over SMB) or
   // "domain" (Active Directory); null = read from the user name.
   rotationAccount    String?
+  // RDP domain account: the directory it belongs to, chosen by an admin. Null =
+  // worked out from the account name and the resource's connectors
+  // (directoryForCredential in src/lib/vault/rotation.ts).
+  directoryId        String?
+  directory          Directory? @relation(fields: [directoryId], references: [id], onDelete: SetNull)
   // Recorded native SSH on Linux: while a session is open the account has
   // sudo (an entry the connector adds and removes); the reconcile account above
   // is the administrator that does it (src/lib/vault/elevation.ts).
@@ -804,6 +817,8 @@ model OidcConfig {
 }
 
 // Per-tenant LDAP/AD directory configuration (one row per tenant).
+// Superseded by Directory (several per tenant): prisma/rls/directories.sql copies
+// it over once. Kept, unused, for one release so a rollback still finds it.
 model DirectoryConfig {
   tenantId           String     @id @default("default")
   tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -832,10 +847,75 @@ model DirectoryConfig {
   @@index([connectorId])
 }
 
+// One LDAP/AD directory of a tenant, reached through the connectors bound to it
+// (DirectoryConnector). A tenant can have several (separate forests, a lab).
+model Directory {
+  id                 String               @id @default(cuid())
+  tenantId           String               @default("default")
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name               String // "acme.local", "CSS Lab"
+  enabled            Boolean              @default(false)
+  domain             String // DNS domain, lowercased: "acme.local"
+  netbiosName        String               @default("") // "ACME", for DOMAIN\user
+  upnSuffixes        String[]             @default([]) // extra UPN suffixes, lowercased
+  emailDomains       String[]             @default([]) // sign-in email domains that belong here, lowercased
+  userAttribute      String               @default("mail") // mail | upn | mail_or_upn: how a sign-in email is looked up
+  priority           Int                  @default(100) // lower first, when several match
+  host               String               @default("")
+  port               Int                  @default(636)
+  security           String               @default("LDAPS") // PLAIN | STARTTLS | LDAPS
+  insecureSkipVerify Boolean              @default(false)
+  caCertPem          String               @default("") // PEM CA(s) to verify LDAPS/StartTLS against; "" = system roots
+  baseDN             String               @default("")
+  bindDN             String               @default("")
+  bindPassword       String               @default("") // encrypted at rest (lib/crypto)
+  // The account with the "Reset password" right that password rotation uses
+  // when a directory account cannot change its own. Sealed ONLY to the keys of
+  // this directory's bound connectors, for "reconcile,<host>,<port>,<user>".
+  resetUsername      String               @default("")
+  resetSeals         Json?
+  lastTestedAt       DateTime?
+  lastTestOk         Boolean?
+  lastTestDetail     String?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  connectors         DirectoryConnector[]
+  mappings           GroupMapping[]
+  users              User[]
+  credentials        VaultCredential[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, domain])
+  @@index([tenantId])
+}
+
+// Which connectors may reach a directory, in failover order. Explicit rather than
+// a connector group: a connector listed here is handed the directory's bind
+// password (through the dataplane) and the reset account's seal, so adding one
+// is an audited directory edit, never a side effect of load balancing.
+model DirectoryConnector {
+  tenantId    String    @default("default")
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  directoryId String
+  directory   Directory @relation(fields: [directoryId], references: [id], onDelete: Cascade)
+  connectorId String
+  connector   Connector @relation(fields: [connectorId], references: [id], onDelete: Cascade)
+  priority    Int       @default(0) // failover order, lower first
+  createdAt   DateTime  @default(now())
+
+  @@id([directoryId, connectorId])
+  @@index([tenantId])
+  @@index([connectorId])
+}
+
 model GroupMapping {
   id        String   @id @default(cuid())
   tenantId  String   @default("default")
   tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  // The directory whose groups this maps. Nullable only for rows written before
+  // multi-directory (directories.sql back-fills them); the app always sets it.
+  directoryId String?
+  directory   Directory? @relation(fields: [directoryId], references: [id], onDelete: Cascade)
   groupDN   String // full DN, e.g. "CN=Captivo-Admins,OU=Groups,DC=corp,DC=local"
   kind      String // "ROLE" | "SITE"
   role      Role? // set when kind = "ROLE": ADMIN | OPERATOR | AUDITOR
@@ -847,6 +927,7 @@ model GroupMapping {
 
   @@index([groupDN])
   @@index([tenantId])
+  @@index([directoryId])
 }
 
 // Per-tenant session policy (one row per tenant).
@@ -1291,6 +1372,8 @@ model AccessReviewItem {
   grantEndsAt      DateTime?
   scheduled        Boolean      @default(false)
   directoryManaged Boolean      @default(false)
+  /// The directory a directory-managed grant came from, as named when the review opened.
+  directoryName    String?
   lastUsedAt       DateTime?
   decision         String? // "keep" | "revoke" | "limit" | "ad_remove"
   limitTo          DateTime?
