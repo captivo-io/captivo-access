@@ -39,6 +39,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
@@ -79,6 +80,13 @@ type updater struct {
 
 	hostIP   string    // the host's own address, last read
 	hostIPAt time.Time // when it was last tried
+
+	beatMu sync.Mutex // a beat comes from the main loop and, during downloads, from keepBeating
+
+	// last is the status this updater set, kept in memory: when the disk is full
+	// the file write fails and the file still says "preparing". Without it the
+	// next step would guess "stopped while downloading" and hide the real reason.
+	last tunnel.HostActionStatus
 }
 
 func main() {
@@ -113,27 +121,31 @@ func (u *updater) read(name string, v any) bool {
 	return err == nil && json.Unmarshal(b, v) == nil
 }
 
-func (u *updater) write(name string, v any) {
+func (u *updater) write(name string, v any) bool {
 	b, _ := json.Marshal(v)
 	tmp := filepath.Join(u.dir, "."+name+".tmp")
 	if err := os.WriteFile(tmp, b, 0o644); err == nil {
 		err = os.Rename(tmp, filepath.Join(u.dir, name))
 		if err == nil {
-			return
+			return true
 		}
 	}
 	log.Printf("could not write %s", name)
+	return false
 }
 
 func (u *updater) stamp() string { return u.now().UTC().Format(time.RFC3339) }
 
 func (u *updater) setStatus(st tunnel.HostActionStatus) {
 	st.At = u.stamp()
+	u.last = st
 	u.write(tunnel.HostStatusFile, st)
 	log.Printf("%s %s: %s %s", st.Action, st.ID, st.State, st.Detail)
 }
 
 func (u *updater) beat() {
+	u.beatMu.Lock()
+	defer u.beatMu.Unlock()
 	_, err := u.run(10*time.Second, "version", "--format", "{{.Server.Version}}")
 	if err == nil {
 		u.refreshHostIP()
@@ -245,6 +257,27 @@ func (u *updater) launch(runner, action string, env map[string]string) error {
 	return err
 }
 
+// keepBeating beats every beatEvery until the returned stop is called. The
+// main loop does not beat while a step runs, and a download can take many
+// minutes; the connector drops an updater whose beat is older than 90 s.
+func (u *updater) keepBeating() (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(beatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				u.beat()
+			}
+		}
+	}()
+	var once sync.Once
+	return func() { once.Do(func() { close(done) }) }
+}
+
 // ---- the work ----
 
 func (u *updater) step() {
@@ -260,6 +293,14 @@ func (u *updater) step() {
 	}
 	switch st.State {
 	case "preparing":
+		// This updater already finished it, but the file did not take the result
+		// (a full disk): write what really happened again, once a write can work.
+		if u.last.ID == st.ID && u.last.State != "preparing" {
+			if u.write(tunnel.HostStatusFile, u.last) {
+				log.Printf("%s %s: %s %s", u.last.Action, u.last.ID, u.last.State, u.last.Detail)
+			}
+			return
+		}
 		// start runs to completion before the next step, so this updater was
 		// stopped while downloading. Nothing was changed; say so rather than guess.
 		st.State, st.Detail = "failed", "the updater stopped while downloading; nothing was changed"
@@ -326,9 +367,22 @@ func (u *updater) start(req tunnel.HostRequest) {
 		"KASM_IMAGE":      image("kasm-browser", req.Version),
 		"UPDATER_IMAGE":   image("updater", req.Version),
 	}
-	for _, img := range targets {
+	// One image at a time, each named in the status: the console shows which
+	// one is downloading, and a status that stops changing is a stuck download.
+	// The beat goes on meanwhile; a long download must not look like a gone updater.
+	stopBeating := u.keepBeating()
+	defer stopBeating()
+	order := []string{"connector", "guacd", "kasm-browser", "updater"}
+	for i, name := range order {
+		img := image(name, req.Version)
+		st.Detail = fmt.Sprintf("downloading %s: %s (%d/%d)", req.Version, name, i+1, len(order))
+		u.setStatus(st)
 		if _, err := u.run(20*time.Minute, "pull", img); err != nil {
 			if _, ierr := u.run(10*time.Second, "image", "inspect", img); ierr != nil {
+				if strings.Contains(err.Error(), "no space left on device") {
+					fail("the host's disk is full (no space left on device) while downloading " + img + "; nothing was changed. Free some space and update again")
+					return
+				}
 				fail("could not download " + img + ": " + err.Error())
 				return
 			}

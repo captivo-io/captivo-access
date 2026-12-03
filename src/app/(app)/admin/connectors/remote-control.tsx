@@ -7,6 +7,7 @@ import { CommandBlock } from "@/app/(app)/_shell/command-block";
 import { formatShellCommand } from "@/lib/format/docker-command";
 import type { HostActionStatus } from "@/lib/connector/telemetry";
 import { hostActionError, type RemoteControl } from "@/lib/connector/host-action";
+import { hasHostActionText, hostActionText, stalledFor } from "@/lib/connector/host-action-text";
 
 /** The update command with and without the updater (see buildConnectorUpdateCommand). */
 export type UpdateCommands = { remote: string; manual: string };
@@ -174,15 +175,6 @@ export function NoUpdaterBand({ connectorId, commands, managerUrlIsLocal, remote
   );
 }
 
-const STATE_TEXT: Record<string, (v: string, s: HostActionStatus) => string> = {
-  waiting_idle: (v) => `Update to ${v} waits until nobody is connected.`,
-  preparing: (v) => `Updating to ${v}: downloading.`,
-  applying: (v) => `Updating to ${v}: replacing the containers and waiting for the new version to connect.`,
-  rolling_back: (v, s) => `${v} did not connect; going back to ${s.from || "the previous version"}.`,
-  done: (v) => `Updated to ${v} from the console.`,
-  rolled_back: (v, s) => `Update to ${v} was rolled back${s.detail ? `: ${s.detail}` : ""}. The connector runs ${s.from || "its previous version"} again.`,
-  failed: (v, s) => `Update to ${v} failed${s.detail ? `: ${s.detail}` : ""}.`,
-};
 
 /** How long a finished update stays on the page. */
 const SHOW_FINISHED_MS = 30 * 60_000;
@@ -192,14 +184,14 @@ export function HostActionBand({ connectorId, status, now, outdated = false }: {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!status || status.action !== "update" || !STATE_TEXT[status.state]) return null;
+  if (!status || status.action !== "update" || !hasHostActionText(status.state)) return null;
   const finished = status.state === "done" || status.state === "rolled_back" || status.state === "failed";
   if (finished && status.at && now - Date.parse(status.at) > SHOW_FINISHED_MS) return null;
   // "Updated to X" next to "a new version is ready" says two things at once;
   // once a newer release is out, the success is old news. A rollback or a
   // failure still matters then, so those stay.
   if (status.state === "done" && outdated) return null;
-  const tone = status.state === "done" ? "ok" : status.state === "failed" ? "bad" : status.state === "rolled_back" ? "warn" : "info";
+  const tone = status.state === "done" ? "ok" : status.state === "failed" ? "bad" : status.state === "rolled_back" || stalledFor(status, now) !== null ? "warn" : "info";
 
   async function cancel() {
     setBusy(true);
@@ -216,7 +208,7 @@ export function HostActionBand({ connectorId, status, now, outdated = false }: {
   return (
     <div className={`cn-band ${tone}`} role="status">
       {!finished && <span className="rs-spin" aria-hidden="true" />}
-      <span className="cn-band-t">{STATE_TEXT[status.state](status.version ?? "", status)}{error && <span className="t-bad"> {error}</span>}</span>
+      <span className="cn-band-t">{hostActionText(status, now)}{error && <span className="t-bad"> {error}</span>}</span>
       {status.state === "waiting_idle" && <button type="button" className="btn sm" disabled={busy} onClick={() => void cancel()}>{busy ? "Cancelling…" : "Cancel"}</button>}
     </div>
   );

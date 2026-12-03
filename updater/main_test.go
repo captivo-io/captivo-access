@@ -26,7 +26,8 @@ inspect)
     *) exit 1 ;;
   esac ;;
 run) case "$*" in *"--network host"*) [ -f "$FAKE_DIR/noroute" ] && exit 1; echo "192.0.2.1 via 192.168.1.1 dev eth0 src 192.168.1.77 uid 0" ;; esac ;;
-pull) case "$2" in *"$FAIL_PULL"*) [ -n "$FAIL_PULL" ] && { echo "manifest unknown" >&2; exit 1; } ;; esac ;;
+pull) [ -n "$FAKE_PULLS" ] && { cat "$FAKE_DIR/hostctl/status.json"; echo; } >> "$FAKE_PULLS"
+  case "$2" in *"$FAIL_PULL"*) [ -n "$FAIL_PULL" ] && { echo "${FAKE_PULL_ERR:-manifest unknown}" >&2; exit 1; } ;; esac ;;
 image)
   case "$2" in
     inspect) case "$3" in *"$FAIL_INSPECT"*) [ -n "$FAIL_INSPECT" ] && exit 1 ;; esac ;;
@@ -57,6 +58,8 @@ func newRig(t *testing.T) *rig {
 	t.Setenv("FAKE_DIR", base)
 	t.Setenv("FAIL_PULL", "")
 	t.Setenv("FAIL_INSPECT", "")
+	t.Setenv("FAKE_PULLS", "")
+	t.Setenv("FAKE_PULL_ERR", "")
 	r.u = &updater{dir: dir, docker: bin, now: func() time.Time { return r.now }, self: image("updater", "2.41.0")}
 	return r
 }
@@ -348,5 +351,75 @@ func TestBeatCarriesHostIP(t *testing.T) {
 	r.u.read(tunnel.UpdaterBeatFile, &b)
 	if reads() != 2 || b.HostIP != "192.168.1.77" {
 		t.Fatalf("a failed read must keep the last address: runs=%d ip=%q", reads(), b.HostIP)
+	}
+}
+
+// Each image's download is named in the status before it starts, in a fixed
+// order, so the console can show which one is downloading and notice one that
+// never ends. The beat keeps going during the downloads.
+func TestUpdate_StatusNamesEachDownload(t *testing.T) {
+	r := newRig(t)
+	pulls := filepath.Join(t.TempDir(), "pulls")
+	t.Setenv("FAKE_PULLS", pulls)
+	r.mark("2.41.0")
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.42.0", Ready: true})
+	r.u.step()
+	b, err := os.ReadFile(pulls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var details []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var st tunnel.HostActionStatus
+		if json.Unmarshal([]byte(line), &st) == nil {
+			if st.State != "preparing" {
+				t.Fatalf("state while downloading = %q", st.State)
+			}
+			details = append(details, st.Detail)
+		}
+	}
+	want := []string{
+		"downloading 2.42.0: connector (1/4)",
+		"downloading 2.42.0: guacd (2/4)",
+		"downloading 2.42.0: kasm-browser (3/4)",
+		"downloading 2.42.0: updater (4/4)",
+	}
+	if strings.Join(details, "|") != strings.Join(want, "|") {
+		t.Fatalf("details = %q, want %q", details, want)
+	}
+}
+
+func TestKeepBeating_BeatsUntilStopped(t *testing.T) {
+	r := newRig(t)
+	stop := r.u.keepBeating()
+	stop()
+	stop() // twice is harmless
+}
+
+// A full disk: the failure could not be written, so the file still says
+// "preparing". The next step writes the real reason again instead of guessing
+// that the updater stopped.
+func TestUpdate_UnwrittenFailureIsWrittenAgain(t *testing.T) {
+	r := newRig(t)
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.42.0", Ready: true})
+	r.put(tunnel.HostStatusFile, tunnel.HostActionStatus{ID: id, Action: "update", State: "preparing", Version: "2.42.0", Detail: "downloading 2.42.0"})
+	r.u.last = tunnel.HostActionStatus{ID: id, Action: "update", State: "failed", Version: "2.42.0", Detail: "the host's disk is full"}
+	r.u.step()
+	if st := r.status(); st.State != "failed" || st.Detail != "the host's disk is full" {
+		t.Fatalf("status = %+v", st)
+	}
+}
+
+func TestUpdate_DiskFullIsSaidPlainly(t *testing.T) {
+	r := newRig(t)
+	t.Setenv("FAIL_PULL", "kasm-browser")
+	t.Setenv("FAIL_INSPECT", "kasm-browser")
+	t.Setenv("FAKE_PULL_ERR", "write /var/lib/containerd/x: no space left on device")
+	r.mark("2.41.0")
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.42.0", Ready: true})
+	r.u.step()
+	st := r.status()
+	if st.State != "failed" || !strings.Contains(st.Detail, "disk is full") {
+		t.Fatalf("status = %+v", st)
 	}
 }
