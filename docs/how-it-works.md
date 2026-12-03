@@ -1112,6 +1112,37 @@ which would clear every captivo.io cookie, Portal's and Captivo ID's included)
 and `Cache-Control: no-store`; a console page restored from the back/forward
 cache reloads, so Back after a sign-out shows the sign-in page.
 
+**Back-channel logout (signed out elsewhere).** `POST /api/auth/oidc/backchannel`
+receives OIDC Back-Channel Logout 1.0 logout tokens (form field `logout_token`).
+Captivo ID sends one to the console a person signed in on (it records the
+`redirect_uri` origin of each sign-in) whenever that Captivo ID session ends:
+signing out there or in another product, closing the session on My security,
+a password change or reset, removal or a disabled account. Its ID tokens carry
+`sid` for this, so closing one device in Captivo ID ends only that device's
+console sign-in. The token is checked fully: signature against the provider's
+JWKS (from its discovery document), `iss` exactly, `aud` = this console's client
+id (`captivo-access` for Captivo ID), `iat` no older than 5 minutes and no more
+than 1 minute ahead, `exp` when present, the back-channel `events` member, no
+`nonce`, a `jti` not seen before (kept per workspace in `LogoutTokenUse` for
+10 minutes; pruned on each call) and a `sid` or a `sub`. It then ends this
+workspace's sign-ins from that provider with that `sid` (and `sub`), or with
+that `sub` when the token names no `sid`, exactly as signing out does (row,
+tickets, browser sessions at once) and writes `auth.signed_out_at_idp`
+("Signed out at Captivo ID") to the admin audit log. Answers: `200` (also when
+nothing matched: it was already signed out), `400 {"error":"invalid_request"}`
+for a token that fails a check, `503` when the provider's discovery or keys
+cannot be read (the provider may retry), `404` on a console with no provider
+at all (self-hosted without its own); always `Cache-Control: no-store`.
+Captivo ID keeps sending its older email-keyed notice (`POST
+/api/center/membership {"signOut": true}`, every sign-in of the person) as a
+fallback for one release; ending a sign-in twice is harmless.
+
+The workspace's own provider may use the same route: a token whose `iss` is
+the workspace's configured (enabled) provider is checked against that
+provider's keys and the workspace's client id, and ends sign-ins made through
+it. The SSO page shows the address to register
+(`<console>/api/auth/oidc/backchannel`).
+
 **Cookie deletion.** `ca_session` and `ca_support` are deleted with the Domain
 and Path they were set with and host-only (one `Set-Cookie` each);
 `ca_challenge` and `ca_recover` host-only. A delete without the Domain leaves a

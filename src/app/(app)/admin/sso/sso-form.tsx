@@ -60,6 +60,8 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
   const p = providerByKey(provider);
   // Where a provider's sign-out sends the person back: this console's sign-in page.
   const postLogoutUri = redirectUri.replace(/\/api\/auth\/oidc\/callback$/, "/login");
+  // Where a provider that supports OIDC Back-Channel Logout tells the console a session ended.
+  const backchannelUri = redirectUri.replace(/\/api\/auth\/oidc\/callback$/, "/api/auth/oidc/backchannel");
   const issuerChanged = saved.exists && norm(issuer) !== norm(saved.issuer);
   const dirty = !saved.exists || issuerChanged || clientId.trim() !== saved.clientId || buttonLabel.trim() !== saved.buttonLabel || clientSecret !== "" || signOutAtProvider !== saved.signOutAtProvider;
   const chip = ssoChip(saved.enabled, saved.lastTestOk);
@@ -280,6 +282,13 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
               </span>
             </span>
           </label>
+
+          <p className="cell-sub">
+            Back-channel logout (optional): if your provider supports OIDC Back-Channel Logout, register{" "}
+            <code className="mono">{backchannelUri}</code> as the application&apos;s back-channel logout URI. When the person&apos;s
+            session at the provider ends, the matching console sign-ins end at once, with their SSH and RDP commands and open
+            sessions.
+          </p>
 
           {testBox}
           {notice && <p className={notice.ok ? "so-notice ok" : "so-notice bad"} role="alert">{notice.msg}</p>}

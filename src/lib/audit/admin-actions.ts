@@ -12,6 +12,7 @@ const LABELS: Record<string, string> = {
   "authsession.revoke": "Auth session revoked",
   "auth.sign_in": "Signed in to the console",
   "auth.sign_in_failed": "Console sign-in failed",
+  "auth.signed_out_at_idp": "Signed out at the identity provider",
   "user.update": "User updated",
   "user.delete": "User deleted",
   "user.passkeys_reset": "Passkeys reset",
