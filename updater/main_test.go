@@ -28,6 +28,7 @@ inspect)
 run) case "$*" in *"--network host"*) [ -f "$FAKE_DIR/noroute" ] && exit 1; echo "192.0.2.1 via 192.168.1.1 dev eth0 src 192.168.1.77 uid 0" ;; esac ;;
 pull) [ -n "$FAKE_PULLS" ] && { cat "$FAKE_DIR/hostctl/status.json"; echo; } >> "$FAKE_PULLS"
   case "$2" in *"$FAIL_PULL"*) [ -n "$FAIL_PULL" ] && { echo "${FAKE_PULL_ERR:-manifest unknown}" >&2; exit 1; } ;; esac ;;
+images) [ -n "$FAKE_IMAGES" ] && printf '%s\n' $FAKE_IMAGES ;;
 image)
   case "$2" in
     inspect) case "$3" in *"$FAIL_INSPECT"*) [ -n "$FAIL_INSPECT" ] && exit 1 ;; esac ;;
@@ -60,6 +61,7 @@ func newRig(t *testing.T) *rig {
 	t.Setenv("FAIL_INSPECT", "")
 	t.Setenv("FAKE_PULLS", "")
 	t.Setenv("FAKE_PULL_ERR", "")
+	t.Setenv("FAKE_IMAGES", "")
 	r.u = &updater{dir: dir, docker: bin, now: func() time.Time { return r.now }, self: image("updater", "2.41.0")}
 	return r
 }
@@ -421,5 +423,49 @@ func TestUpdate_DiskFullIsSaidPlainly(t *testing.T) {
 	st := r.status()
 	if st.State != "failed" || !strings.Contains(st.Detail, "disk is full") {
 		t.Fatalf("status = %+v", st)
+	}
+}
+
+// After an update connects, only the running version and the one it replaced
+// stay; every older version goes, "latest" included. Someone else's images
+// and the updater's own image are never touched.
+func TestUpdate_DoneRemovesOlderVersions(t *testing.T) {
+	r := newRig(t)
+	old := []string{image("connector", "2.38.0"), image("kasm-browser", "2.38.0"), image("guacd", "latest")}
+	kept := []string{image("connector", "2.41.0"), image("kasm-browser", "2.40.0"), r.u.self, "ghcr.io/someone-else/app:1.0"}
+	t.Setenv("FAKE_IMAGES", strings.Join(append(append([]string{}, old...), kept...), " "))
+	r.mark("2.40.0")
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.41.0", Ready: true})
+	r.u.step()
+	r.resetCalls()
+	r.mark("2.41.0")
+	r.u.step()
+	if st := r.status(); st.State != "done" {
+		t.Fatalf("status %+v", st)
+	}
+	calls := r.calls()
+	for _, ref := range old {
+		if !strings.Contains(calls, "image rm "+ref+"\n") {
+			t.Errorf("%s kept:\n%s", ref, calls)
+		}
+	}
+	for _, ref := range kept {
+		if strings.Contains(calls, "image rm "+ref+"\n") {
+			t.Errorf("%s removed:\n%s", ref, calls)
+		}
+	}
+}
+
+// A failed or rolled-back update removes nothing: the old versions may be needed.
+func TestUpdate_FailureRemovesNoVersions(t *testing.T) {
+	r := newRig(t)
+	t.Setenv("FAKE_IMAGES", image("connector", "2.38.0"))
+	t.Setenv("FAIL_PULL", "kasm-browser")
+	t.Setenv("FAIL_INSPECT", "kasm-browser")
+	r.mark("2.40.0")
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.41.0", Ready: true})
+	r.u.step()
+	if strings.Contains(r.calls(), "image rm "+image("connector", "2.38.0")) {
+		t.Errorf("removed an old version after a failure:\n%s", r.calls())
 	}
 }
