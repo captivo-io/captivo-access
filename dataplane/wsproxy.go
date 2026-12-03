@@ -85,6 +85,7 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 	hdr := wsRequestHeaders(r, host)
 	if !sendPublicHost {
 		rewriteSameOrigin(hdr, host, upstream)
+		internalForwarded(hdr, upstream)
 	}
 	setGatewayIdentity(hdr, gateway, email)
 
