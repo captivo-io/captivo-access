@@ -4,6 +4,7 @@ import path from "node:path";
 import { captivoAccountUrl } from "./captivo-id-client";
 
 const TOPNAV = readFileSync(path.join(__dirname, "..", "..", "app", "(app)", "_shell", "sidebar.tsx"), "utf-8");
+const ITEMS = readFileSync(path.join(__dirname, "..", "products", "switcher-items.ts"), "utf-8");
 
 /**
  * The account page shipped with nothing anywhere linking to it. The person who
@@ -25,13 +26,16 @@ describe("the Captivo account link", () => {
   });
 
   it("renders nothing when there is no address", () => {
-    expect(TOPNAV).toMatch(/\{accountUrl && \(/);
+    expect(TOPNAV).toMatch(/\{accountUrl && account\.idLinked && \(/);
+    expect(ITEMS).toMatch(/if \(accountUrl\) items\.push\(\{ product: "ID"/);
   });
 
-  it("leaves the host with a plain anchor, not next/link", () => {
+  it("leaves the host with a plain anchor, not next/link, in the same tab", () => {
     // next/link is for routes inside this app; the account page is another
-    // origin entirely.
-    expect(TOPNAV).toMatch(/<a href=\{accountUrl\}[\s\S]{0,140}?target="_blank"[\s\S]{0,60}?rel="noopener noreferrer"/);
+    // origin entirely. Moving between Captivo products stays in the tab
+    // (owner, 2026-12-03), with the product-switch transition.
+    expect(TOPNAV).toMatch(/<a\s+href=\{accountUrl\}[\s\S]{0,140}?switchProductOnClick\(e, \{ product: "ID", href: accountUrl \}\)/);
+    expect(TOPNAV).not.toContain('target="_blank"');
   });
 });
 

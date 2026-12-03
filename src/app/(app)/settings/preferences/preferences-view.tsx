@@ -1,4 +1,5 @@
 "use client";
+import { switchProductOnClick } from "@/lib/products/switch-transition";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NavIcon } from "@/app/(app)/_shell/nav-icons";
@@ -145,7 +146,17 @@ export function PreferencesView({ view, workspace, recoveryOn, idLinked, account
           <div className="pol-row ac-sec">
             <span className="pol-ic"><NavIcon name="lock" size={16} /></span>
             <div className="pol-label"><span className="pol-label-t">Password and two-step verification</span><span className="pol-desc">Your Captivo ID sign-in security is managed in your Captivo ID account.</span></div>
-            <a className="btn" href={accountUrl} target="_blank" rel="noopener noreferrer">Captivo ID <NavIcon name="ext" size={14} /></a>
+            <a
+              className="btn"
+              href={accountUrl}
+              onClick={(e) => {
+                // Same tab now, so unsaved edits here would be lost silently.
+                if (dirty > 0 && !window.confirm("Leave without saving your changes?")) { e.preventDefault(); return; }
+                switchProductOnClick(e, { product: "ID", href: accountUrl });
+              }}
+            >
+              Captivo ID
+            </a>
           </div>
         </section>
       )}

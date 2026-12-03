@@ -19,6 +19,7 @@ import "./styles/account.css";
 import "./styles/onboarding.css";
 import "./styles/workspace-close.css";
 import "./styles/history.css";
+import "./styles/product-switch.css";
 
 export const metadata: Metadata = {
   title: { default: "Captivo Access", template: "%s · Captivo Access" },

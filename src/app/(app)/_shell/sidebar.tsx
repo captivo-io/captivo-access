@@ -5,21 +5,33 @@ import { usePathname } from "next/navigation";
 import type { NavModel, NavSection } from "@/lib/nav/model";
 import type { ProductMenuItem } from "@/lib/products/product-menu";
 import type { ShellWorkspace } from "@/lib/nav/shell-data";
-import { BrandMark } from "@/components/brand";
+import { ProductSymbol } from "@/components/product-symbols";
+import { PRODUCT_TITLES, switchProductOnClick } from "@/lib/products/switch-transition";
+import { PRODUCT_LINES, switcherItems } from "@/lib/products/switcher-items";
 import { NavIcon } from "./nav-icons";
 import { useLiveCount } from "./live-count";
 import type { AccountState } from "@/lib/auth/account-state";
 
-/** Brand names, not copy: never translated, never a message key. */
-const PRODUCT_NAMES: Record<string, string> = {
-  PORTAL: "Captivo Portal",
-  ACCESS: "Captivo Access",
-};
+/** Arrow keys, Home and End move between a menu's items. */
+function moveFocus(e: React.KeyboardEvent, menu: HTMLElement | null) {
+  if (!menu || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+  if (items.length === 0) return;
+  e.preventDefault();
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const next =
+    e.key === "Home" ? 0
+    : e.key === "End" ? items.length - 1
+    : e.key === "ArrowDown" ? (at + 1) % items.length
+    : (at <= 0 ? items.length : at) - 1;
+  items[next]?.focus();
+}
 
 export type ShellView = "admin" | "user";
 
 /**
- * The sidebar of the design hand-off: product switcher, workspace, the menu in
+ * The sidebar of the design hand-off: the product switcher (its header, the
+ * one place to move between Captivo products), workspace, the menu in
  * groups, and at the foot the console / User switch, named after the role (only for someone who has
  * both) and the signed-in person. Below 1000px it is a drawer, opened from the
  * header's menu button through <html data-nav-open>.
@@ -39,6 +51,9 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
   const pathname = usePathname();
   const [menu, setMenu] = useState<null | "products" | "account">(null);
   const rootRef = useRef<HTMLElement>(null);
+  const productBtnRef = useRef<HTMLButtonElement>(null);
+  const productMenuRef = useRef<HTMLDivElement>(null);
+  const focusFirst = useRef(false);
   const live = useLiveCount(model.showSearch);
 
   const sections: NavSection[] = view === "admin" && model.admin.length > 0 ? model.admin : model.user;
@@ -53,10 +68,21 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
   useEffect(() => {
     if (!menu) return;
     const onDoc = (e: MouseEvent) => { if (rootRef.current && !rootRef.current.contains(e.target as Node)) setMenu(null); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // Focus goes back to the button that opened the product menu.
+      if (menu === "products") productBtnRef.current?.focus();
+      setMenu(null);
+    };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
+  }, [menu]);
+  // Opened from the keyboard: focus lands on the first item.
+  useEffect(() => {
+    if (menu !== "products" || !focusFirst.current) return;
+    focusFirst.current = false;
+    productMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
   }, [menu]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") document.documentElement.dataset.navOpen = ""; };
@@ -71,33 +97,67 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
         <div className="sb-top">
           <button
             type="button"
+            ref={productBtnRef}
             className="sb-product"
+            aria-haspopup="menu"
             aria-expanded={menu === "products"}
+            aria-controls="sb-products-menu"
             onClick={() => setMenu((m) => (m === "products" ? null : "products"))}
+            onKeyDown={(e) => {
+              // Enter or Space opens the menu with focus on its first item; a
+              // pointer click opens it and leaves focus where it is.
+              if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              focusFirst.current = true;
+              setMenu("products");
+            }}
           >
-            <BrandMark size={30} />
+            <ProductSymbol product="ACCESS" size={30} />
             <span className="sb-product-name">
               <span className="sb-wordmark">Captivo</span>
               <span className="sb-product-code">Access</span>
             </span>
-            <span className="sb-chev"><NavIcon name="chev" size={16} /></span>
+            <span className="sb-chev" aria-hidden="true"><NavIcon name="chev" size={16} /></span>
           </button>
           {menu === "products" && (
-            <div className="sb-pop sb-pop-products">
-              <p className="sb-pop-h">Switch product</p>
-              <div className="sb-pop-item current" aria-current="true">
-                <BrandMark size={18} /> Captivo Access <span className="sb-here">Current</span>
-              </div>
-              {products.filter((p) => p.state !== "current").map((p) => (
-                <a key={p.product} href="/go" className="sb-pop-item">
-                  <BrandMark size={18} /> {PRODUCT_NAMES[p.product]}
-                  {p.state === "setup" ? <span className="sb-here">Needs setup</span> : <NavIcon name="ext" size={14} />}
-                </a>
-              ))}
-              {accountUrl && (
-                <a href={accountUrl} className="sb-pop-item" target="_blank" rel="noopener noreferrer">
-                  <BrandMark size={18} /> Captivo ID <NavIcon name="ext" size={14} />
-                </a>
+            <div
+              className="sb-pop sb-pop-products"
+              id="sb-products-menu"
+              role="menu"
+              aria-labelledby="sb-products-h"
+              ref={productMenuRef}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.nativeEvent.stopImmediatePropagation();
+                  setMenu(null);
+                  productBtnRef.current?.focus();
+                  return;
+                }
+                moveFocus(e, productMenuRef.current);
+              }}
+            >
+              <p className="sb-pop-h" id="sb-products-h">Switch product</p>
+              {switcherItems(products, accountUrl).map((it) =>
+                it.state === "current" ? (
+                  <div key={it.product} className="sb-pop-item sb-prod current" role="menuitem" tabIndex={-1} aria-current="true">
+                    <ProductSymbol product={it.product} size={20} />
+                    <span className="sb-prod-text"><b>{PRODUCT_TITLES[it.product]}</b><span>{PRODUCT_LINES[it.product]}</span></span>
+                    <span className="sb-here">Current</span>
+                  </div>
+                ) : (
+                  <a
+                    key={it.product}
+                    href={it.href}
+                    className="sb-pop-item sb-prod"
+                    role="menuitem"
+                    onClick={(e) => switchProductOnClick(e, { product: it.product, href: it.href })}
+                  >
+                    <ProductSymbol product={it.product} size={20} />
+                    <span className="sb-prod-text"><b>{PRODUCT_TITLES[it.product]}</b><span>{PRODUCT_LINES[it.product]}</span></span>
+                    {it.state === "setup" && <span className="sb-here">Needs setup</span>}
+                  </a>
+                ),
               )}
             </div>
           )}
@@ -170,8 +230,13 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
               {accountUrl && account.idLinked && (
                 <>
                   <span className="sb-pop-sep" role="separator" />
-                  <a href={accountUrl} className="sb-pop-item" role="menuitem" target="_blank" rel="noopener noreferrer">
-                    <NavIcon name="users" size={16} /> Captivo account <span className="sb-pop-end"><NavIcon name="ext" size={14} /></span>
+                  <a
+                    href={accountUrl}
+                    className="sb-pop-item"
+                    role="menuitem"
+                    onClick={(e) => switchProductOnClick(e, { product: "ID", href: accountUrl })}
+                  >
+                    <NavIcon name="users" size={16} /> Captivo account
                   </a>
                 </>
               )}
