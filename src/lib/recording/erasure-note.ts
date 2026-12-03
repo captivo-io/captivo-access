@@ -9,6 +9,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: 
  */
 export function erasureNote(w: ErasureWait | undefined | null): string {
   if (!w) return "Removed when its connector confirms";
+  if (w.settled) return "Every connector holding it confirmed the erasure. It leaves this list on their next check-in.";
   const offline = w.connectors.filter((c) => !c.online);
   const online = w.connectors.filter((c) => c.online);
   if (offline.length > 0) {

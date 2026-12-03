@@ -11,7 +11,8 @@ const s = vi.hoisted(() => ({ recs: [] as Rec[], sites: new Map<string, string |
 vi.mock("@/lib/db", () => ({
   db: {
     sessionRecording: {
-      findMany: async () => s.recs.filter((r) => r.purgePendingAt),
+      // A copy, as a database read is: a later write by someone else is not seen in it.
+      findMany: async () => s.recs.filter((r) => r.purgePendingAt).map((r) => structuredClone(r)),
       update: async ({ where, data }: { where: { id: string }; data: Partial<Rec> }) => Object.assign(s.recs.find((r) => r.id === where.id)!, data),
       deleteMany: async ({ where }: { where: { id: string } }) => {
         const i = s.recs.findIndex((r) => r.id === where.id && r.purgePendingAt);
@@ -36,7 +37,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => "t1" }));
 
-import { confirmErasures, holdersOwing, pendingErasuresByConnector } from "../erasure";
+import { confirmErasures, erasureWaits, holdersOwing, isSettled, pendingErasuresByConnector } from "../erasure";
 
 const rec = (over: Partial<Rec> = {}): Rec => ({ id: "r1", recordingKey: "k1", siteId: "s1", connectorId: "A", purgePendingAt: new Date(), originPurgedAt: null, replicas: [{ connectorId: "B", purgedAt: null }, { connectorId: "C", purgedAt: null }], ...over });
 
@@ -61,6 +62,23 @@ describe("erasing a recording with copies", () => {
     // A holder that confirmed is not asked again.
     expect([...(await pendingErasuresByConnector()).keys()]).toEqual(["C"]);
     expect(await confirmErasures(["k1"], "C")).toBe(1);
+    expect(s.recs).toHaveLength(0);
+  });
+
+  it("the original and a copy confirming at the same moment still delete the row (2.92.1 left it pending)", async () => {
+    s.recs = [rec({ replicas: [{ connectorId: "B", purgedAt: null }] })];
+    s.connectors = ["A", "B"];
+    s.sites = new Map([["s1", "A"]]);
+    const [a, b] = await Promise.all([confirmErasures(["k1"], "A"), confirmErasures(["k1"], "B")]);
+    expect(a + b).toBe(1);
+    expect(s.recs).toHaveLength(0);
+  });
+
+  it("a row every holder already confirmed is removed on the next push and says so meanwhile", async () => {
+    s.recs = [rec({ originPurgedAt: new Date(), replicas: [{ connectorId: "B", purgedAt: new Date() }] })];
+    expect(isSettled(s.recs[0]!)).toBe(true);
+    expect((await erasureWaits(["r1"])).get("r1")).toEqual({ connectors: [], removed: 0, settled: true });
+    expect([...(await pendingErasuresByConnector()).keys()]).toEqual([]);
     expect(s.recs).toHaveLength(0);
   });
 

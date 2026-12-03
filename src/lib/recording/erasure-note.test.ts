@@ -17,6 +17,10 @@ describe("erasure note", () => {
     expect(erasureNote({ connectors: [], removed: 1 })).toBe("Its connector was removed, so this erasure can't be confirmed.");
     expect(erasureNote({ connectors: [], removed: 0 })).toBe("No connector is left to confirm this erasure.");
   });
+  it("says so when every holder confirmed and only the row is left", () => {
+    expect(erasureNote({ connectors: [], removed: 0, settled: true }))
+      .toBe("Every connector holding it confirmed the erasure. It leaves this list on their next check-in.");
+  });
   it("falls back to the general line without details", () => {
     expect(erasureNote(undefined)).toBe("Removed when its connector confirms");
   });
