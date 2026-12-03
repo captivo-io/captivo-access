@@ -430,6 +430,7 @@ func (u *updater) verify(req tunnel.HostRequest, st tunnel.HostActionStatus) {
 		for _, m := range managed {
 			_, _ = u.run(30*time.Second, "image", "rm", image(m.image, "rollback"))
 		}
+		u.removeOldVersions(req.Version, st.From)
 		_, _ = u.run(5*time.Minute, "image", "prune", "-f", "--filter", "label=org.opencontainers.image.title=captivo-access")
 		return
 	}
@@ -464,6 +465,33 @@ func (u *updater) verify(req tunnel.HostRequest, st tunnel.HostActionStatus) {
 	if err := u.launch(u.self, "update", env); err != nil {
 		st.State, st.Detail = "failed", st.Detail+"; the rollback could not start: "+err.Error()
 		u.setStatus(st)
+	}
+}
+
+// removeOldVersions removes our images of every version but the one now
+// running and the one it replaced, after an update has connected. A tagged
+// image is never "dangling", so a plain prune kept every version ever
+// installed: eight releases filled a 24 GB disk (2.92.2). Each removal is a
+// plain "image rm": Docker refuses an image a container still uses, and only
+// our own repositories are touched.
+func (u *updater) removeOldVersions(current, previous string) {
+	out, err := u.run(30*time.Second, "images", "--format", "{{.Repository}}:{{.Tag}}", "--filter", "label=org.opencontainers.image.title=captivo-access")
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{current: true, u.self: true}
+	if previous != "" {
+		keep[previous] = true
+	}
+	for _, ref := range strings.Fields(out) {
+		repo, tag, ok := strings.Cut(ref, ":")
+		if !ok || !strings.HasPrefix(repo, imagePrefix+"-") || tag == "<none>" {
+			continue
+		}
+		if keep[tag] || keep[ref] {
+			continue
+		}
+		_, _ = u.run(30*time.Second, "image", "rm", ref)
 	}
 }
 
