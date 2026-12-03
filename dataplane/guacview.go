@@ -22,8 +22,8 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 	}
 	ls := hub.Get(sessionID)
 	if ls == nil {
-		if _, e1 := r.Cookie("ca_session"); e1 != nil {
-			if _, e2 := r.Cookie(guestCookie); e2 != nil {
+		if len(sessionCookies(r)) == 0 {
+			if _, e := r.Cookie(guestCookie); e != nil {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

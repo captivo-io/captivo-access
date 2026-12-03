@@ -293,7 +293,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Session: a person's cookie, or an agent's token in its own header (an
 	// agent calls the app's API through here; the app's Authorization header stays its own).
-	var userID, email string
+	var userID, email, sessionToken string
 	var site siteRoute
 	var siteErr error
 	siteLoaded := false
@@ -325,8 +325,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		token := readCookie(r, sessionCookieName)
-		userID, email, _ = p.ctrl.ResolveSession(token)
+		sessionToken, userID, email, _ = resolveSessionCookie(p.ctrl, r)
 		if userID == "" {
 			orig := absoluteURL(r, host)
 			http.Redirect(w, r, p.managerURL+"/login?returnTo="+url.QueryEscape(orig), http.StatusFound)
@@ -391,7 +390,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// WebSocket upgrades take a dedicated raw-relay path — they must branch
 	// here, before sanitizeReqHeaders strips the Upgrade/Connection headers.
 	if isWebSocketUpgrade(r) {
-		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email)
+		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email, sessionToken)
 		return
 	}
 
@@ -967,6 +966,43 @@ func forwardedHost(r *http.Request) string {
 }
 
 // readCookie returns the named cookie's value, or "" if absent.
+// sessionCookies are every ca_session value the request carries, in the
+// order the browser sent them. A browser can hold more than one: the console
+// moved the cookie from the deployment's shared parent domain to each
+// workspace's own domain, and until an older cookie on the parent domain is
+// replaced it is sent alongside -- and it may be another workspace's.
+func sessionCookies(r *http.Request) []string {
+	var out []string
+	for _, c := range r.Cookies() {
+		if c.Name == sessionCookieName && c.Value != "" {
+			out = append(out, c.Value)
+		}
+	}
+	return out
+}
+
+// sessionResolver is the part of ControlClient that says whose a console token is.
+type sessionResolver interface {
+	ResolveSession(token string) (userID, email string, err error)
+}
+
+// resolveSessionCookie returns the first ca_session value that is a live
+// sign-in, with its user. err is set only when no value resolved and the
+// manager could not answer for at least one of them.
+func resolveSessionCookie(c sessionResolver, r *http.Request) (token, userID, email string, err error) {
+	for _, v := range sessionCookies(r) {
+		uid, em, e := c.ResolveSession(v)
+		if e != nil {
+			err = e
+			continue
+		}
+		if uid != "" {
+			return v, uid, em, nil
+		}
+	}
+	return "", "", "", err
+}
+
 func readCookie(r *http.Request, name string) string {
 	c, err := r.Cookie(name)
 	if err != nil {

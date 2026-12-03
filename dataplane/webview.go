@@ -26,12 +26,7 @@ func serveWebView(live *WebLiveHub, ctrl viewAuthorizer, w http.ResponseWriter, 
 		http.Error(w, "missing key", http.StatusBadRequest)
 		return
 	}
-	ck, err := r.Cookie("ca_session")
-	if err != nil || ck.Value == "" {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	viewerUserID, _, err := ctrl.ResolveSession(ck.Value)
+	_, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || viewerUserID == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

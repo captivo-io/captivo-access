@@ -16,12 +16,7 @@ import (
 // It mirrors the vendor tunnel's reverse-proxy shape but attaches to an existing hub
 // session instead of opening a new one.
 func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.ResponseWriter, r *http.Request) {
-	ck, err := r.Cookie("ca_session")
-	if err != nil || ck.Value == "" {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	viewerUserID, _, err := ctrl.ResolveSession(ck.Value)
+	_, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || viewerUserID == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return

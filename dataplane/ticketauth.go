@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -176,14 +178,41 @@ func (t *ticketStore) takeConnsLocked(k string) []func() {
 
 // ticketSelector is what a revocation names: a user, some sign-ins, or a whole
 // workspace (a platform operator ending all its sessions). Empty matches nothing.
+//
+// TokenHashes names console sign-ins by the SHA-256 (hex) of their token, as
+// the manager stores it (Session.tokenHash): a browser remote desktop or
+// isolated browser holds only the token it was opened with, not the Session
+// row's id, so this is how a sign-out reaches those sessions at once. The
+// token itself is never sent.
 type ticketSelector struct {
-	UserIDs   []string `json:"userIds"`
-	SignInIDs []string `json:"signInIds"`
-	TenantID  string   `json:"tenantId"`
+	UserIDs     []string `json:"userIds"`
+	SignInIDs   []string `json:"signInIds"`
+	TokenHashes []string `json:"tokenHashes"`
+	TenantID    string   `json:"tenantId"`
 }
 
 func (s ticketSelector) empty() bool {
-	return len(s.UserIDs) == 0 && len(s.SignInIDs) == 0 && s.TenantID == ""
+	return len(s.UserIDs) == 0 && len(s.SignInIDs) == 0 && len(s.TokenHashes) == 0 && s.TenantID == ""
+}
+
+// tokenHash is the manager's Session.tokenHash for a console token.
+func tokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// namesToken says whether the selector names this console sign-in token by its hash.
+func (s ticketSelector) namesToken(token string) bool {
+	if token == "" || len(s.TokenHashes) == 0 {
+		return false
+	}
+	h := tokenHash(token)
+	for _, x := range s.TokenHashes {
+		if x != "" && strings.EqualFold(x, h) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s ticketSelector) matches(tk issuedTicket) bool {
@@ -200,7 +229,7 @@ func (s ticketSelector) matches(tk issuedTicket) bool {
 			return true
 		}
 	}
-	return false
+	return tk.SignIn.Kind == signInSession && s.namesToken(tk.SignIn.Token)
 }
 
 // Revoke ends every live ticket the selector matches, remembering why, and
@@ -309,7 +338,7 @@ func signInFromBody(sessionToken, sessionID, agentToken, agentTokenID string) (s
 
 // endTicketSessions ends the live sessions that tickets matching sel started,
 // as the recheck would once it found the sign-in gone, and says why. Browser
-// sessions are not touched here: the recheck ends them within a minute.
+// sessions are ended by endBrowserSessions.
 func endTicketSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, reason string) int {
 	if hub == nil || sel.empty() {
 		return 0
@@ -328,7 +357,10 @@ func endTicketSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, r
 
 // serveTicketRevoke is POST /tickets/revoke on the internal listener: the
 // manager ends a user's (or some sign-ins') tickets at once, and the sessions
-// they started, when the sign-in ends.
+// they started, when the sign-in ends. The browser remote desktops, isolated
+// browsers and web app sockets opened with that sign-in end too (by user, or
+// by the sign-in's token hash); the minute recheck stays the safety net for
+// whatever this does not name (a whole workspace) or never receives.
 func serveTicketRevoke(store *ticketStore, hub *SessionHub, audit *AuditQueue, secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !dpAuthorized(r, secret) {
@@ -349,6 +381,8 @@ func serveTicketRevoke(store *ticketStore, hub *SessionHub, audit *AuditQueue, s
 		}
 		tickets := store.Revoke(body.ticketSelector, body.Reason, time.Now())
 		sessions := endTicketSessions(hub, audit, body.ticketSelector, body.Reason)
+		sessions += endBrowserSessions(hub, audit, body.ticketSelector, body.Reason)
+		sessions += endWebSockets(audit, body.ticketSelector, body.Reason)
 		if tickets > 0 || sessions > 0 {
 			log.Printf("tickets: revoked %d ticket(s), ended %d session(s): %s", tickets, sessions, body.Reason)
 		}
