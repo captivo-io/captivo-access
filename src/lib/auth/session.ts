@@ -1,15 +1,39 @@
 import type { NextRequest } from "next/server";
 import { reportLastProduct } from "@/lib/auth/captivo-id-client";
 import { clientIp } from "@/lib/request-ip";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { generateToken, sha256 } from "./tokens";
-import { cookieSecure, cookieDomain } from "./cookies";
+import { cookieSecure } from "./cookies";
+import { encrypt } from "@/lib/crypto";
+import { cookieDomainMarker, cookieValues, sessionCookieScope, SESSION_COOKIE, type CookieScope } from "./session-cookie";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { getSessionPolicy, sessionTtlMs, idleExpired, evictionIds } from "@/lib/policy/session-policy";
 import { revokeTickets, type TicketRevokeReason } from "@/lib/gateway/ticket-revoke";
 
-export const SESSION_COOKIE = "ca_session";
+export { SESSION_COOKIE };
+
+/** How a sign-in was made at an identity provider (Session.idp and friends). */
+export interface IdpSignIn {
+  idp: "captivo_id" | "oidc";
+  issuer: string;
+  sub?: string | null;
+  sid?: string | null;
+  /** The raw ID token; stored encrypted, sent back as id_token_hint at sign-out. */
+  idToken?: string | null;
+}
+
+/** The cookie scope of the current request's console host (lib/auth/session-cookie.ts). */
+export async function requestCookieScope(): Promise<CookieScope> {
+  const h = await headers();
+  return sessionCookieScope(h.get("x-forwarded-host") ?? h.get("host"));
+}
+
+/** The options a ca_session cookie is set with on this request's host. */
+export async function sessionCookieSetOptions(maxAge: number) {
+  const scope = await requestCookieScope();
+  return { httpOnly: true, secure: await cookieSecure(), sameSite: "lax" as const, path: "/", maxAge, domain: scope.domain };
+}
 
 // envTtlHours is the fallback session lifetime (hours) when no policy
 // max-session-lifetime is set: the SESSION_TTL_HOURS env, else 12. The policy
@@ -21,7 +45,7 @@ function envTtlHours(): number {
 
 export async function createSession(
   userId: string,
-  meta?: { userAgent?: string; ip?: string; amr?: string[] },
+  meta?: { userAgent?: string; ip?: string; amr?: string[]; idp?: IdpSignIn | null },
 ): Promise<string> {
   const token = generateToken();
   const policy = await getSessionPolicy();
@@ -34,12 +58,13 @@ export async function createSession(
     const active = await db.session.findMany({
       where: { userId, expiresAt: { gt: new Date() }, mobile: false },
       orderBy: { createdAt: "asc" },
-      select: { id: true },
+      select: { id: true, tokenHash: true },
     });
     const evict = evictionIds(active, policy.maxConcurrentPerUser);
     if (evict.length) {
       await db.session.deleteMany({ where: { id: { in: evict } } });
-      await revokeTickets({ signInIds: evict }, "session_ended");
+      const hashes = active.filter((a) => evict.includes(a.id)).map((a) => a.tokenHash);
+      await revokeTickets({ signInIds: evict, tokenHashes: hashes }, "session_ended");
     }
   }
 
@@ -53,6 +78,18 @@ export async function createSession(
       // What the sign-in proved -- the policy that reads it is enforced BEFORE
       // this row exists, so the value here is a record, not a gate.
       amr: meta?.amr ?? [],
+      // Where its cookie goes (lib/auth/session-cookie.ts): every caller sets
+      // it on this request's scope right after.
+      cookieDomain: cookieDomainMarker(await requestCookieScope()),
+      ...(meta?.idp
+        ? {
+            idp: meta.idp.idp,
+            idpIssuer: meta.idp.issuer,
+            idpSub: meta.idp.sub ?? null,
+            idpSid: meta.idp.sid ?? null,
+            idpIdToken: meta.idp.idToken ? encrypt(meta.idp.idToken) : null,
+          }
+        : {}),
     },
   });
   // Every sign-in path funnels through here -- passkey and the OIDC callback
@@ -111,12 +148,15 @@ export async function getSessionUser(token: string) {
 export async function destroySession(token: string, reason: TicketRevokeReason = "signed_out"): Promise<void> {
   const rows = await db.session.findMany({ where: { tokenHash: sha256(token) }, select: { id: true } });
   await db.session.deleteMany({ where: { tokenHash: sha256(token) } });
-  await revokeTickets({ signInIds: rows.map((r) => r.id) }, reason);
+  // Named by hash too, so the remote desktops opened in the browser with this
+  // sign-in end now rather than at the data plane's next minute recheck. Only
+  // when the row was this workspace's: a token from elsewhere names nothing.
+  if (rows.length) await revokeTickets({ signInIds: rows.map((r) => r.id), tokenHashes: [sha256(token)] }, reason);
 }
 /** An admin ends someone's sign-in; its tickets and their sessions end too. */
 export async function revokeSession(sessionId: string): Promise<void> {
-  await db.session.delete({ where: { id: sessionId } }).catch(() => {});
-  await revokeTickets({ signInIds: [sessionId] }, "session_ended");
+  const row = await db.session.delete({ where: { id: sessionId }, select: { tokenHash: true } }).catch(() => null);
+  await revokeTickets({ signInIds: [sessionId], tokenHashes: row ? [row.tokenHash] : [] }, "session_ended");
 }
 
 // sessionCookieMaxAgeSeconds is the ca_session cookie's max-age, kept in lockstep
@@ -131,30 +171,52 @@ export async function sessionCookieMaxAgeSeconds(): Promise<number> {
 
 /** Create a DB-backed session for `userId` and set the `ca_session` cookie,
  *  identically to the passkey auth route. Used by non-passkey logins (OIDC). */
-export async function startSession(userId: string, req: NextRequest, amr: string[] = []): Promise<void> {
+export async function startSession(userId: string, req: NextRequest, amr: string[] = [], idp: IdpSignIn | null = null): Promise<void> {
   const meta = {
     userAgent: req.headers.get("user-agent") ?? undefined,
     // The FIRST X-Forwarded-For hop is whatever the caller typed; clientIp
     // reads the one our own proxy wrote (see lib/request-ip.ts).
     ip: clientIp(req.headers),
     amr,
+    idp,
   };
   const token = await createSession(userId, meta);
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: await cookieSecure(),
-    sameSite: "lax",
-    path: "/",
-    maxAge: await sessionCookieMaxAgeSeconds(),
-    domain: cookieDomain(),
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
+}
+
+/** Every ca_session value this request carries (lib/auth/session-cookie.ts cookieValues). */
+export async function requestSessionTokens(): Promise<string[]> {
+  return cookieValues((await headers()).get("cookie"), SESSION_COOKIE);
+}
+
+/**
+ * The ca_session token of this request's sign-in, or null.
+ *
+ * Usually there is one value. While cookies move from the deployment's shared
+ * domain to the workspace's own, a browser can send two, and the older one may
+ * be another workspace's (invisible here under RLS) or a dead one; next's
+ * cookies() keeps only the last of them. So with more than one, the live
+ * console sign-in of THIS workspace is picked, preferring the one already on
+ * this host's cookie domain.
+ */
+export async function currentSessionToken(): Promise<string | null> {
+  const values = await requestSessionTokens();
+  if (values.length <= 1) return values[0] ?? null;
+  const rows = await db.session.findMany({
+    where: { tokenHash: { in: values.map(sha256) }, mobile: false, expiresAt: { gt: new Date() } },
+    select: { tokenHash: true, cookieDomain: true },
   });
+  const marker = cookieDomainMarker(await requestCookieScope());
+  const live = values.filter((v) => rows.some((r) => r.tokenHash === sha256(v)));
+  const onScope = live.find((v) => rows.find((r) => r.tokenHash === sha256(v))?.cookieDomain === marker);
+  return onScope ?? live[0] ?? null;
 }
 
 /** The current request's session id from the ca_session cookie, or null.
  *  Read-only — used by the admin sessions page to mark "this device" and to
  *  exclude the caller's own session from bulk-revoke. Does not touch auth state. */
 export async function currentSessionId(): Promise<string | null> {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const token = await currentSessionToken();
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { id: true } });
   return s?.id ?? null;

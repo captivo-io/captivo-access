@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { getSessionUser, SESSION_COOKIE } from "./auth/session";
+import { currentSessionToken, getSessionUser } from "./auth/session";
 import { can, type Capability } from "./auth/roles";
 import { SUPPORT_COOKIE } from "./support/session";
 
@@ -14,7 +14,8 @@ export async function getCurrentUser() {
     const u = await getSessionUser(support);
     if (u) return u;
   }
-  const token = c.get(SESSION_COOKIE)?.value;
+  // Every ca_session value is considered, not just the last (see currentSessionToken).
+  const token = await currentSessionToken();
   if (!token) return null;
   return getSessionUser(token);
 }

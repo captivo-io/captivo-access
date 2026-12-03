@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
-import { cookieDomain, cookieSecure } from "@/lib/auth/cookies";
-import { destroySession, getSessionUser, SESSION_COOKIE } from "@/lib/auth/session";
+import { cookieSecure } from "@/lib/auth/cookies";
+import { currentSessionToken, destroySession, getSessionUser, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 import { sha256 } from "@/lib/auth/tokens";
 import { appRedirect, HANDOFF_COOKIE, HANDOFF_PATH, readHandoff } from "@/lib/mobile/handoff";
 import { mobileCan } from "@/lib/mobile/route";
@@ -23,7 +23,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
   jar.set(HANDOFF_COOKIE, "", { path: HANDOFF_PATH, maxAge: 0, httpOnly: true, sameSite: "lax", secure: await cookieSecure() });
   if (!challenge) return NextResponse.redirect(appRedirect({ error: "expired" }));
 
-  const token = jar.get(SESSION_COOKIE)?.value ?? "";
+  const token = (await currentSessionToken()) ?? "";
   const user = token ? await getSessionUser(token) : null;
   if (!user) return NextResponse.redirect(appRedirect({ error: "signin" }));
 
@@ -31,7 +31,8 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
   // behind in the phone's browser.
   const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true } });
   await destroySession(token, "session_ended");
-  jar.set(SESSION_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, sameSite: "lax", secure: await cookieSecure(), domain: cookieDomain() });
+  // Deleted on the Domain it was set with (this host's scope, lib/auth/session-cookie.ts).
+  jar.set(SESSION_COOKIE, "", await sessionCookieSetOptions(0));
 
   // Vendors use their own portal in the browser; the app is for the people who
   // run the workspace, and on the platform host for the platform's operators.

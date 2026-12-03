@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
-import { SESSION_COOKIE } from "@/lib/auth/session";
+import { currentSessionToken } from "@/lib/auth/session";
 import { sha256 } from "@/lib/auth/tokens";
 import { SUPPORT_COOKIE } from "@/lib/support/session";
 
@@ -22,7 +22,7 @@ export type TicketSignIn =
  */
 export async function consoleSignIn(userId: string): Promise<TicketSignIn | null> {
   const c = await cookies();
-  for (const token of [c.get(SUPPORT_COOKIE)?.value, c.get(SESSION_COOKIE)?.value]) {
+  for (const token of [c.get(SUPPORT_COOKIE)?.value, await currentSessionToken()]) {
     if (!token) continue;
     const s = await db.session.findFirst({
       where: { tokenHash: sha256(token), userId, mobile: false, expiresAt: { gt: new Date() } },

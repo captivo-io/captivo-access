@@ -46,6 +46,13 @@ describe("SSO settings route", () => {
     expect(h.saved).toHaveLength(1);
   });
 
+  it("saves the sign-out-at-provider switch, and keeps it when it is not sent", async () => {
+    await post({ enabled: false, issuer: "https://acme.okta.com", clientId: "abc", signOutAtProvider: false });
+    await post({ enabled: false, issuer: "https://acme.okta.com", clientId: "abc" });
+    expect(h.saved[0]).toMatchObject({ signOutAtProvider: false });
+    expect((h.saved[1] as { signOutAtProvider?: boolean }).signOutAtProvider).toBeUndefined();
+  });
+
   it("refuses to switch SSO on before its connection test passed", async () => {
     h.own = { enabled: false, issuer: "https://acme.okta.com", hasSecret: true, lastVerifiedOk: null, ignored: false };
     const r = await post({ enabled: true, issuer: "https://acme.okta.com", clientId: "abc" });

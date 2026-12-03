@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { sha256 } from "@/lib/auth/tokens";
-import { SESSION_COOKIE } from "@/lib/auth/session";
+import { currentSessionToken } from "@/lib/auth/session";
 import { SUPPORT_COOKIE, SUPPORT_USER_EMAIL } from "@/lib/support/session";
 import { multiTenantEnabled } from "@/lib/tenant/enabled";
 import { currentTenantId } from "@/lib/tenant/context";
@@ -20,7 +20,7 @@ export async function closeFacts(user: { email: string; role: string }, slug: st
   const c = await cookies();
   const support = !!c.get(SUPPORT_COOKIE)?.value || user.email === SUPPORT_USER_EMAIL;
   let sessionCreatedAt: Date | null = null;
-  const token = c.get(SESSION_COOKIE)?.value;
+  const token = await currentSessionToken();
   if (!support && token) {
     const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { createdAt: true } });
     sessionCreatedAt = s?.createdAt ?? null;

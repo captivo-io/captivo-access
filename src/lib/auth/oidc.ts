@@ -23,6 +23,10 @@ export function codeChallengeS256(verifier: string): string {
 
 export type IdClaims = {
   iss?: string;
+  /** The person at the provider; with `sid`, what a back-channel logout names. */
+  sub?: string;
+  /** The provider's session id (OIDC Front-/Back-Channel Logout), when it sends one. */
+  sid?: string;
   aud?: string | string[];
   azp?: string;
   nonce?: string;
@@ -168,7 +172,7 @@ export function authorizationScope(scopesSupported: unknown): string {
   return scopes.join(" ");
 }
 
-type Discovery = { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; userinfo_endpoint?: string; scopes_supported?: unknown };
+type Discovery = { issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; userinfo_endpoint?: string; scopes_supported?: unknown; end_session_endpoint?: string };
 const discoveryCache = new Map<string, { at: number; doc: Discovery }>();
 const DISCOVERY_TTL_MS = 5 * 60 * 1000;
 

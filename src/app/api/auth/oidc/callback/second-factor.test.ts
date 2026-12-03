@@ -27,10 +27,10 @@ describe("OIDC callback: the second-factor requirement", () => {
     expect(CALLBACK).toMatch(/gate === "refuse"[\s\S]{0,400}?fail\(req, "mfa_required"/);
   });
 
-  it("records the claim on every session it opens", () => {
+  it("records the claim, and the provider it came through, on every session it opens", () => {
     const opens = CALLBACK.match(/startSession\([^)]*\)/g) ?? [];
     expect(opens.length).toBeGreaterThan(0);
-    for (const call of opens) expect(call).toMatch(/,\s*amr\)$/);
+    for (const call of opens) expect(call).toMatch(/,\s*amr,\s*idp\)$/);
   });
 });
 

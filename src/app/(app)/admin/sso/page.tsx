@@ -34,6 +34,7 @@ async function AdminSsoPageImpl() {
     buttonLabel: cfg?.buttonLabel ?? "",
     hasSecret: cfg?.hasSecret ?? false,
     lastTestOk: cfg?.lastVerifiedOk === true,
+    signOutAtProvider: cfg?.signOutAtProvider ?? true,
   };
   const staff = staffSignIn(cfg ? { enabled: cfg.enabled, issuer: cfg.issuer } : null, captivoId);
 

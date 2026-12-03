@@ -1067,14 +1067,68 @@ checks a browser remote desktop) or, from the agent API, the agent token.
   the manager call the data plane's `POST /tickets/revoke` with
   `DATAPLANE_SECRET`. The tickets stop at once and the SSH and native RDP
   sessions they started are closed, audited as `session_end_policy signed_out`
-  (or `session_ended`, `user_disabled`). This call is best effort: without it
-  the checks below still apply.
+  (or `session_ended`, `user_disabled`). The same call names the console sign-in
+  by its `Session.tokenHash` (`tokenHashes`; the token itself is never sent), so
+  the browser remote desktops (RDP, VNC, SSH), isolated browsers and web app
+  sockets opened with it close at once too; naming a user closes all of theirs.
+  This call is best effort: without it the checks below still apply.
 - **Every minute** the recheck asks for each open jump host and native RDP
   session's sign-in as well as its grant; a session whose sign-in is gone is
   closed and audited as `session_end_policy signed_out`. A manager that does not
-  answer ends nothing.
+  answer ends nothing. It also covers what the call above does not name: a
+  platform operator ending a whole workspace's sessions reaches the browser
+  sessions here, within a minute.
 - Database and Kubernetes tickets are kept by the manager and already end with
   their sign-in (`DbTicket.sessionId`).
+
+### Signing out of the console
+
+`POST /api/auth/logout` is a plain form post (it works without JavaScript; the
+console's button sends the same request with `Accept: application/json` and
+shows an error when it fails, instead of moving on). It refuses a cross-site
+request, ends the browser's sign-in here (and a support session on the host),
+which ends its tickets and browser sessions as above, deletes the console's
+cookies, and answers `303`:
+
+- **Signed in through Captivo ID** (Cloud): to Captivo ID's
+  `/session/end?client_id=<CAPTIVO_ID_CLIENT_ID>&post_logout_redirect_uri=<console>/login&id_token_hint=...`.
+  That ends the Captivo ID session and signs the person out of Portal and other
+  products, then returns to this console's sign-in page. Without it, "Sign in
+  with Captivo", the product switcher and Captivo ID's launcher signed the
+  person straight back in. Captivo ID accepts `<console>/login` for every
+  console it accepts a sign-in from.
+- **Signed in through the workspace's own provider**: to that provider's
+  `end_session_endpoint` (from its discovery document) with `id_token_hint`,
+  `client_id` and `post_logout_redirect_uri=<console>/login`, unless **Sign out
+  of the provider too** is off on the SSO page or the provider names no such
+  endpoint. Register `<console>/login` at the provider.
+- **Otherwise** (a passkey, self-hosted without a provider): `<console>/login`.
+  A self-hosted install never calls Captivo ID.
+
+The session row keeps the provider (`idp`, `idpIssuer`), the ID token's `sub`
+and `sid` for a later back-channel logout, and the ID token itself, encrypted,
+for the hint. The response carries `Clear-Site-Data: "cache"` (not `"cookies"`,
+which would clear every captivo.io cookie, Portal's and Captivo ID's included)
+and `Cache-Control: no-store`; a console page restored from the back/forward
+cache reloads, so Back after a sign-out shows the sign-in page.
+
+**Cookie deletion.** `ca_session` and `ca_support` are deleted with the Domain
+and Path they were set with and host-only (one `Set-Cookie` each);
+`ca_challenge` and `ca_recover` host-only. A delete without the Domain leaves a
+domain cookie in place, which is what the console did before.
+
+**Cookie domain.** Self-hosted: `COOKIE_DOMAIN`, unchanged (the manager and
+every `<app>.access.<domain>` share one sign-in). Cloud: each workspace's
+`ca_session` is on `.<slug>.<CONSOLE_DOMAIN>`, which covers its app hosts
+(`<label>.<slug>.<CONSOLE_DOMAIN>`), and the platform console's is host-only.
+`COOKIE_DOMAIN` stays set on Cloud as the old shared domain: a cookie issued
+there before this change keeps working (the console and the data plane try
+every `ca_session` value a browser sends), and the console moves it once per tab
+(`POST /api/auth/session/sync`): set again on the workspace's domain for the
+time it has left, recorded in `Session.cookieDomain`, and the shared one
+deleted, unless it holds another workspace's sign-in, which moves when that
+workspace is opened. A custom-domain app (an address outside the workspace's
+domain) does not receive the cookie, as before.
 
 ### Native SSH clients (jump host)
 

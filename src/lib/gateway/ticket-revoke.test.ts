@@ -25,6 +25,11 @@ describe("revokeTickets", () => {
     expect(JSON.parse(init.body)).toEqual({ userIds: [], signInIds: ["sess-1"], tenantId: "", reason: "signed_out" });
   });
 
+  it("names a console sign-in by its token hash too, so its browser sessions end at once", async () => {
+    await revokeTickets({ signInIds: ["sess-1"], tokenHashes: ["ab12"] }, "signed_out");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ userIds: [], signInIds: ["sess-1"], tokenHashes: ["ab12"], tenantId: "", reason: "signed_out" });
+  });
+
   it("names users or a whole workspace", async () => {
     await revokeTickets({ userIds: ["u1"] }, "user_disabled");
     await revokeTickets({ tenantId: "t1" }, "session_ended");

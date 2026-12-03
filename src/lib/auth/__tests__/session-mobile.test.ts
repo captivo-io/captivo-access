@@ -22,7 +22,7 @@ vi.mock("@/lib/policy/session-policy", () => ({
   evictionIds: () => [],
 }));
 vi.mock("@/lib/auth/captivo-id-client", () => ({ reportLastProduct: vi.fn() }));
-vi.mock("next/headers", () => ({ cookies: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: vi.fn(), headers: async () => new Headers({ host: "acme.example.test" }) }));
 
 import { createSession, getSessionUser } from "../session";
 

@@ -11,7 +11,7 @@ import { captivoAccountUrl } from "@/lib/auth/captivo-id-client";
 import { applyCenterTimeZone, grantTimeZone } from "@/lib/tenant/center-time-zone";
 import { readOidcState, clearOidcState } from "@/lib/auth/oidc-state";
 import { finishGuestSignIn } from "@/lib/live/guest-signin";
-import { startSession } from "@/lib/auth/session";
+import { startSession, type IdpSignIn } from "@/lib/auth/session";
 import { syncUserAtLogin } from "@/lib/directory/sync";
 import { safeReturnTo } from "@/lib/auth/return-to";
 import { managerBaseUrl } from "@/lib/url";
@@ -121,6 +121,17 @@ async function handler(req: NextRequest) {
     return fail(req, "sso", `id_token_verify_failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
+  // What signing out needs later: the provider (Captivo ID or the workspace's
+  // own), its sub/sid for a back-channel logout, and the ID token for
+  // id_token_hint (stored encrypted, lib/auth/session.ts).
+  const idp: IdpSignIn = {
+    idp: cfg.isPlatform ? "captivo_id" : "oidc",
+    issuer: disc.issuer,
+    sub: typeof claims.sub === "string" ? claims.sub : null,
+    sid: typeof claims.sid === "string" ? claims.sid : null,
+    idToken: tokens.id_token,
+  };
+
   // Remaining claim checks (azp/nonce/email_verified) + email extraction.
   const checked = checkClaims(claims, { issuer: disc.issuer, clientId: cfg.clientId, nonce: saved.nonce });
   // An address Captivo ID has not verified gets its own code: the person is
@@ -203,7 +214,7 @@ async function handler(req: NextRequest) {
       directoryManaged: user.directoryManaged,
     });
     if (sync.deprovisioned) return fail(req, "revoked");
-    await startSession(user.id, req, amr);
+    await startSession(user.id, req, amr, idp);
     return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
   }
 
@@ -295,7 +306,7 @@ async function handler(req: NextRequest) {
         directoryManaged: joined.directoryManaged,
       });
       if (sync.deprovisioned) return fail(req, "revoked");
-      await startSession(joined.id, req, amr);
+      await startSession(joined.id, req, amr, idp);
       return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
     }
   }
@@ -342,7 +353,7 @@ async function handler(req: NextRequest) {
     directoryManaged: created.directoryManaged,
   });
   if (sync.deprovisioned) return fail(req, "revoked");
-  await startSession(created.id, req, amr);
+  await startSession(created.id, req, amr, idp);
   return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
 }
 

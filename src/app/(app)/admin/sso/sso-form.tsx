@@ -6,7 +6,7 @@ import type { TestResult, StepKey } from "@/app/api/admin/sso/test/steps";
 
 type Initial = {
   exists: boolean; enabled: boolean; issuer: string; clientId: string;
-  buttonLabel: string; hasSecret: boolean; lastTestOk: boolean;
+  buttonLabel: string; hasSecret: boolean; lastTestOk: boolean; signOutAtProvider: boolean;
 };
 
 const STEP_LABELS: Record<StepKey, string> = {
@@ -41,6 +41,7 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
   const [clientId, setClientId] = useState(initial.clientId);
   const [clientSecret, setClientSecret] = useState("");
   const [buttonLabel, setButtonLabel] = useState(initial.buttonLabel);
+  const [signOutAtProvider, setSignOutAtProvider] = useState(initial.signOutAtProvider);
   const [busy, setBusy] = useState<null | "save" | "test" | "toggle" | "remove">(null);
   const [notice, setNotice] = useState<{ ok: boolean; msg: string } | null>(null);
   const [toast, setToast] = useState<{ msg: string; ok: boolean } | null>(null);
@@ -57,8 +58,10 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
   }, [toast]);
 
   const p = providerByKey(provider);
+  // Where a provider's sign-out sends the person back: this console's sign-in page.
+  const postLogoutUri = redirectUri.replace(/\/api\/auth\/oidc\/callback$/, "/login");
   const issuerChanged = saved.exists && norm(issuer) !== norm(saved.issuer);
-  const dirty = !saved.exists || issuerChanged || clientId.trim() !== saved.clientId || buttonLabel.trim() !== saved.buttonLabel || clientSecret !== "";
+  const dirty = !saved.exists || issuerChanged || clientId.trim() !== saved.clientId || buttonLabel.trim() !== saved.buttonLabel || clientSecret !== "" || signOutAtProvider !== saved.signOutAtProvider;
   const chip = ssoChip(saved.enabled, saved.lastTestOk);
   // Locked until a test passed for what is saved, and nothing that would void it is edited.
   const locked = !saved.enabled && !(saved.lastTestOk && !issuerChanged);
@@ -67,11 +70,11 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
     const res = await fetch("/api/admin/sso", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ enabled, issuer, clientId, clientSecret, buttonLabel: buttonLabel.slice(0, 40) }),
+      body: JSON.stringify({ enabled, issuer, clientId, clientSecret, buttonLabel: buttonLabel.slice(0, 40), signOutAtProvider }),
     });
     if (res.ok) {
       setSaved((s) => ({
-        exists: true, enabled, issuer: issuer.trim(), clientId: clientId.trim(), buttonLabel: buttonLabel.trim(),
+        exists: true, enabled, issuer: issuer.trim(), clientId: clientId.trim(), buttonLabel: buttonLabel.trim(), signOutAtProvider,
         hasSecret: s.hasSecret || clientSecret.length > 0,
         // The server forgets a test result when the issuer changes.
         lastTestOk: norm(issuer) === norm(s.issuer) ? s.lastTestOk : false,
@@ -265,6 +268,17 @@ export function SsoForm({ initial, redirectUri, captivoId }: { initial: Initial;
           <label className="so-field">
             <span className="so-label">Button label<span className="so-label-note">{buttonLabel.length}/40</span></span>
             <input className="input" value={buttonLabel} maxLength={40} onChange={(e) => setButtonLabel(e.target.value)} placeholder={p.buttonPlaceholder} />
+          </label>
+
+          <label className="so-check">
+            <input type="checkbox" checked={signOutAtProvider} onChange={(e) => setSignOutAtProvider(e.target.checked)} />
+            <span className="so-check-t">
+              <b>Sign out of the provider too</b>
+              <span className="cell-sub">
+                Signing out of the console also sends the person to your provider&apos;s sign-out, when its discovery document names one
+                (<code>end_session_endpoint</code>). Register <code className="mono">{postLogoutUri}</code> there as a post-logout redirect URI.
+              </span>
+            </span>
           </label>
 
           {testBox}

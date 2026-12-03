@@ -20,9 +20,11 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const toRevoke = sessionIdsToRevoke(ids, currentId);
   if (toRevoke.length === 0) return NextResponse.json({ ok: true, revoked: 0 });
 
+  const rows = await db.session.findMany({ where: { id: { in: toRevoke } }, select: { tokenHash: true } });
   const res = await db.session.deleteMany({ where: { id: { in: toRevoke } } });
-  // The SSH commands and .rdp files issued from them end too, with their sessions.
-  await revokeTickets({ signInIds: toRevoke }, "session_ended");
+  // The SSH commands and .rdp files issued from them end too, with their
+  // sessions, and the remote desktops opened in the browser with them.
+  await revokeTickets({ signInIds: toRevoke, tokenHashes: rows.map((r) => r.tokenHash) }, "session_ended");
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "authsession.revoke",

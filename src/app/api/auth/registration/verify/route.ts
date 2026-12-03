@@ -6,11 +6,10 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { verifyRegistration } from "@/lib/auth/webauthn";
 import { readChallenge, readChallengeUid, clearChallenge } from "@/lib/auth/challenge";
 import { db } from "@/lib/db";
-import { createSession, sessionCookieMaxAgeSeconds, SESSION_COOKIE } from "@/lib/auth/session";
+import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 // Recorded, not gated: accepting an invite or recovering an account is not a
 // sign-in to an existing session policy; the next sign-in is.
 import { passkeyAmr } from "@/lib/auth/amr";
-import { cookieSecure, cookieDomain } from "@/lib/auth/cookies";
 import { hasAnyUser } from "@/lib/auth/bootstrap";
 import { verifyInvite } from "@/lib/auth/invite";
 import { normalizeDisplayName } from "@/lib/auth/display-name";
@@ -142,14 +141,7 @@ async function handler(req: NextRequest) {
     }
 
     const token = await createSession(user.id, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-    (await cookies()).set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: await cookieSecure(),
-      sameSite: "lax",
-      path: "/",
-      maxAge: await sessionCookieMaxAgeSeconds(),
-      domain: cookieDomain(),
-    });
+    (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
     await clearRecoverToken();
 
@@ -246,14 +238,7 @@ async function handler(req: NextRequest) {
     }
 
     const token = await createSession(userId, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-    (await cookies()).set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: await cookieSecure(),
-      sameSite: "lax",
-      path: "/",
-      maxAge: await sessionCookieMaxAgeSeconds(),
-      domain: cookieDomain(),
-    });
+    (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
 
     return NextResponse.json({ ok: true });
@@ -332,14 +317,7 @@ async function handler(req: NextRequest) {
   }
 
   const token = await createSession(userId, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: await cookieSecure(),
-    sameSite: "lax",
-    path: "/",
-    maxAge: await sessionCookieMaxAgeSeconds(),
-    domain: cookieDomain(),
-  });
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
   await clearChallenge();
 
   return NextResponse.json({ ok: true });

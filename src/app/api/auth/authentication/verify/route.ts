@@ -6,9 +6,8 @@ import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { verifyAuthentication } from "@/lib/auth/webauthn";
 import { readChallenge, clearChallenge } from "@/lib/auth/challenge";
 import { db } from "@/lib/db";
-import { createSession, sessionCookieMaxAgeSeconds, SESSION_COOKIE } from "@/lib/auth/session";
+import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 import { syncUserAtLogin } from "@/lib/directory/sync";
-import { cookieSecure, cookieDomain } from "@/lib/auth/cookies";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { getRpId, originMatchesRp, requestOrigin } from "@/lib/auth/rp";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -110,14 +109,7 @@ async function handler(req: NextRequest) {
   }
 
   const token = await createSession(passkey.userId, { ...requestMeta(req), amr });
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: await cookieSecure(),
-    sameSite: "lax",
-    path: "/",
-    maxAge: await sessionCookieMaxAgeSeconds(),
-    domain: cookieDomain(),
-  });
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
   await clearChallenge();
 
   return NextResponse.json({ ok: true });

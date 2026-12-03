@@ -13,7 +13,8 @@ import { cookieSecure } from "@/lib/auth/cookies";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
-export const SUPPORT_COOKIE = "ca_support";
+export { SUPPORT_COOKIE } from "@/lib/auth/session-cookie";
+import { SUPPORT_COOKIE } from "@/lib/auth/session-cookie";
 export const SUPPORT_SESSION_MS = 60 * 60_000; // 1 hour
 export const HANDOFF_TTL_MS = 2 * 60_000; // the one-time link must be used within 2 minutes
 export const SUPPORT_USER_EMAIL = "platform-support@captivo.local"; // non-routable, one per tenant (RLS)
@@ -81,11 +82,18 @@ export async function endSupportSession(): Promise<boolean> {
   const token = store.get(SUPPORT_COOKIE)?.value;
   store.delete({ name: SUPPORT_COOKIE, path: "/" });
   if (!token) return false;
+  return endSupportSessionByToken(token);
+}
+
+// End a support session by its token (tenant scope): the row, its tickets and
+// browser sessions, and the audit entry. The caller clears the cookie; the
+// console's sign-out does it with the rest of its Set-Cookie headers.
+export async function endSupportSessionByToken(token: string): Promise<boolean> {
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { id: true, userId: true } }).catch(() => null);
   if (!s) return false;
   const h = await db.supportHandoff.findFirst({ where: { sessionId: s.id }, select: { actorEmail: true } }).catch(() => null);
   await db.session.delete({ where: { id: s.id } }).catch(() => {});
-  await revokeTickets({ signInIds: [s.id] }, "signed_out");
+  await revokeTickets({ signInIds: [s.id], tokenHashes: [sha256(token)] }, "signed_out");
   await recordAdminAction({ actor: { id: s.userId, email: h?.actorEmail ?? null }, action: "platform.support.session_end", targetType: "tenant", summary: `[Captivo platform] Support session ended (${h?.actorEmail ?? "platform"})`, metadata: { platformActor: h?.actorEmail } });
   return true;
 }

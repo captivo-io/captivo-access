@@ -247,6 +247,24 @@ model Session {
   /// Set while the row is only a one-time hand-off code waiting for the app's
   /// PKCE verifier; the code is the token until redeemed. Null once live.
   mobileChallenge String?
+  /// The identity provider this sign-in came through: "captivo_id" (the
+  /// platform's own, Captivo ID) or "oidc" (the workspace's own provider).
+  /// Null for a passkey, a support session or a row from before this column.
+  /// Signing out sends the browser on to that provider's sign-out.
+  idp             String?
+  /// The provider's issuer, `sub` and `sid` claims from the ID token. `sid`
+  /// and `sub` are what a back-channel logout from the provider names.
+  idpIssuer       String?
+  idpSub          String?
+  idpSid          String?
+  /// The ID token, encrypted (lib/crypto), sent back as `id_token_hint` when
+  /// signing out at the provider. Never shown or logged.
+  idpIdToken      String?
+  /// The cookie Domain the ca_session cookie of this sign-in was set with
+  /// ("" for host-only). Null on rows from before per-workspace cookie
+  /// domains: their cookie is on the deployment's COOKIE_DOMAIN and is moved
+  /// to the workspace's own domain (lib/auth/session-cookie.ts).
+  cookieDomain    String?
   devices         MobileDevice[]
   dbTickets       DbTicket[]
 
@@ -811,6 +829,9 @@ model OidcConfig {
   clientId           String
   clientSecret       String // encrypted at rest (lib/crypto)
   buttonLabel        String?
+  /// Signing out of the console also signs out at this provider, through the
+  /// `end_session_endpoint` its discovery document names (when it names one).
+  signOutAtProvider  Boolean   @default(true)
   lastVerifiedAt     DateTime?
   lastVerifiedOk     Boolean?
   lastVerifiedDetail String?
