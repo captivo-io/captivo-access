@@ -1161,6 +1161,21 @@ deleted, unless it holds another workspace's sign-in, which moves when that
 workspace is opened. A custom-domain app (an address outside the workspace's
 domain) does not receive the cookie, as before.
 
+**Signing in from an app address.** A signed-out visitor of a workspace's app
+host is sent by the data plane to that workspace's own console,
+`https://<slug>.<CONSOLE_DOMAIN>/login?returnTo=<the app address>` (the manager's
+`/api/internal/site/by-host` answer carries `loginOrigin`); after the sign-in the
+console returns them to the app (`safeReturnTo` accepts https addresses under
+`CONSOLE_DOMAIN` on Cloud). It used to be the platform console's `/login`, whose
+host-only cookie the app host never receives. Self-hosted and unknown hosts keep
+`MANAGER_PUBLIC_URL`.
+
+**Ending a whole workspace's sign-ins** (platform console, or suspending the
+workspace) tells the data plane the workspace and every ended sign-in by its
+token hash (500 per message), so its browser remote desktops, isolated browsers
+and web app sockets close at once too: those sessions do not carry their
+workspace, only the sign-in they were opened with.
+
 ### Native SSH clients (jump host)
 
 An SSH Resource can also allow **Native SSH client**: under **My access** the

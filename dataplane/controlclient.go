@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -353,6 +354,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConnectorID        string           `json:"connectorId"`
 		Connectors         []routeCandidate `json:"connectors"`
 		TenantID           string           `json:"tenantId"`
+		LoginOrigin        string           `json:"loginOrigin"`
 		UpstreamUrl        string           `json:"upstreamUrl"`
 		InsecureSkipVerify bool             `json:"insecureSkipVerify"`
 		SendPublicHost     bool             `json:"sendPublicHost"`
@@ -380,6 +382,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConnectorID:        out.ConnectorID,
 		Candidates:         candidatesOr(out.Connectors, out.ConnectorID),
 		TenantID:           out.TenantID,
+		LoginOrigin:        safeLoginOrigin(out.LoginOrigin),
 		Upstream:           out.UpstreamUrl,
 		ClipboardMode:      out.ClipboardMode,
 		FileTransferMode:   out.FileTransferMode,
@@ -563,4 +566,14 @@ func httpStatus(err error) int {
 		return e.code
 	}
 	return 0
+}
+
+// safeLoginOrigin keeps a login origin only when it is a bare https origin: it
+// becomes a redirect target, so nothing but scheme and host may come through.
+func safeLoginOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if raw == "" || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return "https://" + u.Host
 }

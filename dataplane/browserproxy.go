@@ -230,14 +230,18 @@ h1{font-size:1.4rem;line-height:1.25;margin:0 0 .6rem;font-weight:650}
 
 // consentPage serves the interstitial for the vendor's original request. The
 // Continue link carries the original path so consent can resume it.
-func (p *BrowserProxy) consentPage(w http.ResponseWriter, r *http.Request) {
+func (p *BrowserProxy) consentPage(w http.ResponseWriter, r *http.Request, loginOrigin string) {
+	console := p.managerURL
+	if loginOrigin != "" {
+		console = loginOrigin
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_ = consentTmpl.Execute(w, consentData{
 		Dark:         pageDark(r),
 		ContinueHref: template.URL(consentPath + "?returnTo=" + url.QueryEscape(r.URL.RequestURI())),
-		BackHref:     template.URL(p.managerURL + "/access"),
+		BackHref:     template.URL(console + "/access"),
 	})
 }
 
@@ -257,10 +261,14 @@ type proxyControl interface {
 // siteRoute is what the control plane says about the site published at a host.
 type siteRoute struct {
 	SiteID, ConnectorID, TenantID, Upstream string
-	Candidates                              []routeCandidate // every connector that may carry it; ConnectorID is the first
-	ClipboardMode                           string
-	FileTransferMode                        string // allow | no_upload | no_download | none
-	InsecureSkipVerify                      bool
+	// LoginOrigin is the workspace's own console (Cloud), where a signed-out
+	// visitor signs in: its cookie is set on the workspace's domain, which
+	// covers this app host. Empty = MANAGER_PUBLIC_URL (self-hosted).
+	LoginOrigin        string
+	Candidates         []routeCandidate // every connector that may carry it; ConnectorID is the first
+	ClipboardMode      string
+	FileTransferMode   string // allow | no_upload | no_download | none
+	InsecureSkipVerify bool
 	// SendPublicHost: the app is sent the public host as its Host header
 	// (the resource's "Send the public address" setting), so it knows itself
 	// by the address people use. CyberArk PVWA refuses a return address that
@@ -327,8 +335,16 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	} else {
 		sessionToken, userID, email, _ = resolveSessionCookie(p.ctrl, r)
 		if userID == "" {
+			// To the console of the workspace that owns this app: a sign-in at
+			// the platform console sets no cookie this host receives, so the
+			// visitor came straight back here. An unknown host or a manager
+			// that cannot answer keeps the configured console.
+			console := p.managerURL
+			if loadSite() && site.LoginOrigin != "" {
+				console = site.LoginOrigin
+			}
 			orig := absoluteURL(r, host)
-			http.Redirect(w, r, p.managerURL+"/login?returnTo="+url.QueryEscape(orig), http.StatusFound)
+			http.Redirect(w, r, console+"/login?returnTo="+url.QueryEscape(orig), http.StatusFound)
 			return
 		}
 	}
@@ -373,7 +389,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/__captivo/") && readCookie(r, consentCookieName) == "" {
-			p.consentPage(w, r)
+			p.consentPage(w, r, site.LoginOrigin)
 			return
 		}
 	}

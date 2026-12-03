@@ -132,8 +132,9 @@ func (h *SessionHub) browserSessions() []recheckTarget {
 
 // endBrowserSessions ends, at once, the browser sessions of a sign-in that
 // ended (named by its token hash) or of a user named by a revocation: the
-// recheck would find the same a minute later. A workspace-wide revocation is
-// left to the recheck: these sessions do not carry their workspace.
+// recheck would find the same a minute later. These sessions do not carry
+// their workspace, so a workspace-wide sign-out names every sign-in it ended by
+// its token hash as well (manager lib/platform/tenant-admin.ts forceLogoutTenant).
 func endBrowserSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, reason string) int {
 	if hub == nil || sel.empty() {
 		return 0

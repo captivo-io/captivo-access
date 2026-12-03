@@ -359,8 +359,9 @@ func endTicketSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, r
 // manager ends a user's (or some sign-ins') tickets at once, and the sessions
 // they started, when the sign-in ends. The browser remote desktops, isolated
 // browsers and web app sockets opened with that sign-in end too (by user, or
-// by the sign-in's token hash); the minute recheck stays the safety net for
-// whatever this does not name (a whole workspace) or never receives.
+// by the sign-in's token hash; a whole workspace's sign-out names each of its
+// sign-ins that way too); the minute recheck stays the safety net for whatever
+// this does not name or never receives.
 func serveTicketRevoke(store *ticketStore, hub *SessionHub, audit *AuditQueue, secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !dpAuthorized(r, secret) {

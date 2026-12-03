@@ -186,6 +186,13 @@ describe.skipIf(!OWNER_URL)("recordingMode is enforced at by-host and round-trip
     delete process.env.RECORDING_ENABLED;
   });
 
+  it("names the owning workspace's console as where a signed-out visitor signs in", async () => {
+    const a = (await (await byHostPOST(byHostReq(hostMain))).json()) as { loginOrigin: string | null };
+    const b = (await (await byHostPOST(byHostReq(hostB))).json()) as { loginOrigin: string | null };
+    expect(a.loginOrigin).toBe(`https://${tenantA.slug}.example.test`);
+    expect(b.loginOrigin).toBe(`https://${tenantB.slug}.example.test`);
+  });
+
   it("required forces record on despite the site's own toggle being false", async () => {
     process.env.RECORDING_ENABLED = "on";
     await setRecordingMode(tenantA.id, "required");
