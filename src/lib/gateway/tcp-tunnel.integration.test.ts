@@ -25,6 +25,7 @@ const DP_SECRET = `tun-dp-${suffix}`;
 
 vi.mock("next/headers", () => ({ headers: async () => new Map([["x-forwarded-host", `${tA.slug}.example.test`]]) as unknown as Headers }));
 vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => ({ id: vendor, email: "v@a.test", role: "VENDOR" }) }));
+vi.mock("@/lib/gateway/ticket-sign-in", () => ({ consoleSignIn: async () => ({ sessionToken: "web-token", sessionId: "sess-1" }) }));
 
 function toAppUrl(owner: string): string {
   const u = new URL(owner);
@@ -95,7 +96,8 @@ describe.skipIf(!OWNER_URL)("tcp tunnels", () => {
     expect(res.status).toBe(200);
     const j = await res.json();
     expect(j).toMatchObject({ tunnel: true, recorded: false, targetHost: "redis.corp", targetPort: 6379, fingerprint: "SHA256:test" });
-    expect(registered.at(-1)).toMatchObject({ code: j.code, tenantId: tA.id, siteId: site, userId: vendor });
+    // With the sign-in it was asked from: signing out ends it (dataplane/ticketauth.go).
+    expect(registered.at(-1)).toMatchObject({ code: j.code, tenantId: tA.id, siteId: site, userId: vendor, sessionToken: "web-token", sessionId: "sess-1" });
   });
 
   it("tells the jump host it is a tunnel, and where to", async () => {

@@ -69,6 +69,7 @@ describe.skipIf(!OWNER_URL)("agent API", () => {
       if (rq.headers["x-dataplane-secret"] !== DP_SECRET) return void res.writeHead(403).end();
       if (rq.url === "/db-info") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ enabled: true, mysql: true }));
       if (rq.url === "/ssh-ticket") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true, fingerprint: "SHA256:jump" }));
+      if (rq.url === "/rdp-ticket" || rq.url === "/tickets/revoke") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: true }));
       res.writeHead(404).end();
     });
     await new Promise<void>((r) => fakeDataplane.listen(0, "127.0.0.1", r));
@@ -220,6 +221,9 @@ describe.skipIf(!OWNER_URL)("agent API", () => {
     expect(ok.body.email).toMatch(/@agents\.invalid$/);
     expect((await resolve(tk, sshSite)).status).toBe(401); // not one of its resources
     expect((await resolve(tk, rdpSite)).status).toBe(401); // not a web application
+    // ...unless the gateway asks for the .rdp file the token was given.
+    const native = await resolveRoute.POST(new Request(`${H}/api/internal/agent/resolve`, { method: "POST", headers: { "content-type": "application/json", "x-dataplane-secret": DP_SECRET }, body: JSON.stringify({ token: tk, siteId: rdpSite, native: true }) }) as unknown as NextRequest);
+    expect(native.status).toBe(200);
     expect((await resolve("cat_nope", webSite)).status).toBe(401);
     expect((await resolve(token, webSite)).status).toBe(401); // another agent's token: not given the wiki
   });

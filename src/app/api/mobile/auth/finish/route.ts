@@ -30,7 +30,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
   // The browser session only carried this sign-in to here; it is not left
   // behind in the phone's browser.
   const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true } });
-  await destroySession(token);
+  await destroySession(token, "session_ended");
   jar.set(SESSION_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, sameSite: "lax", secure: await cookieSecure(), domain: cookieDomain() });
 
   // Vendors use their own portal in the browser; the app is for the people who

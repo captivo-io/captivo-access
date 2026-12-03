@@ -6,6 +6,7 @@ import { currentTenantId } from "@/lib/tenant/context";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { tenantSlugByOrg, tenantSlugAndName } from "@/lib/platform/sql";
 import { reconcileCenterRole } from "@/lib/auth/center-role";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -57,6 +58,7 @@ export const POST = withTenantRoute(async (req: Request) => {
     if (taken && taken.id !== user.id) return NextResponse.json({ applied: false, outcome: "email_taken" }, { status: 409 });
     await db.user.update({ where: { id: user.id }, data: { email: newEmail } });
     await db.session.deleteMany({ where: { userId: user.id } });
+    await revokeTickets({ userIds: [user.id] }, "session_ended");
     return NextResponse.json({ applied: true, outcome: "renamed" }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -64,6 +66,7 @@ export const POST = withTenantRoute(async (req: Request) => {
   // here end too. Nothing else changes.
   if (signOut) {
     await db.session.deleteMany({ where: { userId: user.id } });
+    await revokeTickets({ userIds: [user.id] }, "signed_out");
     return NextResponse.json({ applied: true, outcome: "signed_out" }, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -75,6 +78,7 @@ export const POST = withTenantRoute(async (req: Request) => {
     await db.user.update({ where: { id: user.id }, data: { role: verdict.role, centerRole: verdict.centerRole, status: verdict.status } });
   }
   await db.session.deleteMany({ where: { userId: user.id } });
+  await revokeTickets({ userIds: [user.id] }, verdict.outcome === "revoked" ? "user_disabled" : "session_ended");
   console.info(`[oidc] membership pushed for ${user.id}: ${verdict.outcome}`);
   return NextResponse.json({ applied: true, outcome: verdict.outcome }, { headers: { "Cache-Control": "no-store" } });
 });

@@ -36,7 +36,7 @@ describe("GET /api/mobile/auth/finish", () => {
     const res = await GET(req());
     expect(location(res)).toBe("captivo://auth/access?code=CODE");
     expect(issueMobileCode).toHaveBeenCalledWith("u1", challenge, expect.objectContaining({ amr: ["mfa"] }));
-    expect(destroySession).toHaveBeenCalledWith("web-token");
+    expect(destroySession).toHaveBeenCalledWith("web-token", "session_ended");
     expect(jar.has("ca_session")).toBe(false);
     expect(jar.has("ca_mobile_handoff")).toBe(false);
   });

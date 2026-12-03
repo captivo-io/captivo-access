@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { generateToken, hashToken, verifyTokenHash } from "./tokens";
 import { resolvedInviteTtlHours } from "@/lib/settings/platform";
 import type { Role } from "@/generated/prisma/enums";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 // Admin-issued passkey reset: the person's passkeys and console sessions go at
 // once, and a one-time link lets them register a new passkey for the same
@@ -24,7 +25,7 @@ export async function resetPasskeys(userId: string, createdById: string): Promis
   const token = generateToken();
   const tokenHash = await hashToken(token);
   const expiresAt = new Date(Date.now() + (await resolvedInviteTtlHours()) * 3600_000);
-  return db.$transaction(async (tx) => {
+  const reset = await db.$transaction(async (tx) => {
     const removed = await tx.passkey.deleteMany({ where: { userId } });
     await tx.session.deleteMany({ where: { userId } });
     // Only the newest link works.
@@ -32,6 +33,9 @@ export async function resetPasskeys(userId: string, createdById: string): Promis
     const r = await tx.passkeyReset.create({ data: { userId, tokenHash, expiresAt, createdById } });
     return { id: r.id, token, removed: removed.count, expiresAt };
   });
+  // Every sign-in ended above: so do the SSH commands and .rdp files issued from them.
+  await revokeTickets({ userIds: [userId] }, "session_ended");
+  return reset;
 }
 
 /** The live reset a token belongs to, with its person; null when unknown, used or expired. */

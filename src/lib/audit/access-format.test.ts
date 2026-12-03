@@ -45,6 +45,12 @@ describe("native RDP sessions", () => {
     expect(accessReasonLabel("session_open native_rdp")).toBe("Session opened · own RDP app");
     expect(accessReasonLabel("session_open native_ssh")).toBe("Session opened · own SSH app");
     expect(accessReasonLabel("native_ssh_no_grant")).toBe("No grant for this resource · own SSH app");
+    // A ticket refused, or its session ended, because the sign-in it came from ended.
+    expect(accessReasonLabel("native_ssh_signed_out")).toBe("Signed out of Captivo · own SSH app");
+    expect(accessReasonLabel("native_rdp_session_ended")).toBe("Sign-in ended by an admin · own RDP app");
+    expect(accessReasonLabel("native_ssh_ticket_expired")).toBe("Command or file expired (two minutes) · own SSH app");
+    expect(accessReasonLabel("native_rdp_ticket_unknown")).toBe("Unknown command or file · own RDP app");
+    expect(accessReasonLabel("session_end_policy signed_out")).toBe("Session ended by policy · signed out");
     expect(accessReasonLabel("native_rdp_not_allowed")).toBe("Not allowed in the user's own app · own RDP app");
     expect(accessReasonLabel("session_open native_tcp")).toBe("Session opened · TCP tunnel");
     expect(accessReasonLabel("native_tcp_no_grant")).toBe("No grant for this resource · TCP tunnel");

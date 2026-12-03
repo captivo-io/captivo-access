@@ -9,6 +9,7 @@ import { directorySyncThrottleMs, shouldSkipSync } from "@/lib/directory/sync-th
 import { callDirectory } from "@/lib/directory/route";
 import { resolveUserDirectory, type Lookup, type Resolution } from "@/lib/directory/resolve";
 import { appendAuditEvents } from "@/lib/audit/append";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export interface DirectoryUser {
   id: string;
@@ -184,6 +185,7 @@ async function deprovisionUser(user: DirectoryUser, reason: string): Promise<voi
       data: { status: "REVOKED" },
     }),
   ]);
+  await revokeTickets({ userIds: [user.id] }, "user_disabled");
   await auditDirectory(user, "DENY", "directory.deprovision", reason);
 }
 

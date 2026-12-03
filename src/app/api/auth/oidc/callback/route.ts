@@ -25,6 +25,7 @@ import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { IDP_TIMEOUT_MS } from "@/lib/auth/oidc";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { assertWithinLimit, LimitError } from "@/lib/tenant/envelope";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export const dynamic = "force-dynamic";
 
@@ -184,6 +185,7 @@ async function handler(req: NextRequest) {
       const verdict = reconcileCenterRole(user, grant ? grant.role : null);
       if (verdict.outcome === "revoked") {
         await db.user.update({ where: { id: user.id }, data: { status: "DISABLED" } });
+        await revokeTickets({ userIds: [user.id] }, "user_disabled");
         console.info(`[oidc] no grant for the tenant's organisation; member removed at the centre: ${user.id}`);
         return fail(req, "center_revoked");
       }

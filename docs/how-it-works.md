@@ -634,7 +634,8 @@ A machine can ask for access the way a person does, and get it for a few minutes
   lives (up to 90 days), and whether it approves its own requests.
 - **The token is shown once**, when it is made; only its hash is kept. Revoking it
   stops it at once and ends the access it holds (the data plane rechecks live
-  sessions every minute and closes them). It counts as one user toward the
+  sessions every minute and closes them; the SSH commands and .rdp files it was
+  given stop at once, with their sessions). It counts as one user toward the
   workspace's user limit.
 - **Asking.** With `Authorization: Bearer <token>` on the workspace's address:
   - `GET /api/agent/v1/me`: the token's limits and the resources it may ask for,
@@ -1032,6 +1033,10 @@ flowchart LR
 - **The ticket only starts a session.** It is signed with a key derived from
   `DATAPLANE_SECRET`, names the user, the resource and the workspace, and expires
   two minutes after the download; each click makes a new one.
+- **The ticket belongs to the sign-in it was downloaded from.** The manager
+  registers it with the data plane (`POST /rdp-ticket`) together with that
+  console sign-in (or the agent token); the gateway refuses a ticket it holds no
+  sign-in for, and one whose sign-in ended. See "Tickets and sign-out" below.
 - **Clipboard, drives and printers** follow the resource's rules, sent to the app
   as gateway redirection flags and written into the file. A one-way rule (paste
   only, upload only) turns the whole channel off, ports and plug-and-play devices
@@ -1042,6 +1047,34 @@ flowchart LR
   or, when the Policy requires recording, unavailable), and, if the connector's
   `ALLOWED_TARGETS` is set, the RDP server's `host:3389` in it. Clients that can't use an RD Gateway with an access token
   (MobaXterm, for example) can't connect this way; the browser session still works.
+
+### Tickets and sign-out
+
+An SSH command (also recorded SSH and TCP tunnels) and a downloaded .rdp file
+carry a ticket: a credential the user's own app holds outside the browser. Each
+ticket is bound to the sign-in it was issued from: the console session (its
+token, which the data plane checks with `/api/internal/session/resolve`, as it
+checks a browser remote desktop) or, from the agent API, the agent token.
+
+- **Using a ticket** checks that sign-in first. Signed out, ended or disabled:
+  refused, and the SSH client prints why (signed out, sign-in ended, account
+  disabled, expired after two minutes, or unknown). An RDP app shows its own
+  words for a refused token; the reason is in the audit log
+  (`native_rdp_signed_out`, `native_rdp_ticket_expired`...).
+- **Ending a sign-in** (signing out, single sign-out from Captivo ID, an admin
+  ending sessions, a disabled, deprovisioned or deleted user, a passkey reset, a
+  revoked agent token, a platform operator ending a workspace's sessions) makes
+  the manager call the data plane's `POST /tickets/revoke` with
+  `DATAPLANE_SECRET`. The tickets stop at once and the SSH and native RDP
+  sessions they started are closed, audited as `session_end_policy signed_out`
+  (or `session_ended`, `user_disabled`). This call is best effort: without it
+  the checks below still apply.
+- **Every minute** the recheck asks for each open jump host and native RDP
+  session's sign-in as well as its grant; a session whose sign-in is gone is
+  closed and audited as `session_end_policy signed_out`. A manager that does not
+  answer ends nothing.
+- Database and Kubernetes tickets are kept by the manager and already end with
+  their sign-in (`DbTicket.sessionId`).
 
 ### Native SSH clients (jump host)
 
@@ -1132,10 +1165,13 @@ flowchart LR
 
 **For both:**
 
-- The grant, schedule, user status and vendor IP allowlist are checked when the
-  channel opens and every minute after; the session is listed on the Sessions
-  page, an admin can end it, and its start, end and refusals are in the audit log
-  with the client's SSH version.
+- The sign-in the command came from, the grant, schedule, user status and vendor
+  IP allowlist are checked when the channel opens and every minute after; the
+  session is listed on the Sessions page, an admin can end it, and its start, end
+  and refusals are in the audit log with the client's SSH version.
+- **A command belongs to the sign-in it was asked from** and works, several times
+  for VS Code and scp, for two minutes while that sign-in holds. See "Tickets and
+  sign-out" below.
 - **The jump host's key** is kept in the data-plane's `/data` volume, so clients
   trust it once. The portal shows its SHA-256 fingerprint beside the command.
 - **Requirements:** a connector on 2.39.0 or later (2.49.0 for recorded), the SSH

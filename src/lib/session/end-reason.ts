@@ -1,6 +1,7 @@
 // Why a live session was closed by the periodic access recheck
 // (dataplane/recheck.go), in words for the vendor. The reasons are the access
-// check's (src/lib/access/evaluate.ts, the IP allowlist) plus "signed_out".
+// check's (src/lib/access/evaluate.ts, the IP allowlist) plus "signed_out", and
+// "session_ended" from a revocation the manager pushed (dataplane/ticketauth.go).
 export function sessionEndMessage(reason: string): string {
   switch (reason) {
     case "expired":
@@ -22,6 +23,8 @@ export function sessionEndMessage(reason: string): string {
       return "The session ended because no moderator was watching it.";
     case "signed_out":
       return "You were signed out: your sign-in expired or was ended.";
+    case "session_ended":
+      return "Your sign-in was ended by an administrator.";
     default:
       return "Access to this resource is no longer allowed.";
   }

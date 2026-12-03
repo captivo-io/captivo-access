@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { sha256, generateToken } from "@/lib/auth/tokens";
 import { cookieSecure } from "@/lib/auth/cookies";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export const SUPPORT_COOKIE = "ca_support";
 export const SUPPORT_SESSION_MS = 60 * 60_000; // 1 hour
@@ -84,6 +85,7 @@ export async function endSupportSession(): Promise<boolean> {
   if (!s) return false;
   const h = await db.supportHandoff.findFirst({ where: { sessionId: s.id }, select: { actorEmail: true } }).catch(() => null);
   await db.session.delete({ where: { id: s.id } }).catch(() => {});
+  await revokeTickets({ signInIds: [s.id] }, "signed_out");
   await recordAdminAction({ actor: { id: s.userId, email: h?.actorEmail ?? null }, action: "platform.support.session_end", targetType: "tenant", summary: `[Captivo platform] Support session ended (${h?.actorEmail ?? "platform"})`, metadata: { platformActor: h?.actorEmail } });
   return true;
 }

@@ -7,6 +7,7 @@ import { sessionIdsToRevoke } from "@/lib/auth/session-select";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export const POST = withTenantRoute(async (req: NextRequest) => {
   const admin = await getCurrentUser();
@@ -20,6 +21,8 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   if (toRevoke.length === 0) return NextResponse.json({ ok: true, revoked: 0 });
 
   const res = await db.session.deleteMany({ where: { id: { in: toRevoke } } });
+  // The SSH commands and .rdp files issued from them end too, with their sessions.
+  await revokeTickets({ signInIds: toRevoke }, "session_ended");
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "authsession.revoke",

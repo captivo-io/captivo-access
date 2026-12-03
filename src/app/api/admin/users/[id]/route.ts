@@ -7,6 +7,7 @@ import { UserStatus } from "@/generated/prisma/enums";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 const VALID_STATUSES: string[] = Object.values(UserStatus);
 
@@ -72,6 +73,8 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: { para
   }
 
   await db.user.update({ where: { id }, data: updateData });
+  // A disabled user's SSH commands and .rdp files stop at once, with their sessions.
+  if (status === "DISABLED") await revokeTickets({ userIds: [id] }, "user_disabled");
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "user.update",
@@ -101,6 +104,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
   // approver attribution on other users' invites/grants; AuditEvent +
   // SessionRecording (no relation) are untouched.
   await db.user.delete({ where: { id } });
+  await revokeTickets({ userIds: [id] }, "user_disabled");
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "user.delete",

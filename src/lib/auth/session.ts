@@ -7,6 +7,7 @@ import { generateToken, sha256 } from "./tokens";
 import { cookieSecure, cookieDomain } from "./cookies";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { getSessionPolicy, sessionTtlMs, idleExpired, evictionIds } from "@/lib/policy/session-policy";
+import { revokeTickets, type TicketRevokeReason } from "@/lib/gateway/ticket-revoke";
 
 export const SESSION_COOKIE = "ca_session";
 
@@ -36,7 +37,10 @@ export async function createSession(
       select: { id: true },
     });
     const evict = evictionIds(active, policy.maxConcurrentPerUser);
-    if (evict.length) await db.session.deleteMany({ where: { id: { in: evict } } });
+    if (evict.length) {
+      await db.session.deleteMany({ where: { id: { in: evict } } });
+      await revokeTickets({ signInIds: evict }, "session_ended");
+    }
   }
 
   await db.session.create({
@@ -102,11 +106,17 @@ export async function getSessionUser(token: string) {
   return s.user;
 }
 
-export async function destroySession(token: string): Promise<void> {
+/** Ends a sign-in by its token (signing out), and the tickets issued from it
+ *  (an SSH command, an .rdp file) with the sessions they started. */
+export async function destroySession(token: string, reason: TicketRevokeReason = "signed_out"): Promise<void> {
+  const rows = await db.session.findMany({ where: { tokenHash: sha256(token) }, select: { id: true } });
   await db.session.deleteMany({ where: { tokenHash: sha256(token) } });
+  await revokeTickets({ signInIds: rows.map((r) => r.id) }, reason);
 }
+/** An admin ends someone's sign-in; its tickets and their sessions end too. */
 export async function revokeSession(sessionId: string): Promise<void> {
   await db.session.delete({ where: { id: sessionId } }).catch(() => {});
+  await revokeTickets({ signInIds: [sessionId] }, "session_ended");
 }
 
 // sessionCookieMaxAgeSeconds is the ca_session cookie's max-age, kept in lockstep

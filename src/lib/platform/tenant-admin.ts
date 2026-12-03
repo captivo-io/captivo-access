@@ -11,6 +11,7 @@ import { verifyAdminChain, type AdminStored } from "@/lib/audit/admin-chain";
 import { getPlatformSettings } from "@/lib/settings/platform";
 import { consoleDomain } from "@/lib/tenant/console-domain";
 import { PlatformError } from "@/lib/platform/tenants";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export interface TenantOverview {
   users: { id: string; email: string; name: string; role: string; status: string; createdAt: Date; directoryManaged: boolean; sessions: number; passkeys: number }[];
@@ -104,7 +105,9 @@ export async function inviteTenantAdmin(tenant: { id: string; slug: string }, in
 
 // Ends every session in the tenant (all users) — e.g. after a suspected compromise.
 export async function forceLogoutTenant(tenantId: string): Promise<number> {
-  return withTenant(tenantId, async () => (await db.session.deleteMany({})).count);
+  const n = await withTenant(tenantId, async () => (await db.session.deleteMany({})).count);
+  await revokeTickets({ tenantId }, "session_ended");
+  return n;
 }
 
 // Full JSON export of a tenant's configuration and records (recordings excluded

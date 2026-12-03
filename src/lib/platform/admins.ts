@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { createInvite } from "@/lib/auth/invite";
 import { consoleDomain } from "@/lib/tenant/console-domain";
 import { PlatformError } from "@/lib/platform/tenants";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export async function listPlatformAdmins() {
   const [users, invites] = await Promise.all([
@@ -30,8 +31,11 @@ export async function removePlatformAdmin(id: string, actorId: string): Promise<
   const u = await db.user.findUnique({ where: { id }, select: { role: true } });
   if (!u || u.role !== "PLATFORM") throw new PlatformError("not_found");
   await db.user.delete({ where: { id } });
+  await revokeTickets({ userIds: [id] }, "user_disabled");
 }
 
 export async function endPlatformAdminSessions(id: string): Promise<number> {
-  return (await db.session.deleteMany({ where: { userId: id } })).count;
+  const n = (await db.session.deleteMany({ where: { userId: id } })).count;
+  await revokeTickets({ userIds: [id] }, "session_ended");
+  return n;
 }
