@@ -253,6 +253,8 @@ model Session {
   @@unique([tenantId, tokenHash])
   @@index([userId])
   @@index([tenantId])
+  /// The summary's hourly activity (lib/tenant/center-activity.ts): one range scan per workspace.
+  @@index([tenantId, createdAt])
 }
 
 /// A phone that receives this workspace's push notifications, through Expo.

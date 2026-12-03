@@ -4,6 +4,8 @@ import { withTenantRoute } from "@/lib/tenant/request";
 import { currentTenantId } from "@/lib/tenant/context";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { tenantStats, tenantSlugByOrg, tenantSlugAndName } from "@/lib/platform/sql";
+import { getPlatformSettings } from "@/lib/settings/platform";
+import { sessionActivity } from "@/lib/tenant/center-activity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,12 +42,16 @@ export const GET = withTenantRoute(async (req: Request) => {
   }
 
   const stats = (await tenantStats()).get(tenantId);
+  // activity24h: the sessions behind sessions24h, by the hour they started
+  // (lib/tenant/center-activity.ts), in the workspace's display zone.
+  const activity24h = stats ? await sessionActivity(tenantId, (await getPlatformSettings()).displayTimezone) : null;
   const facts: Record<string, number | string> = stats
     ? {
         sites: stats.sites,
         connectors: stats.connectors,
         connectorsOnline: stats.connectorsOnline,
         sessions24h: stats.sessions24h,
+        ...(activity24h !== null ? { activity24h } : {}),
         ...(stats.lastActivity ? { lastActivity: stats.lastActivity.toISOString() } : {}),
       }
     : {};

@@ -3,6 +3,9 @@ import { vi, describe, it, expect, beforeEach } from "vitest";
 vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (h: unknown) => h }));
 vi.mock("@/lib/tenant/context", () => ({ currentTenantId: vi.fn(() => "t_acme") }));
 vi.mock("@/lib/platform/sql", () => ({ tenantStats: vi.fn(), tenantSlugByOrg: vi.fn(), tenantSlugAndName: vi.fn() }));
+vi.mock("@/lib/settings/platform", () => ({ getPlatformSettings: vi.fn(async () => ({ displayTimezone: "Europe/Istanbul" })) }));
+const queryRaw = vi.fn();
+vi.mock("@/lib/db", () => ({ db: { $queryRaw: (...a: unknown[]) => queryRaw(...a) } }));
 
 import { GET } from "./route";
 import { tenantStats, tenantSlugByOrg, tenantSlugAndName } from "@/lib/platform/sql";
@@ -29,6 +32,8 @@ describe("GET /api/center/summary", () => {
       grantsActive: 5, requestsPending: 0, auditEvents: 100, recordings: 7, recordingBytes: 1, sessions24h: 9,
       lastActivity: new Date("2026-10-20T10:00:00.000Z"),
     }]]));
+    // Bucket 23 is the current hour, 0 the oldest.
+    queryRaw.mockResolvedValue([{ b: 0, c: 1 }, { b: 22, c: 3 }, { b: 23, c: 2 }]);
   });
 
   it("answers the workspace's name and the facts the hub can label", async () => {
@@ -37,7 +42,11 @@ describe("GET /api/center/summary", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.json()).toEqual({
       name: "Acme Ltd",
-      facts: { sites: 3, connectors: 2, connectorsOnline: 1, sessions24h: 9, lastActivity: "2026-10-20T10:00:00.000Z" },
+      facts: {
+        sites: 3, connectors: 2, connectorsOnline: 1, sessions24h: 9,
+        activity24h: "1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,2",
+        lastActivity: "2026-10-20T10:00:00.000Z",
+      },
     });
   });
 
@@ -66,5 +75,22 @@ describe("GET /api/center/summary", () => {
     (tenantStats as ReturnType<typeof vi.fn>).mockResolvedValue(new Map());
     const res = await GET(req("org_1") as never);
     expect(await res.json()).toEqual({ name: "Acme Ltd", facts: {} });
+    expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it("activity24h is one grouped query on Session, scoped to the workspace and the last 24 hours", async () => {
+    await GET(req("org_1") as never);
+    expect(queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = queryRaw.mock.calls[0]! as [TemplateStringsArray, ...unknown[]];
+    const sql = strings.join("?");
+    expect(sql).toMatch(/FROM "Session"/);
+    expect(sql).toMatch(/"tenantId" = \?/);
+    expect(sql).toMatch(/"createdAt" >= \?/);
+    expect(sql).toMatch(/GROUP BY 1/);
+    expect(values).toContain("t_acme");
+    const start = values.find((v) => v instanceof Date) as Date;
+    // The window opens 23 hours before the start of the current hour.
+    expect(Date.now() - start.getTime()).toBeGreaterThan(23 * 3_600_000 - 1);
+    expect(Date.now() - start.getTime()).toBeLessThanOrEqual(24 * 3_600_000);
   });
 });
