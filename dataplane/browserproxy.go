@@ -442,6 +442,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// address, so they reach it as the browser sent them.
 	if !site.SendPublicHost {
 		rewriteSameOrigin(reqHeaders, host, upstream)
+		internalForwarded(reqHeaders, upstream)
 	}
 	setGatewayIdentity(reqHeaders, gateway, email)
 	watermarkText := ""
@@ -1028,10 +1029,26 @@ func filteredCookieHeader(r *http.Request) string {
 		if reservedAuthCookies[strings.ToLower(c.Name)] || platformCookie(c.Name) {
 			continue
 		}
+		// The app's own cookie with a platform-like name, renamed on the way
+		// out by proxyCookie, goes back to it under the name it set.
+		if strings.HasPrefix(strings.ToLower(c.Name), appCookiePrefix) {
+			if orig := c.Name[len(appCookiePrefix):]; platformCookie(orig) {
+				parts = append(parts, orig+"="+c.Value)
+				continue
+			}
+		}
 		parts = append(parts, c.Name+"="+c.Value)
 	}
 	return strings.Join(parts, "; ")
 }
+
+// appCookiePrefix renames an app's own cookie whose name the proxy keeps for
+// captivo.io (platformCookie) in the browser: "authjs.session-token" set by
+// the app is stored as "cxapp-authjs.session-token" and sent back to the app
+// as "authjs.session-token". captivo.io's own cookie arrives unprefixed and
+// is still dropped. Without this an app signing people in with Auth.js (Captivo
+// Portal among them) lost its session on every request (2.90.1 to 2.92.3).
+const appCookiePrefix = "cxapp-"
 
 // remoteIP returns the host part of r.RemoteAddr (falling back to the raw
 // value if it has no port to split).
@@ -1207,6 +1224,27 @@ func basePathRedirect(r *http.Request, upstream string) string {
 // proxy host are rewritten: a request carrying another site's Origin or
 // Referer reaches the app as it was sent, so its cross-site defences keep
 // working.
+// internalForwarded makes X-Forwarded-Host and X-Forwarded-Proto name the
+// app's internal address, matching Host and the rewritten Origin. An app
+// that checks Origin against X-Forwarded-Host (Next.js server actions, Rails,
+// Django with USE_X_FORWARDED_HOST) saw an internal Origin next to the public
+// host and refused every form as a cross-site request (2.90.1 to 2.92.3). The
+// app builds internal links; the proxy points those back at the public host.
+// With "Send the public address" on, all of them stay public instead.
+func internalForwarded(h map[string][]string, upstream string) {
+	u, err := url.Parse(upstream)
+	if err != nil || u.Host == "" {
+		return
+	}
+	for k := range h {
+		if strings.EqualFold(k, "X-Forwarded-Host") || strings.EqualFold(k, "X-Forwarded-Proto") {
+			delete(h, k)
+		}
+	}
+	h["X-Forwarded-Host"] = []string{u.Host}
+	h["X-Forwarded-Proto"] = []string{u.Scheme}
+}
+
 func rewriteSameOrigin(h map[string][]string, host, upstream string) {
 	origin, _ := upstreamParts(upstream)
 	if origin == "" {

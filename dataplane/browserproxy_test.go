@@ -331,8 +331,10 @@ func TestBrowserProxySanitizesRequestAndResponseHeaders(t *testing.T) {
 	if vs, ok := gotDR.Header["X-Forwarded-For"]; !ok || len(vs) == 0 || vs[0] == "" {
 		t.Fatalf("forwarded headers must include X-Forwarded-For: %+v", gotDR.Header)
 	}
-	if vs, ok := gotDR.Header["X-Forwarded-Host"]; !ok || len(vs) == 0 || vs[0] != "app.example.com" {
-		t.Fatalf("forwarded headers must include X-Forwarded-Host=app.example.com: %+v", gotDR.Header)
+	// Without "Send the public address" the app is told its internal address
+	// everywhere, so X-Forwarded-Host agrees with Host and the rewritten Origin.
+	if vs, ok := gotDR.Header["X-Forwarded-Host"]; !ok || len(vs) == 0 || vs[0] != "wiki.internal" {
+		t.Fatalf("forwarded headers must include X-Forwarded-Host=wiki.internal: %+v", gotDR.Header)
 	}
 
 	// --- response side ---

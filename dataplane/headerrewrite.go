@@ -153,8 +153,15 @@ func (o *originRewriter) cspSource(src string) (string, string) {
 // every other app under it. Without Domain the cookie belongs to this app's
 // host alone, which is what the app meant.
 func proxyCookie(v string) (string, bool) {
-	if reservedAuthCookies[strings.ToLower(setCookieName(v))] {
+	name := setCookieName(v)
+	if reservedAuthCookies[strings.ToLower(name)] {
 		return "", false
+	}
+	// An app's own Auth.js / NextAuth cookie travels under a prefixed name:
+	// requests drop those names (captivo.io's sign-in reaches every host under
+	// it), so unrenamed the app's session would never come back to it.
+	if platformCookie(name) {
+		v = appCookiePrefix + strings.TrimLeft(v, " ")
 	}
 	parts := strings.Split(v, ";")
 	out := parts[:1:1]
