@@ -11,6 +11,7 @@ import { verifyAdminChain, type AdminStored } from "@/lib/audit/admin-chain";
 import { getPlatformSettings } from "@/lib/settings/platform";
 import { consoleDomain } from "@/lib/tenant/console-domain";
 import { PlatformError } from "@/lib/platform/tenants";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export interface TenantOverview {
   users: { id: string; email: string; name: string; role: string; status: string; createdAt: Date; directoryManaged: boolean; sessions: number; passkeys: number }[];
@@ -102,9 +103,27 @@ export async function inviteTenantAdmin(tenant: { id: string; slug: string }, in
   });
 }
 
+/** How many sign-ins one revocation message names: 64-char hashes stay well inside the data plane's 64 KiB body limit. */
+export const REVOKE_BATCH = 500;
+
 // Ends every session in the tenant (all users) — e.g. after a suspected compromise.
+// The data plane is told the workspace (its tickets and the sessions they
+// started) and every ended sign-in by its token hash, so the remote desktops,
+// isolated browsers and web app sockets opened in the browser close at once
+// too: those do not carry their workspace, only the sign-in they were opened with.
 export async function forceLogoutTenant(tenantId: string): Promise<number> {
-  return withTenant(tenantId, async () => (await db.session.deleteMany({})).count);
+  const { hashes, n } = await withTenant(tenantId, async () => {
+    const rows = await db.session.findMany({ select: { tokenHash: true } });
+    // Everything goes, including a sign-in made between the read and here; its
+    // browser sessions are left to the data plane's minute recheck.
+    const { count } = await db.session.deleteMany({});
+    return { hashes: rows.map((r) => r.tokenHash), n: count };
+  });
+  await revokeTickets({ tenantId, tokenHashes: hashes.slice(0, REVOKE_BATCH) }, "session_ended");
+  for (let i = REVOKE_BATCH; i < hashes.length; i += REVOKE_BATCH) {
+    await revokeTickets({ tokenHashes: hashes.slice(i, i + REVOKE_BATCH) }, "session_ended");
+  }
+  return n;
 }
 
 // Full JSON export of a tenant's configuration and records (recordings excluded

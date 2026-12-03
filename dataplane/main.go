@@ -69,9 +69,9 @@ func main() {
 		return err
 	}, 5*time.Second, 200)
 	// SSH jump host for a user's own SSH client (sshjump.go). SSH_ADDR=off turns it off.
-	sshTickets := newSSHTickets()
+	tickets := newTicketStore() // SSH commands and native RDP files (ticketauth.go)
 	sshInfo, err := startSSHJump(env("SSH_ADDR", ":2222"), env("SSH_HOST_KEY_FILE", "/data/ssh_host_ed25519_key"), sshJumpDeps{
-		ctrl: ctrl, hub: hub, audit: audit, tickets: sshTickets, now: time.Now,
+		ctrl: ctrl, hub: hub, audit: audit, tickets: tickets, now: time.Now,
 		dial: func(connectorID, target string) (net.Conn, error) { return dialRdp(reg.Get(connectorID), target) },
 		pick: func(c []routeCandidate) routeCandidate { p, _ := pickLeastLoaded(reg, hub, c); return p },
 		rec:  sshRecDeps{session: reg.Get, recIndex: ctrl.SendRecording},
@@ -107,7 +107,9 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"enabled": dbUp.pg, "mysql": dbUp.my, "mssql": dbUp.ms, "redis": dbUp.redis, "mongodb": dbUp.mongo})
 	})
-	in.HandleFunc("/ssh-ticket", serveSSHTicket(sshInfo, sshTickets, secret))
+	in.HandleFunc("/ssh-ticket", serveSSHTicket(sshInfo, tickets, secret))
+	in.HandleFunc("/rdp-ticket", serveRdpTicket(tickets, secret))
+	in.HandleFunc("/tickets/revoke", serveTicketRevoke(tickets, hub, audit, secret))
 	in.HandleFunc("/ssh-info", serveSSHInfo(sshInfo, secret))
 	in.HandleFunc("/proxy", func(w http.ResponseWriter, r *http.Request) {
 		if !dpAuthorized(r, secret) {
@@ -524,7 +526,7 @@ func main() {
 	// RD Gateway for native Remote Desktop clients (rdpgw.go); the front proxy
 	// forwards /remoteDesktopGateway/ on the console host here.
 	rdpgw := rdpgwDeps{
-		secret: ctrl.Secret, ctrl: ctrl, hub: hub, audit: audit, now: time.Now,
+		secret: ctrl.Secret, ctrl: ctrl, hub: hub, audit: audit, now: time.Now, tickets: tickets,
 		dial: func(connectorID, target string) (net.Conn, error) { return dialRdp(reg.Get(connectorID), target) },
 		pick: func(c []routeCandidate) routeCandidate { p, _ := pickLeastLoaded(reg, hub, c); return p },
 		dialRec: func(connectorID string, req tunnel.RdpRecRequest) (net.Conn, tunnel.RdpRecResponse, error) {

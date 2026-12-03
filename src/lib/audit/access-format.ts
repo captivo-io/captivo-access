@@ -46,6 +46,11 @@ const REASONS: Record<string, string> = {
   ip_not_allowed: "Network not on the IP allowlist",
   database_not_allowed: "Database not open on this resource",
   session_end_policy: "Session ended by policy",
+  // A user's own app's ticket (dataplane/ticketauth.go) refused, or its session ended, by why.
+  signed_out: "Signed out of Captivo",
+  session_ended: "Sign-in ended by an admin",
+  ticket_expired: "Command or file expired (two minutes)",
+  ticket_unknown: "Unknown command or file",
   // A recorded native SSH session's refusals (dataplane/sshrec.go).
   port_forward: "Port forwarding refused (recorded session)",
   sftp_off: "File transfer is off",
@@ -73,6 +78,9 @@ const REASON_DETAILS: Record<string, string> = {
   grant_ended: "grant ended",
   ticket_ended: "connection ticket ended",
   grant_inactive: "grant no longer active",
+  signed_out: "signed out",
+  session_ended: "sign-in ended",
+  user_disabled: "account disabled",
 };
 
 export function accessReasonLabel(reason: string | null): string | null {

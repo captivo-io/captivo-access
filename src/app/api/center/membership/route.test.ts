@@ -6,6 +6,8 @@ vi.mock("@/lib/platform/sql", () => ({ tenantSlugByOrg: vi.fn(), tenantSlugAndNa
 const userFindFirst = vi.fn();
 const userUpdate = vi.fn();
 const sessionDeleteMany = vi.fn();
+const revokeTickets = vi.fn();
+vi.mock("@/lib/gateway/ticket-revoke", () => ({ revokeTickets: (...a: unknown[]) => revokeTickets(...a) }));
 vi.mock("@/lib/db", () => ({ db: { user: { findFirst: (...a: unknown[]) => userFindFirst(...a), update: (...a: unknown[]) => userUpdate(...a) }, session: { deleteMany: (...a: unknown[]) => sessionDeleteMany(...a) } } }));
 
 import { POST } from "./route";
@@ -40,6 +42,8 @@ describe("POST /api/center/membership", () => {
     expect(await res.json()).toEqual({ applied: true, outcome: "revoked" });
     expect(userUpdate).toHaveBeenCalledWith({ where: { id: "u1" }, data: { status: "DISABLED" } });
     expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    // Their SSH commands and .rdp files stop at once, with the sessions they started.
+    expect(revokeTickets).toHaveBeenCalledWith({ userIds: ["u1"] }, "user_disabled");
   });
 
   it("a changed role is mapped and the sessions end; the same role changes nothing", async () => {
@@ -55,6 +59,7 @@ describe("POST /api/center/membership", () => {
     userFindFirst.mockResolvedValue({ id: "u1", role: "ADMIN", centerRole: "ADMIN", status: "ACTIVE" });
     expect(await (await POST(req({ org: "org_1", email: "a@b.c", signOut: true }) as never)).json()).toEqual({ applied: true, outcome: "signed_out" });
     expect(sessionDeleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    expect(revokeTickets).toHaveBeenCalledWith({ userIds: ["u1"] }, "signed_out");
     expect(userUpdate).not.toHaveBeenCalled();
     sessionDeleteMany.mockClear();
     userFindFirst.mockResolvedValue({ id: "u2", role: "ADMIN", centerRole: null, status: "ACTIVE" });

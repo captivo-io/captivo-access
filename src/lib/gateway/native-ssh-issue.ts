@@ -5,6 +5,7 @@ import { nativeSshTarget } from "@/lib/gateway/native-ssh-target";
 import { SSH_TICKET_TTL_MS, sshPublicHost, sshPublicPort } from "@/lib/gateway/native-ssh";
 import { newSshTicketCode } from "@/lib/gateway/native-ssh-ticket";
 import { hasAdmission } from "@/lib/moderation/requests";
+import type { TicketSignIn } from "@/lib/gateway/ticket-sign-in";
 
 const TICKET_TIMEOUT_MS = 4_000;
 
@@ -13,10 +14,12 @@ const TICKET_TIMEOUT_MS = 4_000;
  * behind the jump host, with a ticket as the jump user name that starts
  * connections for the next two minutes; for a TCP tunnel resource, the port
  * forward to its service. Each call makes a new one. The ticket is registered
- * with the data plane, which runs the jump host. The portal's button and the
- * agent API both come here. Runs inside the resource's tenant scope.
+ * with the data plane, which runs the jump host, together with the sign-in it
+ * was asked from: the ticket works only while that sign-in holds, and ends
+ * when it is signed out (lib/gateway/ticket-revoke.ts). The portal's button
+ * and the agent API both come here. Runs inside the resource's tenant scope.
  */
-export async function issueSshTicket(user: { id: string }, siteId: string, req: { headers: Headers; url: string }): Promise<{ status: number; body: Record<string, unknown> }> {
+export async function issueSshTicket(user: { id: string }, siteId: string, req: { headers: Headers; url: string }, signIn: TicketSignIn): Promise<{ status: number; body: Record<string, unknown> }> {
   const secret = process.env.DATAPLANE_SECRET;
   if (!secret) return { status: 503, body: { error: "gateway_not_configured" } };
   const now = new Date();
@@ -32,7 +35,7 @@ export async function issueSshTicket(user: { id: string }, siteId: string, req: 
     timeoutMs: TICKET_TIMEOUT_MS,
     method: "POST",
     headers: { "content-type": "application/json", "x-dataplane-secret": secret },
-    body: JSON.stringify({ code, tenantId: currentTenantId(), siteId, userId: user.id, expiresAt: expiresAt.toISOString() }),
+    body: JSON.stringify({ code, tenantId: currentTenantId(), siteId, userId: user.id, expiresAt: expiresAt.toISOString(), ...signIn }),
   }).catch(() => null);
   const j = res?.ok ? ((await res.json().catch(() => ({}))) as { ok?: boolean; reason?: string; fingerprint?: string }) : null;
   if (!j?.ok) return { status: 503, body: { error: j?.reason === "ssh_off" ? "ssh_off" : "gateway_unavailable" } };

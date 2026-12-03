@@ -6,11 +6,10 @@ import type { RegistrationResponseJSON } from "@simplewebauthn/server";
 import { verifyRegistration } from "@/lib/auth/webauthn";
 import { readChallenge, readChallengeUid, clearChallenge } from "@/lib/auth/challenge";
 import { db } from "@/lib/db";
-import { createSession, sessionCookieMaxAgeSeconds, SESSION_COOKIE } from "@/lib/auth/session";
+import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 // Recorded, not gated: accepting an invite or recovering an account is not a
 // sign-in to an existing session policy; the next sign-in is.
 import { passkeyAmr } from "@/lib/auth/amr";
-import { cookieSecure, cookieDomain } from "@/lib/auth/cookies";
 import { hasAnyUser } from "@/lib/auth/bootstrap";
 import { verifyInvite } from "@/lib/auth/invite";
 import { normalizeDisplayName } from "@/lib/auth/display-name";
@@ -21,6 +20,8 @@ import { getRpId, originMatchesRp, requestOrigin } from "@/lib/auth/rp";
 import { normalizeEmail } from "@/lib/auth/email";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { emergencyEnableRefusal, mailOwnersAboutEmergency, userLinkedNow } from "@/lib/auth/local-sign-in";
+import { recordAdminAction } from "@/lib/audit/admin";
 
 function requestMeta(req: NextRequest) {
   return {
@@ -49,6 +50,14 @@ async function handler(req: NextRequest) {
     if (!response || !label) {
       return NextResponse.json({ error: "invalid_body" }, { status: 400 });
     }
+    // Checked again here, not only at the options call: the fresh sign-in may
+    // have aged out, or a second emergency passkey been added, in between.
+    const emergency = await userLinkedNow(user);
+    if (emergency) {
+      if (body.emergency !== true) return NextResponse.json({ error: "managed_by_captivo" }, { status: 403 });
+      const refusal = await emergencyEnableRefusal(user);
+      if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
+    }
 
     const expectedChallenge = await readChallenge("reg");
     if (!expectedChallenge) {
@@ -67,8 +76,9 @@ async function handler(req: NextRequest) {
     const { credential } = result.registrationInfo;
 
     // Already logged in — no new Session is CREATED, only the Passkey is added.
-    await db.passkey.create({
+    const created = await db.passkey.create({
       data: {
+        emergency,
         userId: user.id,
         credentialId: credential.id,
         publicKey: Buffer.from(credential.publicKey),
@@ -79,6 +89,19 @@ async function handler(req: NextRequest) {
       },
     });
     await clearChallenge();
+    if (emergency) {
+      const ip = requestMeta(req).ip ?? null;
+      await recordAdminAction({
+        actor: { id: user.id, email: user.email },
+        action: "auth.emergency_passkey_on",
+        targetType: "user",
+        targetId: user.id,
+        summary: `${user.email} added the emergency passkey "${label}"`,
+        metadata: { passkeyId: created.id, added: true },
+        clientIp: ip,
+      });
+      await mailOwnersAboutEmergency("enabled", user, label, ip);
+    }
 
     return NextResponse.json({ ok: true });
   }
@@ -91,7 +114,7 @@ async function handler(req: NextRequest) {
     }
 
     const user = await db.user.findUnique({ where: { id: userId } });
-    if (!user || user.status !== "ACTIVE") {
+    if (!user || user.status !== "ACTIVE" || (await userLinkedNow(user))) {
       return NextResponse.json({ error: "recover_invalid" }, { status: 401 });
     }
 
@@ -142,14 +165,7 @@ async function handler(req: NextRequest) {
     }
 
     const token = await createSession(user.id, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-    (await cookies()).set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: await cookieSecure(),
-      sameSite: "lax",
-      path: "/",
-      maxAge: await sessionCookieMaxAgeSeconds(),
-      domain: cookieDomain(),
-    });
+    (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
     await clearRecoverToken();
 
@@ -246,14 +262,7 @@ async function handler(req: NextRequest) {
     }
 
     const token = await createSession(userId, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-    (await cookies()).set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      secure: await cookieSecure(),
-      sameSite: "lax",
-      path: "/",
-      maxAge: await sessionCookieMaxAgeSeconds(),
-      domain: cookieDomain(),
-    });
+    (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
 
     return NextResponse.json({ ok: true });
@@ -332,14 +341,7 @@ async function handler(req: NextRequest) {
   }
 
   const token = await createSession(userId, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
-  (await cookies()).set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    secure: await cookieSecure(),
-    sameSite: "lax",
-    path: "/",
-    maxAge: await sessionCookieMaxAgeSeconds(),
-    domain: cookieDomain(),
-  });
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
   await clearChallenge();
 
   return NextResponse.json({ ok: true });

@@ -8,6 +8,24 @@ import { effectiveKeystrokeLogging } from "@/lib/keystroke/policy";
 import { recordingEnabled } from "@/lib/recording/enabled";
 import { requireDataplaneSecret, resolveTenantByHostname, withTenantFrom } from "@/lib/tenant/internal";
 import { currentTenantId } from "@/lib/tenant/context";
+import { multiTenantEnabled } from "@/lib/tenant/enabled";
+import { consoleDomain } from "@/lib/tenant/console-domain";
+import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { tenantSlugAndName } from "@/lib/platform/sql";
+
+/**
+ * Where a signed-out visitor of this site signs in: the workspace's own
+ * console on Cloud (its sign-in cookie is set on `.<slug>.<CONSOLE_DOMAIN>`,
+ * which covers the app hosts; the platform console's would not). Null
+ * self-hosted, where MANAGER_PUBLIC_URL is the one console.
+ */
+async function loginOrigin(): Promise<string | null> {
+  const cd = consoleDomain();
+  const tenantId = currentTenantId();
+  if (!multiTenantEnabled() || !cd || tenantId === PLATFORM_TENANT_ID) return null;
+  const t = await tenantSlugAndName(tenantId).catch(() => null);
+  return t ? `https://${t.slug}.${cd.toLowerCase()}` : null;
+}
 
 function dataplaneAuthorized(req: NextRequest): boolean {
   const s = process.env.DATAPLANE_SECRET;
@@ -43,6 +61,7 @@ async function handler(req: NextRequest) {
     connectorId: members[0]?.id ?? site.connectorId,
     connectors: candidatesFor(members),
     tenantId: currentTenantId(),
+    loginOrigin: await loginOrigin(),
     upstreamUrl: site.upstreamUrl,
     insecureSkipVerify: site.insecureSkipVerify,
     // Web apps only: the app is sent its public host (lib/site/validate.ts).

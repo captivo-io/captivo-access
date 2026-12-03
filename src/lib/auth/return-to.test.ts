@@ -3,6 +3,30 @@ import { safeReturnTo } from "./return-to";
 
 afterEach(() => {
   delete process.env.COOKIE_DOMAIN;
+  delete process.env.MULTI_TENANT;
+  delete process.env.CONSOLE_DOMAIN;
+});
+
+describe("on Cloud", () => {
+  it("allows a workspace app host under the console domain (the data plane's sign-in bounce)", () => {
+    process.env.MULTI_TENANT = "on";
+    process.env.CONSOLE_DOMAIN = "cloud.example.com";
+    expect(safeReturnTo("https://wiki.acme.cloud.example.com/page?x=1")).toBe("https://wiki.acme.cloud.example.com/page?x=1");
+  });
+
+  it("still refuses other hosts, plain http and the console domain look-alikes", () => {
+    process.env.MULTI_TENANT = "on";
+    process.env.CONSOLE_DOMAIN = "cloud.example.com";
+    expect(safeReturnTo("https://evil.com/")).toBe("/");
+    expect(safeReturnTo("http://wiki.acme.cloud.example.com/")).toBe("/");
+    expect(safeReturnTo("https://evilcloud.example.com/")).toBe("/");
+    expect(safeReturnTo("https://cloud.example.com.evil.com/")).toBe("/");
+  });
+
+  it("self-hosted ignores CONSOLE_DOMAIN", () => {
+    process.env.CONSOLE_DOMAIN = "cloud.example.com";
+    expect(safeReturnTo("https://wiki.acme.cloud.example.com/")).toBe("/");
+  });
 });
 
 describe("safeReturnTo", () => {

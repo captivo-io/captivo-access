@@ -51,10 +51,10 @@ func (j *sshJumpConn) tunnelSession(target sshTarget) *sshTunnel {
 	t := &sshTunnel{id: newSessionID(), host: target.Host, addr: net.JoinHostPort(target.Host, target.Port), start: j.d.now()}
 	j.tunnel, j.via = t, "native_tcp"
 	if j.d.hub != nil {
-		j.d.hub.RegisterNative(t.id, "tcp", j.tk.SiteID, j.tk.UserID, target.Host, t.start, target.ConnectorID, j.clientIP)
+		j.registerNative(t.id, "tcp", target.Host, t.start, target.ConnectorID)
 		j.d.hub.clearEnded(j.tk.UserID, j.tk.SiteID)
 		j.d.hub.SetCloser(t.id, func() {
-			j.closeTunnel("\r\nCaptivo Access: this tunnel was ended (an admin ended it, or your access ended).\r\n")
+			j.closeTunnel("\r\nCaptivo Access: this tunnel was ended (an admin ended it, your access ended, or you signed out of Captivo).\r\n")
 		})
 	}
 	j.auditEvent("ALLOW", "session_open native_tcp", target.Host)

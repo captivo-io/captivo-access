@@ -24,6 +24,12 @@ type OidcState = {
    */
   stepUp?: boolean;
   /**
+   * A fresh sign-in asked for on purpose (prompt=login, max_age=0): turning on
+   * an emergency passkey needs one (lib/auth/id-linked.ts). The callback reads
+   * the provider's auth_time and records it on the new session.
+   */
+  reauth?: boolean;
+  /**
    * A guest signing in to join one live session: the invite link's token.
    * The callback hands such a round trip to lib/live/guest-signin.ts; it never
    * starts a console session.
@@ -50,11 +56,11 @@ export async function readOidcState(): Promise<OidcState | null> {
   if (!c) return null;
   try {
     const { payload } = await jwtVerify(c, secret());
-    const { state, nonce, codeVerifier, returnTo, stepUp, guest } = payload as Record<string, unknown>;
+    const { state, nonce, codeVerifier, returnTo, stepUp, reauth, guest } = payload as Record<string, unknown>;
     if (typeof state !== "string" || typeof nonce !== "string" || typeof codeVerifier !== "string" || typeof returnTo !== "string") {
       return null;
     }
-    return { state, nonce, codeVerifier, returnTo, stepUp: stepUp === true, ...(typeof guest === "string" ? { guest } : {}) };
+    return { state, nonce, codeVerifier, returnTo, stepUp: stepUp === true, reauth: reauth === true, ...(typeof guest === "string" ? { guest } : {}) };
   } catch {
     return null;
   }

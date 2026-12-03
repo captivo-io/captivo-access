@@ -30,7 +30,8 @@ const subtle = globalThis.crypto.subtle;
 const target = { host: "10.0.0.5", port: 6443, username: "captivo-access" };
 
 vi.mock("next/headers", () => ({
-  headers: async () => new Map([["x-forwarded-host", `${tA.slug}.example.test`]]) as unknown as Headers,
+  // The session cookie is read from the Cookie header (every ca_session value, lib/auth/session.ts).
+  headers: async () => new Map([["x-forwarded-host", `${tA.slug}.example.test`], ["cookie", `ca_session=${TOKEN}`]]) as unknown as Headers,
   cookies: async () => ({ get: (n: string) => (n === "ca_session" ? { value: TOKEN } : undefined) }),
 }));
 vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => ({ id: vendor, email: "ana@northwind.test", role: "VENDOR" }) }));

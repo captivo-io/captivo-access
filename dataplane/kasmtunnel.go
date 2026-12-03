@@ -201,12 +201,7 @@ type kasmDesc struct {
 // that session's port, closed when the WebSocket ends. The credential/target never
 // leaves the customer network — the data-plane only relays.
 func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit *AuditQueue, w http.ResponseWriter, r *http.Request) {
-	ck, err := r.Cookie("ca_session")
-	if err != nil || ck.Value == "" {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userID, _, err := ctrl.ResolveSession(ck.Value)
+	sessionToken, userID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || userID == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -433,7 +428,7 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		// the normal teardown path.
 		sessionID := newSessionID()
 		kls := hub.RegisterIsolated(sessionID, siteID, userID, d.NavigateUrl, time.Now(), d.ConnectorID, d.KasmAddr, port, id, d.KasmControlAddr, d.FileTransferMode, vncAuth)
-		kls.SetAuth(ck.Value, clientIP)
+		kls.SetAuth(sessionToken, clientIP)
 		// Typed input reaches the recording only when the session ends (the broker
 		// keeps it), so the live feed of an isolated session has no keystrokes.
 		kls.SetCapture(d.Record, false)

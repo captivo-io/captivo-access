@@ -166,3 +166,63 @@ export function moderationRequestEmail(input: {
   });
   return { subject, html, text };
 }
+
+/** To the person: their local passkeys and recovery app no longer sign in here. */
+export function localSignInRetiredEmail(input: { name: string; workspace: string; consoleUrl: string }): { subject: string; html: string; text: string } {
+  const subject = "Sign in to Captivo Access with Captivo";
+  const { html, text } = renderEmail({
+    heading: subject,
+    bodyLines: [
+      `Hi ${escapeHtml(input.name)},`,
+      `Your account in the workspace <b>${escapeHtml(input.workspace)}</b> is managed by Captivo ID, so it signs in with <b>Sign in with Captivo</b>. A passkey saved in Captivo Access was just used to sign in and was refused.`,
+      "Your passkeys and recovery app in Captivo Access are now disabled. Sign-in, two-step verification and passkeys are managed in your Captivo account, under My security.",
+      "If you did not try to sign in just now, tell your workspace owner.",
+    ],
+    button: input.consoleUrl ? { label: "Sign in with Captivo", url: `${input.consoleUrl}/login` } : undefined,
+  });
+  return { subject, html, text };
+}
+
+/** To the owners: a member's local sign-in was refused and disabled. */
+export function localSignInRetiredOwnersEmail(input: { userName: string; userEmail: string; workspace: string; consoleUrl: string }): { subject: string; html: string; text: string } {
+  const subject = `Local sign-in disabled: ${input.userEmail}`;
+  const { html, text } = renderEmail({
+    heading: escapeHtml(subject),
+    bodyLines: [
+      `${escapeHtml(input.userName)} (${escapeHtml(input.userEmail)}) tried to sign in to <b>${escapeHtml(input.workspace)}</b> with a passkey saved in Captivo Access. Their account is managed by Captivo ID, so the sign-in was refused.`,
+      "Their local passkeys and recovery app are disabled; they sign in with Captivo from now on. Nothing else changed. The attempt is in the audit log.",
+    ],
+    button: input.consoleUrl ? { label: "Open the audit log", url: `${input.consoleUrl}/admin/audit` } : undefined,
+  });
+  return { subject, html, text };
+}
+
+/** To every owner: an emergency passkey was used or turned on. */
+export function emergencyPasskeyEmail(input: {
+  kind: "used" | "enabled";
+  userName: string;
+  userEmail: string;
+  workspace: string;
+  passkey: string;
+  ip: string | null;
+  consoleUrl: string;
+}): { subject: string; html: string; text: string } {
+  const used = input.kind === "used";
+  const subject = used ? `Emergency sign-in: ${input.userEmail}` : `Emergency passkey turned on: ${input.userEmail}`;
+  const who = `${escapeHtml(input.userName)} (${escapeHtml(input.userEmail)})`;
+  const { html, text } = renderEmail({
+    heading: escapeHtml(subject),
+    bodyLines: used
+      ? [
+          `${who} signed in to <b>${escapeHtml(input.workspace)}</b> with the emergency passkey "${escapeHtml(input.passkey)}"${input.ip ? ` from ${escapeHtml(input.ip)}` : ""}. Captivo ID was bypassed for this sign-in.`,
+          "The session ends within an hour and is marked as an emergency sign-in in the console. Emergency passkeys are meant for when Captivo ID cannot be reached.",
+          "If this was not expected, end the session on the People page and turn the emergency passkey off.",
+        ]
+      : [
+          `${who} turned on the emergency passkey "${escapeHtml(input.passkey)}" for <b>${escapeHtml(input.workspace)}</b>. It signs in without Captivo ID, for when Captivo ID cannot be reached.`,
+          "If this was not expected, ask them to turn it off under Passkeys in their account menu.",
+        ],
+    button: input.consoleUrl ? { label: used ? "Open signed-in sessions" : "Open the audit log", url: `${input.consoleUrl}${used ? "/admin/users?tab=sessions" : "/admin/audit"}` } : undefined,
+  });
+  return { subject, html, text };
+}

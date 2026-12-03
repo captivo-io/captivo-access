@@ -19,6 +19,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const enabled = b.enabled === true;
   const clientSecret = typeof b.clientSecret === "string" ? b.clientSecret : undefined;
   const buttonLabel = typeof b.buttonLabel === "string" ? b.buttonLabel : null;
+  const signOutAtProvider = typeof b.signOutAtProvider === "boolean" ? b.signOutAtProvider : undefined;
 
   if (!issuer || !clientId) return NextResponse.json({ error: "issuer_client_required" }, { status: 400 });
   // Captivo ID is already the sign-in on Cloud; as a tenant's "own" provider it
@@ -35,7 +36,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const rule = enableError(saved, { enabled, issuer });
   if (rule) return NextResponse.json({ error: rule }, { status: 400 });
 
-  await saveOidcConfig({ enabled, issuer, clientId, clientSecret, buttonLabel });
+  await saveOidcConfig({ enabled, issuer, clientId, clientSecret, buttonLabel, signOutAtProvider });
   await recordAdminAction({
     actor: { id: user.id, email: user.email },
     action: "config.sso_update",

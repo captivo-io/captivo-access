@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,6 +29,8 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
     });
     return g.count;
   });
+  // The SSH commands and .rdp files the token was given stop at once, with their sessions.
+  await revokeTickets({ signInIds: [t.id] }, "session_ended");
   await recordAdminAction({
     actor: { id: u.id, email: u.email }, action: "agent.token_revoke", targetType: "agent", targetId: id,
     summary: `Revoked the agent token "${t.name}"${ended ? ` and ended ${ended} access grant${ended === 1 ? "" : "s"}` : ""}`,

@@ -634,7 +634,8 @@ A machine can ask for access the way a person does, and get it for a few minutes
   lives (up to 90 days), and whether it approves its own requests.
 - **The token is shown once**, when it is made; only its hash is kept. Revoking it
   stops it at once and ends the access it holds (the data plane rechecks live
-  sessions every minute and closes them). It counts as one user toward the
+  sessions every minute and closes them; the SSH commands and .rdp files it was
+  given stop at once, with their sessions). It counts as one user toward the
   workspace's user limit.
 - **Asking.** With `Authorization: Bearer <token>` on the workspace's address:
   - `GET /api/agent/v1/me`: the token's limits and the resources it may ask for,
@@ -1032,6 +1033,10 @@ flowchart LR
 - **The ticket only starts a session.** It is signed with a key derived from
   `DATAPLANE_SECRET`, names the user, the resource and the workspace, and expires
   two minutes after the download; each click makes a new one.
+- **The ticket belongs to the sign-in it was downloaded from.** The manager
+  registers it with the data plane (`POST /rdp-ticket`) together with that
+  console sign-in (or the agent token); the gateway refuses a ticket it holds no
+  sign-in for, and one whose sign-in ended. See "Tickets and sign-out" below.
 - **Clipboard, drives and printers** follow the resource's rules, sent to the app
   as gateway redirection flags and written into the file. A one-way rule (paste
   only, upload only) turns the whole channel off, ports and plug-and-play devices
@@ -1042,6 +1047,175 @@ flowchart LR
   or, when the Policy requires recording, unavailable), and, if the connector's
   `ALLOWED_TARGETS` is set, the RDP server's `host:3389` in it. Clients that can't use an RD Gateway with an access token
   (MobaXterm, for example) can't connect this way; the browser session still works.
+
+### Tickets and sign-out
+
+An SSH command (also recorded SSH and TCP tunnels) and a downloaded .rdp file
+carry a ticket: a credential the user's own app holds outside the browser. Each
+ticket is bound to the sign-in it was issued from: the console session (its
+token, which the data plane checks with `/api/internal/session/resolve`, as it
+checks a browser remote desktop) or, from the agent API, the agent token.
+
+- **Using a ticket** checks that sign-in first. Signed out, ended or disabled:
+  refused, and the SSH client prints why (signed out, sign-in ended, account
+  disabled, expired after two minutes, or unknown). An RDP app shows its own
+  words for a refused token; the reason is in the audit log
+  (`native_rdp_signed_out`, `native_rdp_ticket_expired`...).
+- **Ending a sign-in** (signing out, single sign-out from Captivo ID, an admin
+  ending sessions, a disabled, deprovisioned or deleted user, a passkey reset, a
+  revoked agent token, a platform operator ending a workspace's sessions) makes
+  the manager call the data plane's `POST /tickets/revoke` with
+  `DATAPLANE_SECRET`. The tickets stop at once and the SSH and native RDP
+  sessions they started are closed, audited as `session_end_policy signed_out`
+  (or `session_ended`, `user_disabled`). The same call names the console sign-in
+  by its `Session.tokenHash` (`tokenHashes`; the token itself is never sent), so
+  the browser remote desktops (RDP, VNC, SSH), isolated browsers and web app
+  sockets opened with it close at once too; naming a user closes all of theirs.
+  This call is best effort: without it the checks below still apply.
+- **Every minute** the recheck asks for each open jump host and native RDP
+  session's sign-in as well as its grant; a session whose sign-in is gone is
+  closed and audited as `session_end_policy signed_out`. A manager that does not
+  answer ends nothing. It also covers what the call above does not name: a
+  platform operator ending a whole workspace's sessions reaches the browser
+  sessions here, within a minute.
+- Database and Kubernetes tickets are kept by the manager and already end with
+  their sign-in (`DbTicket.sessionId`).
+
+### Signing out of the console
+
+`POST /api/auth/logout` is a plain form post (it works without JavaScript; the
+console's button sends the same request with `Accept: application/json` and
+shows an error when it fails, instead of moving on). It refuses a cross-site
+request, ends the browser's sign-in here (and a support session on the host),
+which ends its tickets and browser sessions as above, deletes the console's
+cookies, and answers `303`:
+
+- **Signed in through Captivo ID** (Cloud): to Captivo ID's
+  `/session/end?client_id=<CAPTIVO_ID_CLIENT_ID>&post_logout_redirect_uri=<console>/login&id_token_hint=...`.
+  That ends the Captivo ID session and signs the person out of Portal and other
+  products, then returns to this console's sign-in page. Without it, "Sign in
+  with Captivo", the product switcher and Captivo ID's launcher signed the
+  person straight back in. Captivo ID accepts `<console>/login` for every
+  console it accepts a sign-in from.
+- **Signed in through the workspace's own provider**: to that provider's
+  `end_session_endpoint` (from its discovery document) with `id_token_hint`,
+  `client_id` and `post_logout_redirect_uri=<console>/login`, unless **Sign out
+  of the provider too** is off on the SSO page or the provider names no such
+  endpoint. Register `<console>/login` at the provider.
+- **Otherwise** (a passkey, self-hosted without a provider): `<console>/login`.
+  A self-hosted install never calls Captivo ID.
+
+The session row keeps the provider (`idp`, `idpIssuer`), the ID token's `sub`
+and `sid` for a later back-channel logout, and the ID token itself, encrypted,
+for the hint. The response carries `Clear-Site-Data: "cache"` (not `"cookies"`,
+which would clear every captivo.io cookie, Portal's and Captivo ID's included)
+and `Cache-Control: no-store`; a console page restored from the back/forward
+cache reloads, so Back after a sign-out shows the sign-in page.
+
+**Back-channel logout (signed out elsewhere).** `POST /api/auth/oidc/backchannel`
+receives OIDC Back-Channel Logout 1.0 logout tokens (form field `logout_token`).
+Captivo ID sends one to the console a person signed in on (it records the
+`redirect_uri` origin of each sign-in) whenever that Captivo ID session ends:
+signing out there or in another product, closing the session on My security,
+a password change or reset, removal or a disabled account. Its ID tokens carry
+`sid` for this, so closing one device in Captivo ID ends only that device's
+console sign-in. The token is checked fully: signature against the provider's
+JWKS (from its discovery document), `iss` exactly, `aud` = this console's client
+id (`captivo-access` for Captivo ID), `iat` no older than 5 minutes and no more
+than 1 minute ahead, `exp` when present, the back-channel `events` member, no
+`nonce`, a `jti` not seen before (kept per workspace in `LogoutTokenUse` for
+10 minutes; pruned on each call) and a `sid` or a `sub`. It then ends this
+workspace's sign-ins from that provider with that `sid` (and `sub`), or with
+that `sub` when the token names no `sid`, exactly as signing out does (row,
+tickets, browser sessions at once) and writes `auth.signed_out_at_idp`
+("Signed out at Captivo ID") to the admin audit log. Answers: `200` (also when
+nothing matched: it was already signed out), `400 {"error":"invalid_request"}`
+for a token that fails a check, `503` when the provider's discovery or keys
+cannot be read (the provider may retry), `404` on a console with no provider
+at all (self-hosted without its own); always `Cache-Control: no-store`.
+Captivo ID keeps sending its older email-keyed notice (`POST
+/api/center/membership {"signOut": true}`, every sign-in of the person) as a
+fallback for one release; ending a sign-in twice is harmless.
+
+The workspace's own provider may use the same route: a token whose `iss` is
+the workspace's configured (enabled) provider is checked against that
+provider's keys and the workspace's client id, and ends sign-ins made through
+it. The SSO page shows the address to register
+(`<console>/api/auth/oidc/backchannel`).
+
+**Cookie deletion.** `ca_session` and `ca_support` are deleted with the Domain
+and Path they were set with and host-only (one `Set-Cookie` each);
+`ca_challenge` and `ca_recover` host-only. A delete without the Domain leaves a
+domain cookie in place, which is what the console did before.
+
+**Cookie domain.** Self-hosted: `COOKIE_DOMAIN`, unchanged (the manager and
+every `<app>.access.<domain>` share one sign-in). Cloud: each workspace's
+`ca_session` is on `.<slug>.<CONSOLE_DOMAIN>`, which covers its app hosts
+(`<label>.<slug>.<CONSOLE_DOMAIN>`), and the platform console's is host-only.
+`COOKIE_DOMAIN` stays set on Cloud as the old shared domain: a cookie issued
+there before this change keeps working (the console and the data plane try
+every `ca_session` value a browser sends), and the console moves it once per tab
+(`POST /api/auth/session/sync`): set again on the workspace's domain for the
+time it has left, recorded in `Session.cookieDomain`, and the shared one
+deleted, unless it holds another workspace's sign-in, which moves when that
+workspace is opened. A custom-domain app (an address outside the workspace's
+domain) does not receive the cookie, as before.
+
+**Signing in from an app address.** A signed-out visitor of a workspace's app
+host is sent by the data plane to that workspace's own console,
+`https://<slug>.<CONSOLE_DOMAIN>/login?returnTo=<the app address>` (the manager's
+`/api/internal/site/by-host` answer carries `loginOrigin`); after the sign-in the
+console returns them to the app (`safeReturnTo` accepts https addresses under
+`CONSOLE_DOMAIN` on Cloud). It used to be the platform console's `/login`, whose
+host-only cookie the app host never receives. Self-hosted and unknown hosts keep
+`MANAGER_PUBLIC_URL`.
+
+**Ending a whole workspace's sign-ins** (platform console, or suspending the
+workspace) tells the data plane the workspace and every ended sign-in by its
+token hash (500 per message), so its browser remote desktops, isolated browsers
+and web app sockets close at once too: those sessions do not carry their
+workspace, only the sign-in they were opened with.
+
+### Captivo ID accounts and local passkeys
+
+On Cloud, one identity centre: a person linked to Captivo ID signs in through
+it, never with a passkey saved in Access (`src/lib/auth/id-linked.ts`).
+
+**Linked** means both: the workspace belongs to a Captivo organisation
+(`Tenant.captivoOrgId`) *and* signs in with Captivo ID right now (not its own
+OIDC provider); and the user has a Captivo identity: `User.centerRole` (the
+organisation role the centre reported, at sign-in or through
+`/api/center/membership`) or `User.captivoSub` (the `sub` of their last Captivo
+ID sign-in, written at every one; `prisma/rls/captivo-sub.sql` back-fills it
+from live Captivo ID sessions at migrate). Vendors invited here who never used
+a Captivo account, self-hosted Access, a workspace on its own provider, and the
+platform console (it belongs to no organisation; its operators are invited with
+passkeys and are the way in when Captivo ID itself is down) are not linked and
+are unchanged.
+
+A linked user's verified passkey is refused at
+`/api/auth/authentication/verify` with `403 {"error":"use_captivo"}` (the sign-in
+page shows a Sign in with Captivo button). Their passkeys and recovery app are
+then disabled, not deleted (`Passkey.disabledAt`, `TotpSecret.disabledAt`);
+the first time only (`User.localSignInRetiredAt`), the person and the owners
+are e-mailed and `auth.local_sign_in_disabled` is audited; every attempt is an
+`auth.sign_in_failed` row with reason `use_captivo`. A correct recovery code
+answers `use_captivo` too; adding a passkey, setting up a recovery app,
+recovering or redeeming an admin reset link are refused for linked users, and
+admins cannot issue reset links to them.
+
+**Emergency passkey.** A workspace owner (`centerRole` OWNER) may turn on at
+most two of their passkeys as emergency passkeys (`Passkey.emergency`), off by
+default, from Passkeys in the account menu. Turning one on (or adding one)
+needs a fresh Captivo ID sign-in on the current session: the console starts
+`/api/auth/oidc/start?reauth=1`, which sends `prompt=login` and `max_age=0`;
+the callback records the token's `auth_time` (at most 5 minutes old) as
+`Session.reauthAt`, valid for 10 minutes. Each use is audited
+(`auth.emergency_sign_in`), e-mailed to every owner, and opens a session marked
+`Session.emergency` that lives at most an hour; every console page shows
+"Emergency sign-in — Captivo ID was bypassed". Turning on and off is audited
+(`auth.emergency_passkey_on` / `_off`). Meant for when Captivo ID cannot be
+reached.
 
 ### Native SSH clients (jump host)
 
@@ -1132,10 +1306,13 @@ flowchart LR
 
 **For both:**
 
-- The grant, schedule, user status and vendor IP allowlist are checked when the
-  channel opens and every minute after; the session is listed on the Sessions
-  page, an admin can end it, and its start, end and refusals are in the audit log
-  with the client's SSH version.
+- The sign-in the command came from, the grant, schedule, user status and vendor
+  IP allowlist are checked when the channel opens and every minute after; the
+  session is listed on the Sessions page, an admin can end it, and its start, end
+  and refusals are in the audit log with the client's SSH version.
+- **A command belongs to the sign-in it was asked from** and works, several times
+  for VS Code and scp, for two minutes while that sign-in holds. See "Tickets and
+  sign-out" below.
 - **The jump host's key** is kept in the data-plane's `/data` volume, so clients
   trust it once. The portal shows its SHA-256 fingerprint beside the command.
 - **Requirements:** a connector on 2.39.0 or later (2.49.0 for recorded), the SSH

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -85,16 +86,18 @@ func (c *ControlClient) ReportRecordings(connectorID string, items []tunnel.RecR
 }
 
 // ResolveSession exchanges a browser session token for the userId/email it
-// belongs to. A non-200 response (no such session, or an expired/invalid
-// token) is not treated as an error: it simply means "no session", and the
-// caller should treat the request as unauthenticated.
+// belongs to. A 4xx response (no such session, or an expired/invalid token)
+// is not treated as an error: it simply means "no session", and the caller
+// should treat the request as unauthenticated.
 func (c *ControlClient) ResolveSession(token string) (userID, email string, err error) {
 	var out struct {
 		UserID string `json:"userId"`
 		Email  string `json:"email"`
 	}
 	if err := c.post("/api/internal/session/resolve", map[string]string{"token": token}, &out); err != nil {
-		if isHTTPStatus(err) {
+		// A 5xx is the manager failing, not an answer: the recheck must not
+		// end sessions on it.
+		if isRefusal(err) {
 			return "", "", nil
 		}
 		return "", "", err
@@ -116,6 +119,22 @@ func (c *ControlClient) ResolveAgent(token, siteID string) (userID, email string
 		return "", "", err
 	}
 	return out.UserID, out.Email, nil
+}
+
+// ResolveAgentNative says who an agent token is when it asked for a native
+// client's ticket (SSH jump, native RDP) on siteID: the token's identity while
+// it is live and may use the resource, else "".
+func (c *ControlClient) ResolveAgentNative(token, siteID string) (userID string, err error) {
+	var out struct {
+		UserID string `json:"userId"`
+	}
+	if err := c.post("/api/internal/agent/resolve", map[string]any{"token": token, "siteId": siteID, "native": true}, &out); err != nil {
+		if isRefusal(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return out.UserID, nil
 }
 
 // ViewAuthz asks the manager whether a user may watch the live session on siteID:
@@ -335,6 +354,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConnectorID        string           `json:"connectorId"`
 		Connectors         []routeCandidate `json:"connectors"`
 		TenantID           string           `json:"tenantId"`
+		LoginOrigin        string           `json:"loginOrigin"`
 		UpstreamUrl        string           `json:"upstreamUrl"`
 		InsecureSkipVerify bool             `json:"insecureSkipVerify"`
 		SendPublicHost     bool             `json:"sendPublicHost"`
@@ -362,6 +382,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConnectorID:        out.ConnectorID,
 		Candidates:         candidatesOr(out.Connectors, out.ConnectorID),
 		TenantID:           out.TenantID,
+		LoginOrigin:        safeLoginOrigin(out.LoginOrigin),
 		Upstream:           out.UpstreamUrl,
 		ClipboardMode:      out.ClipboardMode,
 		FileTransferMode:   out.FileTransferMode,
@@ -458,6 +479,13 @@ func isHTTPStatus(err error) bool {
 	return ok
 }
 
+// isRefusal is a 4xx answer: the manager looked and said no. A 5xx is the
+// manager failing, which callers that end sessions must treat as no answer.
+func isRefusal(err error) bool {
+	h, ok := err.(*httpError)
+	return ok && h.code >= 400 && h.code < 500
+}
+
 func (c *ControlClient) post(path string, body any, out any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -538,4 +566,14 @@ func httpStatus(err error) int {
 		return e.code
 	}
 	return 0
+}
+
+// safeLoginOrigin keeps a login origin only when it is a bare https origin: it
+// becomes a redirect target, so nothing but scheme and host may come through.
+func safeLoginOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if raw == "" || err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return "https://" + u.Host
 }

@@ -230,14 +230,18 @@ h1{font-size:1.4rem;line-height:1.25;margin:0 0 .6rem;font-weight:650}
 
 // consentPage serves the interstitial for the vendor's original request. The
 // Continue link carries the original path so consent can resume it.
-func (p *BrowserProxy) consentPage(w http.ResponseWriter, r *http.Request) {
+func (p *BrowserProxy) consentPage(w http.ResponseWriter, r *http.Request, loginOrigin string) {
+	console := p.managerURL
+	if loginOrigin != "" {
+		console = loginOrigin
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_ = consentTmpl.Execute(w, consentData{
 		Dark:         pageDark(r),
 		ContinueHref: template.URL(consentPath + "?returnTo=" + url.QueryEscape(r.URL.RequestURI())),
-		BackHref:     template.URL(p.managerURL + "/access"),
+		BackHref:     template.URL(console + "/access"),
 	})
 }
 
@@ -257,10 +261,14 @@ type proxyControl interface {
 // siteRoute is what the control plane says about the site published at a host.
 type siteRoute struct {
 	SiteID, ConnectorID, TenantID, Upstream string
-	Candidates                              []routeCandidate // every connector that may carry it; ConnectorID is the first
-	ClipboardMode                           string
-	FileTransferMode                        string // allow | no_upload | no_download | none
-	InsecureSkipVerify                      bool
+	// LoginOrigin is the workspace's own console (Cloud), where a signed-out
+	// visitor signs in: its cookie is set on the workspace's domain, which
+	// covers this app host. Empty = MANAGER_PUBLIC_URL (self-hosted).
+	LoginOrigin        string
+	Candidates         []routeCandidate // every connector that may carry it; ConnectorID is the first
+	ClipboardMode      string
+	FileTransferMode   string // allow | no_upload | no_download | none
+	InsecureSkipVerify bool
 	// SendPublicHost: the app is sent the public host as its Host header
 	// (the resource's "Send the public address" setting), so it knows itself
 	// by the address people use. CyberArk PVWA refuses a return address that
@@ -293,7 +301,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Session: a person's cookie, or an agent's token in its own header (an
 	// agent calls the app's API through here; the app's Authorization header stays its own).
-	var userID, email string
+	var userID, email, sessionToken string
 	var site siteRoute
 	var siteErr error
 	siteLoaded := false
@@ -325,11 +333,18 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		token := readCookie(r, sessionCookieName)
-		userID, email, _ = p.ctrl.ResolveSession(token)
+		sessionToken, userID, email, _ = resolveSessionCookie(p.ctrl, r)
 		if userID == "" {
+			// To the console of the workspace that owns this app: a sign-in at
+			// the platform console sets no cookie this host receives, so the
+			// visitor came straight back here. An unknown host or a manager
+			// that cannot answer keeps the configured console.
+			console := p.managerURL
+			if loadSite() && site.LoginOrigin != "" {
+				console = site.LoginOrigin
+			}
 			orig := absoluteURL(r, host)
-			http.Redirect(w, r, p.managerURL+"/login?returnTo="+url.QueryEscape(orig), http.StatusFound)
+			http.Redirect(w, r, console+"/login?returnTo="+url.QueryEscape(orig), http.StatusFound)
 			return
 		}
 	}
@@ -374,7 +389,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !strings.HasPrefix(r.URL.Path, "/__captivo/") && readCookie(r, consentCookieName) == "" {
-			p.consentPage(w, r)
+			p.consentPage(w, r, site.LoginOrigin)
 			return
 		}
 	}
@@ -391,7 +406,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// WebSocket upgrades take a dedicated raw-relay path — they must branch
 	// here, before sanitizeReqHeaders strips the Upgrade/Connection headers.
 	if isWebSocketUpgrade(r) {
-		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email)
+		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email, sessionToken)
 		return
 	}
 
@@ -967,6 +982,43 @@ func forwardedHost(r *http.Request) string {
 }
 
 // readCookie returns the named cookie's value, or "" if absent.
+// sessionCookies are every ca_session value the request carries, in the
+// order the browser sent them. A browser can hold more than one: the console
+// moved the cookie from the deployment's shared parent domain to each
+// workspace's own domain, and until an older cookie on the parent domain is
+// replaced it is sent alongside -- and it may be another workspace's.
+func sessionCookies(r *http.Request) []string {
+	var out []string
+	for _, c := range r.Cookies() {
+		if c.Name == sessionCookieName && c.Value != "" {
+			out = append(out, c.Value)
+		}
+	}
+	return out
+}
+
+// sessionResolver is the part of ControlClient that says whose a console token is.
+type sessionResolver interface {
+	ResolveSession(token string) (userID, email string, err error)
+}
+
+// resolveSessionCookie returns the first ca_session value that is a live
+// sign-in, with its user. err is set only when no value resolved and the
+// manager could not answer for at least one of them.
+func resolveSessionCookie(c sessionResolver, r *http.Request) (token, userID, email string, err error) {
+	for _, v := range sessionCookies(r) {
+		uid, em, e := c.ResolveSession(v)
+		if e != nil {
+			err = e
+			continue
+		}
+		if uid != "" {
+			return v, uid, em, nil
+		}
+	}
+	return "", "", "", err
+}
+
 func readCookie(r *http.Request, name string) string {
 	c, err := r.Cookie(name)
 	if err != nil {

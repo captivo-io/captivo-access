@@ -20,6 +20,7 @@ vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => state.user })
 vi.mock("@/lib/mobile/views", () => ({ workspaceView: async () => ({ name: "Acme", slug: "acme", origin: "https://acme.cloud.example" }) }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: (n: string) => (state.cookies[n] ? { value: state.cookies[n] } : undefined) }),
+  headers: async () => new Headers({ cookie: Object.entries(state.cookies).filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("; ") }),
 }));
 vi.mock("@/lib/db", () => ({
   db: {

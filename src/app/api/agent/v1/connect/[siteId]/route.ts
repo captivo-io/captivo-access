@@ -4,6 +4,7 @@ import { withTenantRoute } from "@/lib/tenant/request";
 import { withAgent } from "@/lib/agent/route";
 import { agentKind } from "@/lib/agent/sites";
 import { agentSession } from "@/lib/agent/session";
+import { agentTokenFrom } from "@/lib/agent/tokens";
 import { issueSshTicket } from "@/lib/gateway/native-ssh-issue";
 import { recordedHostKeyAlias, sshCommand } from "@/lib/gateway/native-ssh-command";
 import { issueDbTicket } from "@/lib/database/issue";
@@ -38,15 +39,18 @@ export const POST = withTenantRoute(withAgent(async (req, agent, ctx: { params: 
     return NextResponse.json({ kind, url: `https://${site.hostname}/`, header: "X-Captivo-Agent-Token", note: "Send your agent token in that header with every request to the url. The application's own Authorization header is left alone." });
   }
 
+  // An SSH command or .rdp file belongs to the agent token: revoking it ends them.
+  const signIn = { agentToken: agentTokenFrom(req.headers.get("authorization")) ?? "", agentTokenId: agent.token.id };
+
   if (kind === "rdp") {
-    const r = await issueRdpFile(agent.user, siteId, req);
+    const r = await issueRdpFile(agent.user, siteId, req, signIn);
     if (r.status === 404) return NextResponse.json(NO_ACCESS, { status: 403 });
     if (r.status !== 200) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json({ kind, fileName: r.fileName, rdp: r.body, recorded: r.recorded, expiresAt: r.expiresAt!.toISOString(), command: `xfreerdp ${r.fileName}` });
   }
 
   if (kind === "ssh" || kind === "tunnel") {
-    const r = await issueSshTicket(agent.user, siteId, req);
+    const r = await issueSshTicket(agent.user, siteId, req, signIn);
     if (r.status === 404) return NextResponse.json(NO_ACCESS, { status: 403 });
     if (r.status !== 200) return NextResponse.json(r.body, { status: r.status });
     const t = r.body as { code: string; jumpHost: string; jumpPort: number; targetHost: string; targetPort: number; recorded: boolean; tunnel: boolean; username?: string };

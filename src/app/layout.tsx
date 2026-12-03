@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { geist, geistMono, grotesk } from "./fonts";
 import { THEME_SCRIPT } from "@/components/theme-boot";
+import { BfcacheReload } from "@/components/bfcache-reload";
+import { SessionCookieSync } from "@/components/session-cookie-sync";
 import "./globals.css";
 import "./styles/people.css";
 import "./styles/directory.css";
@@ -38,7 +40,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {children}
+        <BfcacheReload />
+        <SessionCookieSync />
+      </body>
     </html>
   );
 }

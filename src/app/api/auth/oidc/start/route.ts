@@ -20,6 +20,11 @@ async function handler(req: NextRequest) {
   // workspace requires. The provider is asked to authenticate afresh rather
   // than reuse its session -- see secondFactorGate in lib/auth/amr.ts.
   const stepUp = req.nextUrl.searchParams.get("stepUp") === "1";
+  // A fresh Captivo ID sign-in asked for by the console itself, to turn on an
+  // emergency passkey (lib/auth/id-linked.ts): prompt=login and max_age=0, so
+  // the provider authenticates again and states auth_time in the ID token.
+  // Only towards Captivo ID; a workspace's own provider has no use for it.
+  const reauth = req.nextUrl.searchParams.get("reauth") === "1" && cfg.isPlatform;
   const state = randomUrlSafe();
   const nonce = randomUrlSafe();
   const codeVerifier = randomUrlSafe(64);
@@ -35,7 +40,7 @@ async function handler(req: NextRequest) {
     return NextResponse.redirect(new URL("/login?error=sso", base));
   }
 
-  await setOidcState({ state, nonce, codeVerifier, returnTo, stepUp });
+  await setOidcState({ state, nonce, codeVerifier, returnTo, stepUp, reauth });
 
   const redirectUri = `${managerBaseUrl(req)}/api/auth/oidc/callback`;
   const url = new URL(disc.authorization_endpoint);
@@ -51,7 +56,8 @@ async function handler(req: NextRequest) {
   // fell back to its own default (Turkish) and rendered a Turkish sign-in form to
   // someone who had just been reading an English console.
   url.searchParams.set("ui_locales", "en");
-  if (stepUp) url.searchParams.set("prompt", "login");
+  if (stepUp || reauth) url.searchParams.set("prompt", "login");
+  if (reauth) url.searchParams.set("max_age", "0");
   return NextResponse.redirect(url);
 }
 

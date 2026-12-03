@@ -94,3 +94,6 @@
   .pp-rmenu{width:min(270px,80vw);}
 }
 .rs-mi-h{display:block;padding:6px 10px 2px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;}
+/* how a person signs in on a workspace linked to Captivo ID (lib/auth/id-linked.ts) */
+.pp-acct{display:inline-flex;align-items:center;height:19px;margin-left:6px;padding:0 7px;border-radius:5px;background:rgba(var(--ink-rgb),.07);color:var(--muted);font-size:11px;font-weight:600;white-space:nowrap;vertical-align:middle;}
+.pp-acct.id{background:rgba(var(--p-rgb),.12);color:var(--p);}

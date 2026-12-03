@@ -69,7 +69,7 @@ func wsRequestHeaders(r *http.Request, host string) map[string][]string {
 // the tunnel handshake first (so a failure needs no hijack), then hijacks the
 // browser connection and raw-relays bytes both directions until either side
 // closes. Two audit events bracket the session.
-func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, connectorID, siteID, userID, host, upstream string, insecureSkipVerify, sendPublicHost, gateway bool, email string) {
+func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, connectorID, siteID, userID, host, upstream string, insecureSkipVerify, sendPublicHost, gateway bool, email, sessionToken string) {
 	sess := p.reg.Get(connectorID)
 	if sess == nil || sess.mux == nil {
 		http.Error(w, "connector offline", http.StatusBadGateway)
@@ -163,7 +163,7 @@ func (p *BrowserProxy) serveWebSocket(w http.ResponseWriter, r *http.Request, co
 	wsStart := time.Now()
 	p.audit.Enqueue(auditEvent("ALLOW", "session_open", userID, siteID, host, r, http.StatusSwitchingProtocols, 0))
 	// Checked again every minute while open (recheck.go).
-	forget := watchWebSocket(&watchedWS{userID: userID, siteID: siteID, token: readCookie(r, sessionCookieName), clientIP: trustedClientIP(r),
+	forget := watchWebSocket(&watchedWS{userID: userID, siteID: siteID, token: sessionToken, clientIP: trustedClientIP(r),
 		close: func() { _ = conn.Close(); _ = st.Close() }})
 	defer forget()
 

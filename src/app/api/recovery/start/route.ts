@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { getCurrentUser } from "@/lib/current-user";
+import { userLinkedNow } from "@/lib/auth/local-sign-in";
 import { generateTotpSecret, totpKeyUri } from "@/lib/auth/totp";
 
 export const runtime = "nodejs";
@@ -12,6 +13,11 @@ export async function POST() {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  // A user linked to Captivo ID sets up two-step there (lib/auth/id-linked.ts).
+  if (await userLinkedNow(user)) {
+    return NextResponse.json({ error: "managed_by_captivo" }, { status: 403 });
   }
 
   const secret = generateTotpSecret();

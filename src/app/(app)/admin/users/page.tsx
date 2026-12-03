@@ -15,6 +15,8 @@ import { currentTenantId } from "@/lib/tenant/context";
 import { inviteState, isMobileAgent, latest, userSource, type ConsoleSessionRow, type InviteRowJSON, type PersonRow } from "@/lib/people/rows";
 import { PeopleView, type PeopleTab } from "./people-view";
 import { withRequestTenant } from "@/lib/tenant/request";
+import { workspaceLinkedNow } from "@/lib/auth/local-sign-in";
+import { accountKind, userHasCaptivoIdentity } from "@/lib/auth/id-linked";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "People" };
@@ -31,7 +33,7 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
     db.user.findMany({
       select: {
         id: true, email: true, name: true, company: true, role: true, status: true,
-        directoryManaged: true, centerRole: true, directoryId: true, directory: { select: { name: true } }, _count: { select: { passkeys: true } },
+        directoryManaged: true, centerRole: true, captivoSub: true, directoryId: true, directory: { select: { name: true } }, _count: { select: { passkeys: true } },
       },
       orderBy: { createdAt: "desc" },
     }),
@@ -50,6 +52,7 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
     resolvedInviteTtlHours(),
     db.tenant.findUnique({ where: { id: currentTenantId() }, select: { captivoOrgId: true } }),
   ]);
+  const linkedWorkspace = await workspaceLinkedNow();
   const directories = await db.directory.findMany({ select: { id: true, name: true }, orderBy: [{ priority: "asc" }, { name: "asc" }] }).catch(() => []);
 
   const seen = new Map(lastSession.map((s) => [s.userId, s._max.lastSeenAt]));
@@ -75,7 +78,10 @@ async function PeoplePageImpl({ searchParams }: { searchParams: Promise<{ q?: st
         roles: centre ? consoleRolesFor(centerRoleOf(u.centerRole)) : ASSIGNABLE_ROLES,
         canToggle: !isSelf && !centre,
         canDelete: !isSelf && !centre && u.role !== "ADMIN",
-        canReset: !isSelf && !centre && u.status === "ACTIVE",
+        // Linked to Captivo ID through a past sign-in only (no organisation
+        // role): their passkeys no longer sign in, so a reset link is no use.
+        canReset: !isSelf && !centre && u.status === "ACTIVE" && !(linkedWorkspace && userHasCaptivoIdentity(u)),
+        account: linkedWorkspace ? accountKind(linkedWorkspace, u) : null,
       };
     });
 

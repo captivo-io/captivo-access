@@ -7,7 +7,13 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: (n: string) => (ja
 vi.mock("@/lib/auth/cookies", () => ({ cookieSecure: async () => true, cookieDomain: () => ".cloud.example" }));
 const getSessionUser = vi.fn();
 const destroySession = vi.fn();
-vi.mock("@/lib/auth/session", () => ({ SESSION_COOKIE: "ca_session", getSessionUser: (...a: unknown[]) => getSessionUser(...a), destroySession: (...a: unknown[]) => destroySession(...a) }));
+vi.mock("@/lib/auth/session", () => ({
+  SESSION_COOKIE: "ca_session",
+  currentSessionToken: async () => jar.get("ca_session") ?? null,
+  sessionCookieSetOptions: async (maxAge: number) => ({ path: "/", maxAge, httpOnly: true, sameSite: "lax", secure: true, domain: ".acme.cloud.example" }),
+  getSessionUser: (...a: unknown[]) => getSessionUser(...a),
+  destroySession: (...a: unknown[]) => destroySession(...a),
+}));
 vi.mock("@/lib/db", () => ({ db: { session: { findFirst: vi.fn(async () => ({ amr: ["mfa"] })) } } }));
 const issueMobileCode = vi.fn<(...a: unknown[]) => Promise<string>>(async () => "CODE");
 vi.mock("@/lib/mobile/session", () => ({ issueMobileCode: (...a: unknown[]) => issueMobileCode(...a) }));
@@ -36,8 +42,9 @@ describe("GET /api/mobile/auth/finish", () => {
     const res = await GET(req());
     expect(location(res)).toBe("captivo://auth/access?code=CODE");
     expect(issueMobileCode).toHaveBeenCalledWith("u1", challenge, expect.objectContaining({ amr: ["mfa"] }));
-    expect(destroySession).toHaveBeenCalledWith("web-token");
+    expect(destroySession).toHaveBeenCalledWith("web-token", "session_ended");
     expect(jar.has("ca_session")).toBe(false);
+    expect(set).toHaveBeenCalledWith("ca_session", "", expect.objectContaining({ maxAge: 0, domain: ".acme.cloud.example" }));
     expect(jar.has("ca_mobile_handoff")).toBe(false);
   });
 

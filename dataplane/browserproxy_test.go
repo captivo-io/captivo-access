@@ -29,6 +29,7 @@ type fakeControl struct {
 	resolveErr error
 
 	siteID, connID, tenantID, upstream string
+	loginOrigin                        string
 	clipboardMode                      string
 	insecureSkipVerify                 bool
 	sendPublicHost                     bool
@@ -66,7 +67,7 @@ func (f *fakeControl) SiteByHost(string) (siteRoute, error) {
 		ft = "allow"
 	}
 	return siteRoute{
-		SiteID: f.siteID, ConnectorID: f.connID, TenantID: f.tenantID, Upstream: f.upstream,
+		SiteID: f.siteID, ConnectorID: f.connID, TenantID: f.tenantID, Upstream: f.upstream, LoginOrigin: f.loginOrigin,
 		ClipboardMode: f.clipboardMode, FileTransferMode: ft, InsecureSkipVerify: f.insecureSkipVerify,
 		RecordSessions: f.recordSessions, Gateway: f.gateway, ConsentRequired: f.consentRequired,
 		Watermark: f.watermark, Keystrokes: f.keystrokes, SendPublicHost: f.sendPublicHost,
@@ -157,6 +158,44 @@ func TestBrowserProxyNoSessionRedirectsToLogin(t *testing.T) {
 	}
 	if evs := p.audit.drain(10); len(evs) != 0 {
 		t.Fatalf("audit events = %+v, want none (no-session must not be audited)", evs)
+	}
+}
+
+// A signed-out visitor of a workspace's app is sent to THAT workspace's
+// console to sign in (its cookie covers the app host), with the app's address
+// to come back to; an unknown host keeps the configured console.
+func TestBrowserProxyNoSessionSignsInAtTheWorkspaceConsole(t *testing.T) {
+	p := &BrowserProxy{reg: NewRegistry(), ctrl: &fakeControl{siteID: "s1", loginOrigin: "https://acme.cloud.example"}, managerURL: "https://platform.cloud.example", audit: NewAuditQueue(100)}
+	req := httptest.NewRequest(http.MethodGet, "http://wiki.acme.cloud.example/page", nil)
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, req)
+	want := "https://acme.cloud.example/login?returnTo=" + url.QueryEscape("https://wiki.acme.cloud.example/page")
+	if w.Code != http.StatusFound || w.Header().Get("Location") != want {
+		t.Fatalf("got %d %q, want 302 %q", w.Code, w.Header().Get("Location"), want)
+	}
+
+	p = &BrowserProxy{reg: NewRegistry(), ctrl: &fakeControl{siteErr: ErrNoSite}, managerURL: "https://platform.cloud.example", audit: NewAuditQueue(100)}
+	w = httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://nothing.cloud.example/", nil))
+	if loc := w.Header().Get("Location"); w.Code != http.StatusFound || !strings.HasPrefix(loc, "https://platform.cloud.example/login?returnTo=") {
+		t.Fatalf("unknown host: got %d %q", w.Code, loc)
+	}
+}
+
+func TestSafeLoginOrigin(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://acme.cloud.example":         "https://acme.cloud.example",
+		"https://acme.cloud.example/":        "https://acme.cloud.example",
+		"":                                   "",
+		"http://acme.cloud.example":          "",
+		"https://acme.cloud.example/x":       "",
+		"https://u@acme.cloud.example":       "",
+		"https://acme.cloud.example?next=/x": "",
+		"javascript:alert(1)":                "",
+	} {
+		if got := safeLoginOrigin(in); got != want {
+			t.Errorf("safeLoginOrigin(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
 
@@ -1052,7 +1091,7 @@ func TestConsentPage(t *testing.T) {
 	p := &BrowserProxy{managerURL: "https://manager.example"}
 	r := httptest.NewRequest(http.MethodGet, "/webpages/index.html", nil)
 	rec := httptest.NewRecorder()
-	p.consentPage(rec, r)
+	p.consentPage(rec, r, "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("want 200, got %d", rec.Code)
@@ -1079,7 +1118,7 @@ func TestConsentPage(t *testing.T) {
 	}
 	r.AddCookie(&http.Cookie{Name: "captivo-theme", Value: "dark"})
 	rec = httptest.NewRecorder()
-	p.consentPage(rec, r)
+	p.consentPage(rec, r, "")
 	if !strings.Contains(rec.Body.String(), `<html lang="en" data-theme="dark">`) {
 		t.Fatalf("consent page ignored an explicit dark choice")
 	}

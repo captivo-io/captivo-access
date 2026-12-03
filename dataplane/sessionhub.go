@@ -58,9 +58,11 @@ type liveSession struct {
 	kasmAddr                           string
 	kasmPort                           int
 	brokerSID, kasmControlAddr, ftMode string
-	vncAuth                            string // the session's VNC websocket password (isolated)
-	authToken, clientIP                string // for the periodic access recheck (recheck.go)
-	native                             bool   // RD Gateway session: rechecked without a sign-in token
+	vncAuth                            string        // the session's VNC websocket password (isolated)
+	auth                               signIn        // the sign-in the periodic access recheck checks (recheck.go)
+	clientIP                           string        // for the periodic access recheck
+	native                             bool          // a native client's session (RD Gateway, jump host, database...)
+	ticket                             *issuedTicket // the ticket a native session was started with (ticketauth.go)
 
 	mu           sync.Mutex
 	controlOwner string // userID holding control, or "" for the vendor

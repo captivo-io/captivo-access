@@ -29,4 +29,13 @@ describe("filterUsers", () => {
   it("returns [] when nothing matches", () => {
     expect(filterUsers(users, { q: "zzz", status: "all", role: "all" })).toEqual([]);
   });
+  it("filters by account kind on a workspace linked to Captivo ID", () => {
+    const linked = [
+      { name: "Ada", email: "ada@acme.com", status: "ACTIVE", role: "ADMIN", account: "captivo" as const },
+      { name: "Vic", email: "vic@contractor.example", status: "ACTIVE", role: "VENDOR", account: "local" as const },
+    ];
+    expect(filterUsers(linked, { q: "", status: "all", role: "all", account: "captivo" }).map((u) => u.name)).toEqual(["Ada"]);
+    expect(filterUsers(linked, { q: "", status: "all", role: "all", account: "local" }).map((u) => u.name)).toEqual(["Vic"]);
+    expect(filterUsers(linked, { q: "", status: "all", role: "all", account: "all" })).toHaveLength(2);
+  });
 });

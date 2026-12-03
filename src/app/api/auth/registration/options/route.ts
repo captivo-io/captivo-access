@@ -12,6 +12,7 @@ import { checkRateLimit } from "@/lib/rate-limit";
 import { hasAnyUser } from "@/lib/auth/bootstrap";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { emergencyEnableRefusal, userLinkedNow } from "@/lib/auth/local-sign-in";
 
 async function handler(req: NextRequest) {
   const ip = clientIp(req.headers) ?? "unknown";
@@ -30,6 +31,13 @@ async function handler(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "unauthorized" }, { status: 401 });
     }
+    // A user linked to Captivo ID keeps passkeys there; an owner may add an
+    // emergency passkey here (lib/auth/id-linked.ts).
+    if (await userLinkedNow(user)) {
+      if (body.emergency !== true) return NextResponse.json({ error: "managed_by_captivo" }, { status: 403 });
+      const refusal = await emergencyEnableRefusal(user);
+      if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
+    }
     const existing = await db.passkey.findMany({
       where: { userId: user.id },
       select: { credentialId: true, transports: true },
@@ -45,7 +53,7 @@ async function handler(req: NextRequest) {
   if (mode === "recover") {
     const userId = await readRecoverToken();
     const user = userId ? await db.user.findUnique({ where: { id: userId }, include: { passkeys: true } }) : null;
-    if (!user || user.status !== "ACTIVE") {
+    if (!user || user.status !== "ACTIVE" || (await userLinkedNow(user))) {
       return NextResponse.json({ error: "recover_invalid" }, { status: 401 });
     }
 

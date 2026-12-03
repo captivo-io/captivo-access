@@ -73,7 +73,6 @@ const EXEMPT_PREFIXES: Array<[string, string]> = [
   ["src/app/api/platform/", "platform tenant; PLATFORM_TENANT_ID scope"],
   ["src/app/api/cron/", "no request host; fans out per tenant via forEachTenant"],
   ["src/app/api/auth/registration/", "invite/recovery/setup enrollment; scope from its own token (invite/recover/setup) flow"],
-  ["src/app/api/auth/logout/", "session-token based; destroys the session by token hash under RLS; reads no currentTenantId()-keyed config"],
   ["src/app/api/auth/recover/", "pre-session recovery; user resolved by email+TOTP under RLS; reads no currentTenantId()-keyed config"],
   ["src/app/api/connector/enroll/", "tunnel host + pairing token; resolved via SECURITY DEFINER"],
   ["src/app/api/recovery/", "pre-session recovery; resolved by token/email"],

@@ -220,7 +220,7 @@ func (r *sshRecSession) begin(s *Session) {
 	r.live = newTermLive()
 	r.chans = map[*sshRecChannel]struct{}{}
 	if j.d.hub != nil {
-		r.ls = j.d.hub.RegisterNative(r.id, "ssh", j.tk.SiteID, j.tk.UserID, t.Host, r.start, t.ConnectorID, j.clientIP)
+		r.ls = j.registerNative(r.id, "ssh", t.Host, r.start, t.ConnectorID)
 		r.ls.SetCapture(true, t.Keystrokes)
 		r.ls.setTerm(r.live, r.notify)
 		r.ls.setTakeover(r.adminInput, r.controlChanged)

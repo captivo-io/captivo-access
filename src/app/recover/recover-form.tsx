@@ -10,6 +10,9 @@ import { startRegistration } from "@simplewebauthn/browser";
 // extra information.
 const GENERIC_ERROR =
   "Invalid verification code or account can't be recovered — ask your admin for a new invitation.";
+// Only after a correct code: the account is managed by Captivo ID (lib/auth/id-linked.ts).
+const USE_CAPTIVO =
+  "Your account is managed by Captivo ID: recover it there, then use Sign in with Captivo on the sign-in page. The recovery app in Captivo Access no longer applies.";
 
 export function RecoverForm() {
   const [email, setEmail] = useState("");
@@ -29,7 +32,7 @@ export function RecoverForm() {
       });
       const recoverResult = await recoverRes.json().catch(() => ({}));
       if (!recoverRes.ok || !recoverResult?.ok) {
-        setError(GENERIC_ERROR);
+        setError(recoverResult?.error === "use_captivo" ? USE_CAPTIVO : GENERIC_ERROR);
         return;
       }
 

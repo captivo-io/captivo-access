@@ -36,13 +36,12 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		http.Error(w, "missing site", http.StatusBadRequest)
 		return
 	}
-	ck, err := r.Cookie("ca_session")
-	if err != nil || ck.Value == "" {
+	if len(sessionCookies(r)) == 0 {
 		log.Printf("guac-tunnel site=%s: no session cookie", siteID)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	userID, _, err := ctrl.ResolveSession(ck.Value)
+	sessionToken, userID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || userID == "" {
 		log.Printf("guac-tunnel site=%s: session resolve failed err=%v", siteID, err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
@@ -176,7 +175,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		connID = readyArgs[0] // guacd connection ID — the share key for viewers
 	}
 	ls := hub.Register(sessionID, siteID, userID, conn.Protocol, conn.Hostname, time.Now(), connID, connectorID, guacdAddr)
-	ls.SetAuth(ck.Value, clientIP) // checked again every minute (recheck.go)
+	ls.SetAuth(sessionToken, clientIP) // checked again every minute (recheck.go)
 	ls.SetCapture(record, record && keystrokeLogging)
 	hub.clearEnded(userID, siteID)
 	if mod.ID != "" {

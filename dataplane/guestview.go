@@ -42,9 +42,9 @@ type viewerAuthorizer interface {
 // status is non-zero when neither: 401 with no credential at all, 403 else.
 func viewerOf(ctrl viewerAuthorizer, r *http.Request, ls *liveSession) (watcher, int) {
 	status := http.StatusUnauthorized
-	if ck, err := r.Cookie("ca_session"); err == nil && ck.Value != "" {
+	if len(sessionCookies(r)) > 0 {
 		status = http.StatusForbidden
-		if uid, _, err := ctrl.ResolveSession(ck.Value); err == nil && uid != "" {
+		if _, uid, _, err := resolveSessionCookie(ctrl, r); err == nil && uid != "" {
 			if ok, err := ctrl.ViewAuthz(uid, ls.siteID); err == nil && ok {
 				return watcher{id: uid}, 0
 			}

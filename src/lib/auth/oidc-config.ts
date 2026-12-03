@@ -11,6 +11,8 @@ export type OidcConfigView = {
   issuer: string;
   clientId: string;
   buttonLabel: string | null;
+  /** Signing out also signs out at this provider (OidcConfig.signOutAtProvider). Always true for Captivo ID. */
+  signOutAtProvider: boolean;
   hasSecret: boolean;
   lastVerifiedAt: Date | null;
   lastVerifiedOk: boolean | null;
@@ -44,6 +46,7 @@ export async function getOidcConfig(): Promise<OidcConfigView | null> {
       // deliberately single-language (no i18n); a hardcoded Turkish label here
       // was the only Turkish string in the console.
       buttonLabel: "Sign in with Captivo",
+      signOutAtProvider: true,
       hasSecret: true,
       lastVerifiedAt: null,
       lastVerifiedOk: null,
@@ -57,6 +60,7 @@ export async function getOidcConfig(): Promise<OidcConfigView | null> {
     issuer: c.issuer,
     clientId: c.clientId,
     buttonLabel: c.buttonLabel,
+    signOutAtProvider: c.signOutAtProvider,
     hasSecret: c.clientSecret.length > 0,
     lastVerifiedAt: c.lastVerifiedAt,
     lastVerifiedOk: c.lastVerifiedOk,
@@ -102,6 +106,7 @@ export async function getOwnOidcConfig(): Promise<(OidcConfigView & { ignored: b
     issuer: c.issuer,
     clientId: c.clientId,
     buttonLabel: c.buttonLabel,
+    signOutAtProvider: c.signOutAtProvider,
     hasSecret: c.clientSecret.length > 0,
     lastVerifiedAt: c.lastVerifiedAt,
     lastVerifiedOk: c.lastVerifiedOk,
@@ -122,6 +127,8 @@ export async function saveOidcConfig(input: {
   clientId: string;
   clientSecret?: string;
   buttonLabel?: string | null;
+  /** Omitted keeps what is stored (on by default). */
+  signOutAtProvider?: boolean;
 }): Promise<void> {
   const issuer = input.issuer.trim();
   const clientId = input.clientId.trim();
@@ -135,12 +142,16 @@ export async function saveOidcConfig(input: {
 
   await db.oidcConfig.upsert({
     where: { tenantId: currentTenantId() },
-    create: { tenantId: currentTenantId(), enabled: input.enabled, issuer, clientId, clientSecret: encSecret ?? "", buttonLabel },
+    create: {
+      tenantId: currentTenantId(), enabled: input.enabled, issuer, clientId, clientSecret: encSecret ?? "", buttonLabel,
+      ...(typeof input.signOutAtProvider === "boolean" ? { signOutAtProvider: input.signOutAtProvider } : {}),
+    },
     update: {
       enabled: input.enabled,
       issuer,
       clientId,
       buttonLabel,
+      ...(typeof input.signOutAtProvider === "boolean" ? { signOutAtProvider: input.signOutAtProvider } : {}),
       ...(encSecret !== undefined ? { clientSecret: encSecret } : {}),
       ...(issuerChanged ? { lastVerifiedAt: null, lastVerifiedOk: null, lastVerifiedDetail: null } : {}),
     },

@@ -123,3 +123,18 @@
 .ac-now-off{margin-left:auto;}
 .ac-sec{align-items:center;}
 .ac-sec .pol-label{flex:1 1 260px;}
+
+/* linked to Captivo ID (lib/auth/id-linked.ts) */
+.ac-id{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 18px;border-radius:14px;background:rgba(var(--p-rgb),.06);border:1px solid rgba(var(--p-rgb),.3);}
+.ac-id-ic{width:40px;height:40px;border-radius:11px;background:rgba(var(--p-rgb),.14);color:var(--p);display:grid;place-items:center;flex:none;}
+.ac-id-t{flex:1 1 280px;display:flex;flex-direction:column;gap:4px;font-size:13.5px;line-height:1.5;color:var(--muted);}
+.ac-id-t > b{font-size:15px;font-weight:600;color:var(--fg);}
+.ac-id-t b{font-weight:600;}
+.ac-idsec{display:flex;flex-direction:column;gap:12px;}
+.ac-sec-h{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;}
+.ac-sec-h > div{display:flex;flex-direction:column;gap:2px;}
+.ac-sec-h b{font-size:15px;font-weight:600;}
+.ac-sec-h span{font-size:12.5px;color:var(--muted);}
+.ac-pk.off{opacity:.8;}
+.ac-pk-act{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;margin-left:auto;}
+.ac-chip.warn{background:rgba(var(--warn-rgb),.16);color:var(--warn);}

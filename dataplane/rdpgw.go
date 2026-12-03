@@ -220,6 +220,7 @@ func dataPacket(p []byte) []byte {
 
 // rdpgwAuthorizer is the part of ControlClient the gateway uses.
 type rdpgwAuthorizer interface {
+	signInChecker
 	CheckAccess(userID, siteID, clientIP string) (allow bool, reason string, err error)
 	NativeRdpTarget(userID, siteID string) (rdpTarget, error)
 }
@@ -239,6 +240,9 @@ type rdpgwDeps struct {
 	hub     *SessionHub
 	audit   *AuditQueue
 	now     func() time.Time
+	// The sign-in each ticket was issued from (ticketauth.go); a ticket
+	// without one here is refused.
+	tickets *ticketStore
 }
 
 // serveRdpGateway answers /remoteDesktopGateway/. Only the WebSocket transport
@@ -276,6 +280,7 @@ type rdpgwTunnel struct {
 	wmu      sync.Mutex
 
 	ticket rdpTicket
+	bound  issuedTicket // its registration: the sign-in it came from
 	target rdpTarget
 	remote net.Conn
 
@@ -441,11 +446,40 @@ func (t *rdpgwTunnel) authorize(body []byte) uint32 {
 		return eProxyCookieBadPacket
 	}
 	tk, err := verifyRdpTicket(t.d.secret, cookie, t.d.now())
+	if errors.Is(err, errTicketExpired) {
+		// A real file used after its two minutes: the console says so.
+		t.ticket = tk
+		log.Printf("rdpgw: site=%s user=%s ticket from %s refused: expired", tk.SiteID, tk.UserID, t.clientIP)
+		t.auditDeny("native_rdp_" + ticketDenyCode(ticketExpired))
+		return eProxyCookieAuthDenied
+	}
 	if err != nil {
 		log.Printf("rdpgw: ticket from %s refused: %v", t.clientIP, err)
 		return eProxyCookieAuthDenied
 	}
 	t.ticket = tk
+	// The sign-in the file was downloaded from must still hold. An RDP client
+	// shows its own words for a refused token, so why is told in the audit.
+	if t.d.tickets == nil {
+		return eProxyCookieAuthDenied
+	}
+	bound, why := admitTicket(t.d.tickets, t.d.ctrl, rdpBindingKey(tk.Nonce), t.d.now())
+	switch {
+	case why == ticketCheckFailed:
+		log.Printf("rdpgw: site=%s user=%s sign-in check failed", tk.SiteID, tk.UserID)
+		return eProxyInternal
+	case why != "":
+		// signed_out / session_ended / user_disabled, or ticket_unknown: a
+		// signed file the gateway holds no sign-in for (from before a restart).
+		log.Printf("rdpgw: site=%s user=%s ticket from %s refused: %s", tk.SiteID, tk.UserID, t.clientIP, why)
+		t.auditDeny("native_rdp_" + ticketDenyCode(why))
+		return eProxyCookieAuthDenied
+	}
+	if bound.UserID != tk.UserID || bound.SiteID != tk.SiteID || bound.TenantID != tk.TenantID {
+		log.Printf("rdpgw: site=%s user=%s ticket does not match its registration", tk.SiteID, tk.UserID)
+		return eProxyCookieAuthDenied
+	}
+	t.bound = bound
 	allow, why, err := t.d.ctrl.CheckAccess(tk.UserID, tk.SiteID, t.clientIP)
 	if err != nil {
 		log.Printf("rdpgw: site=%s user=%s access check failed: %v", tk.SiteID, tk.UserID, err)
@@ -485,6 +519,7 @@ func (t *rdpgwTunnel) open() func() {
 	start := t.d.now()
 	if t.d.hub != nil {
 		ls := t.d.hub.RegisterNative(sessionID, "rdp", tk.SiteID, tk.UserID, host, start, t.target.ConnectorID, t.clientIP)
+		ls.SetTicket(t.bound) // rechecked against its sign-in, ended when it is revoked
 		if t.target.Recorded {
 			ls.SetCapture(true, t.target.Keystrokes)
 			if t.watchID != "" {
@@ -499,7 +534,7 @@ func (t *rdpgwTunnel) open() func() {
 		t.lsMu.Unlock()
 		t.d.hub.clearEnded(tk.UserID, tk.SiteID)
 		t.d.hub.SetCloser(sessionID, func() {
-			t.ending("ended from the console or by the access recheck")
+			t.ending("ended from the console, by the access recheck or by a sign-out")
 			_ = t.write(tsgPacket(tsgCloseChannel, le32(0)))
 			t.remote.Close()
 			t.conn.Close()

@@ -1,4 +1,5 @@
 "use client";
+import { SignOutButton } from "@/components/sign-out-button";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -251,23 +252,9 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
 }
 
 function SignOut() {
-  const [busy, setBusy] = useState(false);
   return (
-    <button
-      type="button"
-      className="sb-pop-item danger"
-      role="menuitem"
-      disabled={busy}
-      onClick={async () => {
-        setBusy(true);
-        try {
-          await fetch("/api/auth/logout", { method: "POST" });
-        } finally {
-          window.location.href = "/login";
-        }
-      }}
-    >
+    <SignOutButton className="sb-pop-item danger" role="menuitem">
       <NavIcon name="logout" size={16} /> Sign out
-    </button>
+    </SignOutButton>
   );
 }
