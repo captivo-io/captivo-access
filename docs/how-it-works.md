@@ -1176,6 +1176,47 @@ token hash (500 per message), so its browser remote desktops, isolated browsers
 and web app sockets close at once too: those sessions do not carry their
 workspace, only the sign-in they were opened with.
 
+### Captivo ID accounts and local passkeys
+
+On Cloud, one identity centre: a person linked to Captivo ID signs in through
+it, never with a passkey saved in Access (`src/lib/auth/id-linked.ts`).
+
+**Linked** means both: the workspace belongs to a Captivo organisation
+(`Tenant.captivoOrgId`) *and* signs in with Captivo ID right now (not its own
+OIDC provider); and the user has a Captivo identity: `User.centerRole` (the
+organisation role the centre reported, at sign-in or through
+`/api/center/membership`) or `User.captivoSub` (the `sub` of their last Captivo
+ID sign-in, written at every one; `prisma/rls/captivo-sub.sql` back-fills it
+from live Captivo ID sessions at migrate). Vendors invited here who never used
+a Captivo account, self-hosted Access, a workspace on its own provider, and the
+platform console (it belongs to no organisation; its operators are invited with
+passkeys and are the way in when Captivo ID itself is down) are not linked and
+are unchanged.
+
+A linked user's verified passkey is refused at
+`/api/auth/authentication/verify` with `403 {"error":"use_captivo"}` (the sign-in
+page shows a Sign in with Captivo button). Their passkeys and recovery app are
+then disabled, not deleted (`Passkey.disabledAt`, `TotpSecret.disabledAt`);
+the first time only (`User.localSignInRetiredAt`), the person and the owners
+are e-mailed and `auth.local_sign_in_disabled` is audited; every attempt is an
+`auth.sign_in_failed` row with reason `use_captivo`. A correct recovery code
+answers `use_captivo` too; adding a passkey, setting up a recovery app,
+recovering or redeeming an admin reset link are refused for linked users, and
+admins cannot issue reset links to them.
+
+**Emergency passkey.** A workspace owner (`centerRole` OWNER) may turn on at
+most two of their passkeys as emergency passkeys (`Passkey.emergency`), off by
+default, from Passkeys in the account menu. Turning one on (or adding one)
+needs a fresh Captivo ID sign-in on the current session: the console starts
+`/api/auth/oidc/start?reauth=1`, which sends `prompt=login` and `max_age=0`;
+the callback records the token's `auth_time` (at most 5 minutes old) as
+`Session.reauthAt`, valid for 10 minutes. Each use is audited
+(`auth.emergency_sign_in`), e-mailed to every owner, and opens a session marked
+`Session.emergency` that lives at most an hour; every console page shows
+"Emergency sign-in — Captivo ID was bypassed". Turning on and off is audited
+(`auth.emergency_passkey_on` / `_off`). Meant for when Captivo ID cannot be
+reached.
+
 ### Native SSH clients (jump host)
 
 An SSH Resource can also allow **Native SSH client**: under **My access** the

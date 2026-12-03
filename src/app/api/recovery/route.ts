@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
+import { userLinkedNow } from "@/lib/auth/local-sign-in";
 import { db } from "@/lib/db";
 import { verifyTotp } from "@/lib/auth/totp";
 import { encrypt } from "@/lib/crypto";
@@ -8,6 +9,11 @@ export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  // A user linked to Captivo ID sets up two-step there (lib/auth/id-linked.ts).
+  if (await userLinkedNow(user)) {
+    return NextResponse.json({ error: "managed_by_captivo" }, { status: 403 });
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;

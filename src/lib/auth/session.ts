@@ -10,6 +10,7 @@ import { cookieDomainMarker, cookieValues, sessionCookieScope, SESSION_COOKIE, t
 import { recordAdminAction } from "@/lib/audit/admin";
 import { getSessionPolicy, sessionTtlMs, idleExpired, evictionIds } from "@/lib/policy/session-policy";
 import { revokeTickets, type TicketRevokeReason } from "@/lib/gateway/ticket-revoke";
+import { sessionLifetimeMs } from "./id-linked";
 
 export { SESSION_COOKIE };
 
@@ -21,6 +22,8 @@ export interface IdpSignIn {
   sid?: string | null;
   /** The raw ID token; stored encrypted, sent back as id_token_hint at sign-out. */
   idToken?: string | null;
+  /** A fresh sign-in asked for with prompt=login: the provider's auth_time (lib/auth/id-linked.ts). */
+  reauthAt?: Date | null;
 }
 
 /** The cookie scope of the current request's console host (lib/auth/session-cookie.ts). */
@@ -45,11 +48,12 @@ function envTtlHours(): number {
 
 export async function createSession(
   userId: string,
-  meta?: { userAgent?: string; ip?: string; amr?: string[]; idp?: IdpSignIn | null },
+  meta?: { userAgent?: string; ip?: string; amr?: string[]; idp?: IdpSignIn | null; emergency?: boolean },
 ): Promise<string> {
   const token = generateToken();
   const policy = await getSessionPolicy();
-  const ttl = sessionTtlMs(policy.maxSessionHours, envTtlHours());
+  // An emergency passkey's sign-in (Captivo ID bypassed) lives at most an hour.
+  const ttl = sessionLifetimeMs(sessionTtlMs(policy.maxSessionHours, envTtlHours()), meta?.emergency === true);
 
   // Concurrent-session cap: evict the user's oldest live sessions to make room.
   if (policy.maxConcurrentPerUser && policy.maxConcurrentPerUser > 0) {
@@ -81,6 +85,7 @@ export async function createSession(
       // Where its cookie goes (lib/auth/session-cookie.ts): every caller sets
       // it on this request's scope right after.
       cookieDomain: cookieDomainMarker(await requestCookieScope()),
+      emergency: meta?.emergency === true,
       ...(meta?.idp
         ? {
             idp: meta.idp.idp,
@@ -88,6 +93,7 @@ export async function createSession(
             idpSub: meta.idp.sub ?? null,
             idpSid: meta.idp.sid ?? null,
             idpIdToken: meta.idp.idToken ? encrypt(meta.idp.idToken) : null,
+            reauthAt: meta.idp.reauthAt ?? null,
           }
         : {}),
     },
@@ -164,9 +170,9 @@ export async function revokeSession(sessionId: string): Promise<void> {
 // the env fallback. Shared by every login path (passkey verify + OIDC) so the
 // cookie never outlives the DB session (a policy of "1h" no longer left a 12h
 // cookie behind).
-export async function sessionCookieMaxAgeSeconds(): Promise<number> {
+export async function sessionCookieMaxAgeSeconds(emergency = false): Promise<number> {
   const policy = await getSessionPolicy();
-  return sessionTtlMs(policy.maxSessionHours, envTtlHours()) / 1000;
+  return sessionLifetimeMs(sessionTtlMs(policy.maxSessionHours, envTtlHours()), emergency) / 1000;
 }
 
 /** Create a DB-backed session for `userId` and set the `ca_session` cookie,
@@ -220,4 +226,22 @@ export async function currentSessionId(): Promise<string | null> {
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { id: true } });
   return s?.id ?? null;
+}
+
+/** What the console shows about this request's own sign-in, or null (none, or a support session). */
+export interface CurrentSignIn {
+  id: string;
+  idp: string | null;
+  emergency: boolean;
+  reauthAt: Date | null;
+  expiresAt: Date;
+}
+
+export async function currentSignIn(): Promise<CurrentSignIn | null> {
+  const token = await currentSessionToken();
+  if (!token) return null;
+  return db.session.findFirst({
+    where: { tokenHash: sha256(token), mobile: false },
+    select: { id: true, idp: true, emergency: true, reauthAt: true, expiresAt: true },
+  });
 }

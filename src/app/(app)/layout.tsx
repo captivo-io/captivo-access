@@ -18,6 +18,8 @@ import { TimezoneProvider } from "./_shell/timezone-context";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { SupportBanner } from "./_shell/support-banner";
 import { supportSessionInfo } from "@/lib/support/session";
+import { currentSignIn } from "@/lib/auth/session";
+import { EmergencyBanner } from "./_shell/emergency-banner";
 
 // requireUser() must be read fresh from the DB on every request (session/role changes reflect immediately).
 export const dynamic = "force-dynamic";
@@ -30,6 +32,7 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
   if (isPlatformAdmin(user.role)) redirect("/platform");
   const tz = await resolvedDisplayTimezone(user.id);
   const support = await supportSessionInfo().catch(() => null);
+  const signIn = support ? null : await currentSignIn().catch(() => null);
   const showRead = can(user.role, "read_console");
   const showConfig = can(user.role, "configure");
   const searchRecords = showRead ? await getSearchRecords() : [];
@@ -63,6 +66,7 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
         account={account}
         banners={
           <>
+            {signIn?.emergency && <EmergencyBanner expiresAt={signIn.expiresAt.toISOString()} />}
             {support && <SupportBanner expiresAt={support.expiresAt.toISOString()} actorEmail={support.actorEmail} reason={support.reason} />}
             {showConfig && (
               <UpdateBanner

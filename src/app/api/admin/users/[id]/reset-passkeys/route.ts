@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { resetPasskeys, resetRefusal } from "@/lib/auth/passkey-reset";
+import { userLinkedNow } from "@/lib/auth/local-sign-in";
 import { managerBaseUrl } from "@/lib/url";
 import { getSendingSmtpConfig, sendMail } from "@/lib/email/mailer";
 import { passkeyResetEmail } from "@/lib/email/templates";
@@ -22,9 +23,9 @@ export const POST = withTenantRoute(async (req: NextRequest, ctx: { params: Prom
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const sendEmail = body.sendEmail !== false;
 
-  const user = await db.user.findUnique({ where: { id }, select: { id: true, email: true, name: true, status: true, centerRole: true, role: true } });
+  const user = await db.user.findUnique({ where: { id }, select: { id: true, email: true, name: true, status: true, centerRole: true, captivoSub: true, role: true } });
   if (!user) return NextResponse.json({ error: "not_found" }, { status: 404 });
-  const refusal = resetRefusal(admin.id, user);
+  const refusal = resetRefusal(admin.id, user, await userLinkedNow(user));
   if (refusal) return NextResponse.json({ error: refusal }, { status: refusal === "not_found" ? 404 : 409 });
 
   const { id: resetId, token, removed } = await resetPasskeys(user.id, admin.id);

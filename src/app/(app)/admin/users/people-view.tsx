@@ -149,7 +149,9 @@ const ROLE_FILTERS: ("all" | Role)[] = ["all", "ADMIN", "OPERATOR", "AUDITOR", "
 type ResetLink = { email: string; link: string; emailed: boolean | null; removed: number };
 
 function UsersTab({ people, initialQuery, zone, now, say, canEmail, directories }: { people: PersonRow[]; initialQuery: string; zone: string; now: number; say: Say; canEmail: boolean; directories: Dir[] }) {
-  const [f, setF] = useState<UserFilter>({ q: initialQuery, status: "all", role: "all" });
+  const [f, setF] = useState<UserFilter>({ q: initialQuery, status: "all", role: "all", account: "all" });
+  // Only on a workspace linked to Captivo ID (lib/auth/id-linked.ts); elsewhere everyone is local.
+  const linked = people.some((p) => p.account !== null);
   const [reset, setReset] = useState<ResetLink | null>(null);
   const shown = useMemo(() => filterUsers(people, f), [people, f]);
   const present = new Set(people.map((p) => p.role));
@@ -167,6 +169,15 @@ function UsersTab({ people, initialQuery, zone, now, say, canEmail, directories 
             </button>
           ))}
         </div>
+        {linked && (
+          <div className="seg" role="group" aria-label="Account">
+            {(["all", "captivo", "local"] as const).map((a) => (
+              <button key={a} type="button" className={f.account === a ? "seg-opt on" : "seg-opt"} aria-pressed={f.account === a} onClick={() => setF({ ...f, account: a })}>
+                {a === "all" ? "All accounts" : a === "captivo" ? "Captivo ID" : "Local"}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="seg" role="group" aria-label="Status">
           {(["all", "ACTIVE", "DISABLED"] as const).map((s) => (
             <button key={s} type="button" className={f.status === s ? "seg-opt on" : "seg-opt"} aria-pressed={f.status === s} onClick={() => setF({ ...f, status: s })}>
@@ -176,7 +187,7 @@ function UsersTab({ people, initialQuery, zone, now, say, canEmail, directories 
         </div>
       </div>
       {shown.length === 0 ? (
-        <div className="au-empty"><b>No one matches these filters</b><button type="button" className="btn" onClick={() => setF({ q: "", status: "all", role: "all" })}>Clear filters</button></div>
+        <div className="au-empty"><b>No one matches these filters</b><button type="button" className="btn" onClick={() => setF({ q: "", status: "all", role: "all", account: "all" })}>Clear filters</button></div>
       ) : (
         <div className="pp-card">
           <div className="pp-urow pp-cols" aria-hidden="true"><span>Person</span><span>Role</span><span>Sign-in</span><span>Last active</span><span>Status</span><span /></div>
@@ -194,18 +205,22 @@ function UsersTab({ people, initialQuery, zone, now, say, canEmail, directories 
 type Dir = { id: string; name: string };
 
 function UserRow({ p, zone, now, say, canEmail, onReset, directories }: { p: PersonRow; zone: string; now: number; say: Say; canEmail: boolean; onReset: (r: ResetLink) => void; directories: Dir[] }) {
-  const auth = p.source === "captivo"
+  const auth = p.source === "captivo" || p.account === "captivo"
     ? { main: "Captivo ID", warn: false }
     : p.passkeys > 0
       ? { main: `${p.passkeys} ${p.passkeys === 1 ? "passkey" : "passkeys"}`, warn: false }
       : { main: p.role === "VENDOR" ? "No passkey yet" : "No passkey", warn: p.role === "VENDOR" };
-  const source = sourceLabel(p);
+  // A local row that has signed in with Captivo: it is a Captivo ID account now.
+  const source = p.source === "local" && p.account === "captivo" ? "Signs in with Captivo" : sourceLabel(p);
   return (
     <div className={p.status === "DISABLED" ? "pp-urow off" : "pp-urow"}>
       <span className="pp-who">
         <span className="pp-av" aria-hidden="true">{initials(p.name, p.email)}</span>
         <span className="pp-who-t">
-          <span className="pp-who-n">{p.name || p.email}{p.isSelf && <span className="chip">YOU</span>}</span>
+          <span className="pp-who-n">
+            {p.name || p.email}{p.isSelf && <span className="chip">YOU</span>}
+            {p.account && <span className={p.account === "captivo" ? "pp-acct id" : "pp-acct"} title={p.account === "captivo" ? "Signs in through Captivo ID" : "Signs in with a passkey saved in Captivo Access"}>{p.account === "captivo" ? "Captivo ID" : "Local (passkey)"}</span>}
+          </span>
           <span className="mono t-muted">{p.email}</span>
         </span>
       </span>

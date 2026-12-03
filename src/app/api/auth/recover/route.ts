@@ -6,6 +6,7 @@ import { verifyTotp } from "@/lib/auth/totp";
 import { setRecoverToken } from "@/lib/auth/recover-token";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { retireLocalSignIn, userLinkedNow } from "@/lib/auth/local-sign-in";
 
 // A 30-second code is accepted once: a second use inside this window is a replay.
 const TOTP_REPLAY_WINDOW_MS = 60_000;
@@ -69,6 +70,14 @@ export async function POST(req: NextRequest) {
   if (claimed.count === 0) {
     await recordFailure(user.id, user.email, clientAddress, "code_already_used");
     return failed();
+  }
+
+  // A user linked to Captivo ID recovers there (lib/auth/id-linked.ts). Told
+  // only after a correct code, so the answer reveals nothing to a guesser.
+  if (await userLinkedNow(user)) {
+    await recordFailure(user.id, user.email, clientAddress, "use_captivo");
+    await retireLocalSignIn(user, { ip: clientAddress ?? null, via: "recovery" });
+    return NextResponse.json({ error: "use_captivo" }, { status: 403 });
   }
 
   await setRecoverToken(user.id);

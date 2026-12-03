@@ -14,6 +14,8 @@ import { withTenantRoute } from "@/lib/tenant/request";
 import { passkeyAmr, secondFactorGate } from "@/lib/auth/amr";
 import { getSessionPolicy } from "@/lib/policy/session-policy";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { localPasskeyVerdict } from "@/lib/auth/id-linked";
+import { mailOwnersAboutEmergency, retireLocalSignIn, userLinkedNow } from "@/lib/auth/local-sign-in";
 
 // A rejected passkey for a known account. Unknown credential ids are not
 // recorded: anyone can post those, and there is no one to attribute them to.
@@ -86,6 +88,20 @@ async function handler(req: NextRequest) {
     data: { counter: BigInt(result.authenticationInfo.newCounter), lastUsedAt: new Date(), backedUp: passkeySynced(result.authenticationInfo) },
   });
 
+  // One identity centre (lib/auth/id-linked.ts): a user linked to Captivo ID
+  // signs in through it. Decided after the signature check, so only the
+  // passkey's holder learns why, and so a forged assertion cannot disable
+  // anyone's credentials. An owner's emergency passkey is the one exception.
+  const verdict = localPasskeyVerdict(await userLinkedNow(passkey.user), passkey.user, passkey);
+  if (verdict === "refuse") {
+    const ip = requestMeta(req).ip ?? null;
+    await recordFailure(passkey.user, ip ?? undefined, "use_captivo");
+    await retireLocalSignIn(passkey.user, { ip, via: "passkey" });
+    await clearChallenge();
+    return NextResponse.json({ error: "use_captivo" }, { status: 403 });
+  }
+  const emergency = verdict === "emergency";
+
   // The workspace's second-factor requirement. A passkey that verified the
   // person (PIN, fingerprint, face) is two factors; a bare possession is not.
   // There is no provider to ask again, so this is the final answer.
@@ -108,11 +124,25 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "revoked" }, { status: 403 });
   }
 
-  const token = await createSession(passkey.userId, { ...requestMeta(req), amr });
-  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
+  const token = await createSession(passkey.userId, { ...requestMeta(req), amr, emergency });
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds(emergency)));
   await clearChallenge();
 
-  return NextResponse.json({ ok: true });
+  if (emergency) {
+    const ip = requestMeta(req).ip ?? null;
+    await recordAdminAction({
+      actor: { id: passkey.user.id, email: passkey.user.email },
+      action: "auth.emergency_sign_in",
+      targetType: "user",
+      targetId: passkey.user.id,
+      summary: `Emergency sign-in by ${passkey.user.email} with the passkey "${passkey.label}": Captivo ID was bypassed`,
+      metadata: { passkeyId: passkey.id, amr },
+      clientIp: ip,
+    });
+    await mailOwnersAboutEmergency("used", passkey.user, passkey.label, ip);
+  }
+
+  return NextResponse.json(emergency ? { ok: true, emergency: true } : { ok: true });
 }
 
 export const POST = withTenantRoute(handler);

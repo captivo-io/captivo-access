@@ -26,6 +26,7 @@ import { IDP_TIMEOUT_MS } from "@/lib/auth/oidc";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { assertWithinLimit, LimitError } from "@/lib/tenant/envelope";
 import { revokeTickets } from "@/lib/gateway/ticket-revoke";
+import { freshAuthTime } from "@/lib/auth/id-linked";
 
 export const dynamic = "force-dynamic";
 
@@ -130,6 +131,10 @@ async function handler(req: NextRequest) {
     sub: typeof claims.sub === "string" ? claims.sub : null,
     sid: typeof claims.sid === "string" ? claims.sid : null,
     idToken: tokens.id_token,
+    // A fresh sign-in the console asked for (reauth): the provider's auth_time,
+    // when it is recent. Missing or stale, the sign-in still succeeds but does
+    // not count as fresh (turning on an emergency passkey asks again).
+    reauthAt: saved.reauth && cfg.isPlatform ? freshAuthTime((claims as { auth_time?: unknown }).auth_time, new Date()) : null,
   };
 
   // Remaining claim checks (azp/nonce/email_verified) + email extraction.
@@ -207,6 +212,7 @@ async function handler(req: NextRequest) {
       }
     }
     if (user.status !== "ACTIVE") return fail(req, "disabled");
+    user = await rememberCaptivoSub(user, idp);
     const sync = await syncUserAtLogin({
       id: user.id,
       email: user.email,
@@ -292,6 +298,7 @@ async function handler(req: NextRequest) {
             name: claims.name || email.split("@")[0],
             role: accessRoleForGrant(grant.role),
             centerRole: centerRoleOf(grant.role),
+            captivoSub: idp.idp === "captivo_id" ? idp.sub ?? null : null,
             status: "ACTIVE",
           },
         });
@@ -340,6 +347,7 @@ async function handler(req: NextRequest) {
         email: invite.email,
         name: invite.name || claims.name || email.split("@")[0],
         role: invite.role,
+        captivoSub: idp.idp === "captivo_id" ? idp.sub ?? null : null,
         status: "ACTIVE",
       },
     });
@@ -355,6 +363,19 @@ async function handler(req: NextRequest) {
   if (sync.deprovisioned) return fail(req, "revoked");
   await startSession(created.id, req, amr, idp);
   return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
+}
+
+/**
+ * A Captivo ID sign-in records the Captivo account it came with on the user
+ * (User.captivoSub): from then on the user has a Captivo identity, and on a
+ * workspace linked to an organisation signs in through Captivo ID rather than
+ * with a local passkey (lib/auth/id-linked.ts). Only for Captivo ID: a
+ * workspace's own provider says nothing about a Captivo account.
+ */
+async function rememberCaptivoSub<U extends { id: string; captivoSub: string | null }>(user: U, idp: IdpSignIn): Promise<U> {
+  if (idp.idp !== "captivo_id" || !idp.sub || user.captivoSub === idp.sub) return user;
+  await db.user.update({ where: { id: user.id }, data: { captivoSub: idp.sub } });
+  return { ...user, captivoSub: idp.sub };
 }
 
 // Waits on the customer's identity provider for the token exchange, so the tenant

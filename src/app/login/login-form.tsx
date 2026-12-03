@@ -6,6 +6,8 @@ import { BrandMark } from "@/components/brand";
 
 const GENERIC_ERROR = "No passkey found, or it could not be verified.";
 const CANCELLED = "Sign-in was cancelled. Try again, or sign in with Captivo.";
+/** A passkey of an account Captivo ID manages (lib/auth/id-linked.ts). */
+const USE_CAPTIVO = "Your account is managed by Captivo ID, so passkeys saved here no longer sign you in. Use Sign in with Captivo.";
 /** How long "You're in" stays before going on by itself. */
 const AUTO_MS = 2000;
 
@@ -35,6 +37,7 @@ export function LoginForm({
   const [state, setState] = useState<State>("start");
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
+  const [emergency, setEmergency] = useState(false);
   const cancelled = useRef(false);
 
   const step = state === "start" ? 1 : state === "wait" ? 2 : 3;
@@ -70,7 +73,9 @@ export function LoginForm({
       });
       const result = await verifyRes.json().catch(() => ({}));
       if (!verifyRes.ok || !result?.ok) {
-        setError(result?.error === "mfa_required"
+        setError(result?.error === "use_captivo"
+          ? USE_CAPTIVO
+          : result?.error === "mfa_required"
           ? "Your organization requires two-step verification. Use a passkey that asks for your PIN or fingerprint, or sign in with your identity provider."
           : result?.error === "revoked"
           ? "Your access has been revoked: you are no longer a member of an authorized directory group."
@@ -78,6 +83,7 @@ export function LoginForm({
         setState("start");
         return;
       }
+      setEmergency(result?.emergency === true);
 
       try {
         const g = await fetch("/api/access/my-grants");
@@ -117,8 +123,15 @@ export function LoginForm({
             <div className="authx-err" role="alert">
               <span>
                 {error ?? ssoError}
-                {error && error !== CANCELLED && <> <a href="/recover">Recover your account</a></>}
+                {error && error !== CANCELLED && error !== USE_CAPTIVO && <> <a href="/recover">Recover your account</a></>}
               </span>
+            </div>
+          )}
+          {error === USE_CAPTIVO && ssoEnabled && (
+            <div className="auth-actions">
+              <a className="btn primary btn-captivo" href={`/api/auth/oidc/start?returnTo=${encodeURIComponent(returnTo)}`}>
+                {ssoIsCaptivo && <BrandMark size={18} />} Sign in with Captivo
+              </a>
             </div>
           )}
           <div className="auth-actions">
@@ -157,7 +170,7 @@ export function LoginForm({
           <dl className="authx-facts">
             {me?.account && <div><dt>Account</dt><dd>{me.account}</dd></div>}
             {me?.workspace && <div><dt>Workspace</dt><dd className="mono">{me.workspace}</dd></div>}
-            <div><dt>Method</dt><dd>Passkey</dd></div>
+            <div><dt>Method</dt><dd>{emergency ? "Emergency passkey: Captivo ID was bypassed" : "Passkey"}</dd></div>
           </dl>
           <p className="authx-rec"><span className="rec-dot" aria-hidden="true" /> Sessions here may be recorded and audited.</p>
           <a className="btn primary btn-continue" href={next} style={{ ["--auto" as string]: `${AUTO_MS}ms` }}>

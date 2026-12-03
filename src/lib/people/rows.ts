@@ -25,6 +25,12 @@ export interface PersonRow {
   canDelete: boolean;
   /** Remove their passkeys and issue a one-time link for a new one. */
   canReset: boolean;
+  /**
+   * How they sign in on a workspace linked to Captivo ID (lib/auth/id-linked.ts):
+   * "captivo" through Captivo ID, "local" with a passkey here. Null where the
+   * workspace is not linked (self-hosted, its own provider): everyone is local.
+   */
+  account: "captivo" | "local" | null;
 }
 
 export type InviteState = "pending" | "used" | "expired";

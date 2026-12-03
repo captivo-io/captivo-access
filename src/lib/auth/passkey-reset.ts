@@ -12,10 +12,12 @@ import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 export function resetRefusal(
   actorId: string,
   target: { id: string; status: string; centerRole: string | null; role: Role },
+  /** Linked to Captivo ID (lib/auth/id-linked.ts): a new passkey would not sign them in. */
+  linked = false,
 ): string | null {
   if (target.id === actorId) return "cannot_reset_self";
   // Captivo ID members sign in through their organisation, not a passkey here.
-  if (target.centerRole) return "managed_by_center";
+  if (target.centerRole || linked) return "managed_by_center";
   if (target.role === "PLATFORM") return "not_found";
   if (target.status !== "ACTIVE") return "user_disabled";
   return null;

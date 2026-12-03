@@ -54,6 +54,16 @@ export function captivoAccountUrl(env: ServiceEnv = process.env as ServiceEnv): 
 }
 
 /**
+ * My security in the person's Captivo account (sign-in methods, two-step,
+ * passkeys, signed-in devices), or null when there is no centre. The same
+ * address as captivoAccountUrl, one page further.
+ */
+export function captivoSecurityUrl(env: ServiceEnv = process.env as ServiceEnv): string | null {
+  const account = captivoAccountUrl(env);
+  return account ? `${account}/security` : null;
+}
+
+/**
  * The centre's registration form with Access named as the product the person
  * came for. Null where there is no centre, so the local signup keeps serving.
  * Registration moved there on 2026-10-20: one form, one verification mail,

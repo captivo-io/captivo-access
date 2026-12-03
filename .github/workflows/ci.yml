@@ -129,6 +129,7 @@ jobs:
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/app/api/auth/oidc/start/route.scope.integration.test.ts
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/app/api/auth/logout/route.scope.integration.test.ts
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/app/api/auth/oidc/backchannel/route.scope.integration.test.ts
+      - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/app/api/auth/authentication/verify/route.scope.integration.test.ts
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run "src/app/api/gateway/[siteId]/consent/route.scope.integration.test.ts"
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/lib/settings/recording-mode.integration.test.ts
       - run: TEST_DATABASE_URL=$DB_URL npx vitest run src/app/api/internal/site/by-host/route.recording-mode.integration.test.ts

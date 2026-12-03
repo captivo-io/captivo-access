@@ -139,6 +139,15 @@ model User {
   // means the centre manages this user: role ceiling, removal and status
   // follow the centre (lib/auth/center-role.ts).
   centerRole              String?
+  /// The Captivo ID account (`sub`) this user last signed in with, set at
+  /// every Captivo ID sign-in. With centerRole it is what makes the user
+  /// "linked to Captivo ID" (lib/auth/id-linked.ts): on a workspace linked to
+  /// an organisation such a user signs in through Captivo ID, not with a local
+  /// passkey. Null for vendors and local accounts that never came through it.
+  captivoSub              String?
+  /// When local sign-in (passkeys, recovery app) was retired for this user
+  /// because Captivo ID manages them. Set once; the notice mail goes with it.
+  localSignInRetiredAt    DateTime?
   dbTickets               DbTicket[]
   /// Set on the identity an agent token acts as (src/lib/agent).
   agentTokens             ApiToken[] @relation("AgentIdentity")
@@ -164,6 +173,13 @@ model Passkey {
   /// bound to one device (a security key). Set at registration and refreshed at
   /// each sign-in; null for passkeys made before this column, until next use.
   backedUp     Boolean?
+  /// A workspace owner's emergency passkey (lib/auth/id-linked.ts): the one
+  /// local sign-in an owner linked to Captivo ID keeps for when Captivo ID is
+  /// unreachable. Off unless the owner turns it on, at most two per owner.
+  emergency    Boolean   @default(false)
+  /// Set when the passkey was disabled because Captivo ID manages its owner.
+  /// Kept, not deleted, so an owner can choose an emergency passkey from them.
+  disabledAt   DateTime?
 
   @@unique([tenantId, credentialId])
   @@index([userId])
@@ -178,6 +194,8 @@ model TotpSecret {
   secret      String // AES-256-GCM encrypted (crypto.ts)
   confirmedAt DateTime? // set once enrollment is verified
   lastUsedAt  DateTime? // last accepted recovery code: a code is good for one use
+  /// Set when recovery was disabled because Captivo ID manages the user.
+  disabledAt  DateTime?
 
   @@index([tenantId])
 }
@@ -283,6 +301,12 @@ model Session {
   /// domains: their cookie is on the deployment's COOKIE_DOMAIN and is moved
   /// to the workspace's own domain (lib/auth/session-cookie.ts).
   cookieDomain    String?
+  /// Signed in with an owner's emergency passkey while Captivo ID was
+  /// bypassed: lives at most an hour and the console says so on every page.
+  emergency       Boolean        @default(false)
+  /// When this Captivo ID sign-in was a fresh one asked for with
+  /// prompt=login (its auth_time). Turning on an emergency passkey needs it.
+  reauthAt        DateTime?
   devices         MobileDevice[]
   dbTickets       DbTicket[]
 
