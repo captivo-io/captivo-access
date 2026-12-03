@@ -204,8 +204,9 @@ func fakeShell(ch ssh.Channel, reqs <-chan *ssh.Request) {
 }
 
 type recRig struct {
+	ctrl    *fakeSSHCtrl
 	addr    string
-	tickets *sshTickets
+	tickets *ticketStore
 	hub     *SessionHub
 	audit   *AuditQueue
 	conn    *fakeSSHConnector
@@ -217,14 +218,15 @@ type recRig struct {
 func recordedJumpRig(t *testing.T, target sshTarget) *recRig {
 	t.Helper()
 	sess, fc := newFakeSSHConnector(t)
-	r := &recRig{tickets: newSSHTickets(), hub: NewSessionHub(), audit: NewAuditQueue(200), conn: fc, noted: make(chan string, 4), indexes: make(chan string, 200)}
+	r := &recRig{tickets: newTicketStore(), hub: NewSessionHub(), audit: NewAuditQueue(200), conn: fc, noted: make(chan string, 4), indexes: make(chan string, 200)}
 	key, err := loadOrCreateHostKey(filepath.Join(t.TempDir(), "host_key"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.key = key
+	r.ctrl = &fakeSSHCtrl{allow: true, recorded: &target}
 	d := sshJumpDeps{
-		ctrl: &fakeSSHCtrl{allow: true, recorded: &target}, hub: r.hub, audit: r.audit, tickets: r.tickets, now: time.Now,
+		ctrl: r.ctrl, hub: r.hub, audit: r.audit, tickets: r.tickets, now: time.Now,
 		dial: func(string, string) (net.Conn, error) {
 			t.Error("a recorded session must not be relayed raw")
 			return nil, io.EOF

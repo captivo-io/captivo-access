@@ -62,12 +62,21 @@ func (h *SessionHub) clearEnded(userID, siteID string) {
 // trusted client address the session was opened from.
 func (ls *liveSession) SetAuth(token, clientIP string) {
 	ls.mu.Lock()
-	ls.authToken, ls.clientIP = token, clientIP
+	ls.auth, ls.clientIP = signIn{Kind: signInSession, Token: token}, clientIP
+	ls.mu.Unlock()
+}
+
+// SetTicket binds a native session to the ticket that started it: the recheck
+// then checks that ticket's sign-in too, and revoking it ends the session.
+func (ls *liveSession) SetTicket(tk issuedTicket) {
+	ls.mu.Lock()
+	ls.ticket, ls.auth = &tk, tk.SignIn
 	ls.mu.Unlock()
 }
 
 type recheckTarget struct {
-	id, userID, siteID, token, clientIP string
+	id, userID, siteID, clientIP string
+	auth                         signIn
 }
 
 func (h *SessionHub) recheckTargets() []recheckTarget {
@@ -76,8 +85,28 @@ func (h *SessionHub) recheckTargets() []recheckTarget {
 	out := make([]recheckTarget, 0, len(h.m))
 	for _, ls := range h.m {
 		ls.mu.Lock()
-		if ls.authToken != "" || ls.native {
-			out = append(out, recheckTarget{ls.id, ls.userID, ls.siteID, ls.authToken, ls.clientIP})
+		if ls.auth.Token != "" || ls.native {
+			out = append(out, recheckTarget{id: ls.id, userID: ls.userID, siteID: ls.siteID, clientIP: ls.clientIP, auth: ls.auth})
+		}
+		ls.mu.Unlock()
+	}
+	return out
+}
+
+type ticketSession struct {
+	id, userID, siteID string
+	ticket             issuedTicket
+}
+
+// ticketSessions are the live sessions a ticket started (ticketauth.go).
+func (h *SessionHub) ticketSessions() []ticketSession {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []ticketSession
+	for _, ls := range h.m {
+		ls.mu.Lock()
+		if ls.ticket != nil {
+			out = append(out, ticketSession{id: ls.id, userID: ls.userID, siteID: ls.siteID, ticket: *ls.ticket})
 		}
 		ls.mu.Unlock()
 	}
@@ -86,7 +115,7 @@ func (h *SessionHub) recheckTargets() []recheckTarget {
 
 // accessChecker is the part of ControlClient a recheck uses.
 type accessChecker interface {
-	ResolveSession(token string) (userID, email string, err error)
+	signInChecker
 	CheckAccess(userID, siteID, clientIP string) (allow bool, reason string, err error)
 }
 
@@ -119,18 +148,13 @@ func watchWebSocket(w *watchedWS) (forget func()) {
 }
 
 // accessReason is "" while access holds, else why not; ok=false when the
-// control plane could not answer (nothing is ended on an outage). A native RDP
-// session has no sign-in token (the .rdp file carries a short-lived ticket, not
-// the browser session), so only the grant, the user and the allowlist apply.
-func accessReason(ctrl accessChecker, userID, siteID, token, clientIP string) (reason string, ok bool) {
-	if token != "" {
-		uid, _, err := ctrl.ResolveSession(token)
-		if err != nil {
-			return "", false
-		}
-		if uid == "" || uid != userID {
-			return "signed_out", true
-		}
+// control plane could not answer (nothing is ended on an outage). The sign-in
+// comes first: a browser session's own token, or for a native client (SSH
+// jump, native RDP) the sign-in its ticket was issued from (ticketauth.go).
+// Then the grant, the user and the allowlist.
+func accessReason(ctrl accessChecker, userID, siteID string, auth signIn, clientIP string) (reason string, ok bool) {
+	if reason, ok := signInReason(ctrl, userID, siteID, auth); !ok || reason != "" {
+		return reason, ok
 	}
 	allow, why, err := ctrl.CheckAccess(userID, siteID, clientIP)
 	if err != nil {
@@ -145,22 +169,30 @@ func accessReason(ctrl accessChecker, userID, siteID, token, clientIP string) (r
 	return why, true
 }
 
+// endByPolicy closes a live session that access no longer holds for, remembers
+// why for the user's page, and audits it as the console shows policy ends.
+func endByPolicy(hub *SessionHub, audit *AuditQueue, id, userID, siteID, reason string) bool {
+	hub.noteEnded(userID, siteID, reason)
+	if !hub.Terminate(id) {
+		return false
+	}
+	log.Printf("policy-recheck: session %s site=%s user=%s ended: %s", id, siteID, userID, reason)
+	if audit != nil {
+		r, _ := http.NewRequest(http.MethodGet, "http://dataplane/policy-recheck", nil)
+		audit.Enqueue(auditEvent("DENY", "session_end_policy "+strings.ReplaceAll(reason, " ", "_"), userID, siteID, "", r, http.StatusForbidden, 0))
+	}
+	return true
+}
+
 // recheckOnce ends every session whose access no longer holds. A control
 // plane that cannot be reached ends nothing: an outage must not cut sessions.
 func recheckOnce(ctrl accessChecker, hub *SessionHub, audit *AuditQueue) {
 	for _, t := range hub.recheckTargets() {
-		reason, ok := accessReason(ctrl, t.userID, t.siteID, t.token, t.clientIP)
+		reason, ok := accessReason(ctrl, t.userID, t.siteID, t.auth, t.clientIP)
 		if !ok || reason == "" {
 			continue
 		}
-		hub.noteEnded(t.userID, t.siteID, reason)
-		if hub.Terminate(t.id) {
-			log.Printf("policy-recheck: session %s site=%s user=%s ended: %s", t.id, t.siteID, t.userID, reason)
-			if audit != nil {
-				r, _ := http.NewRequest(http.MethodGet, "http://dataplane/policy-recheck", nil)
-				audit.Enqueue(auditEvent("DENY", "session_end_policy "+strings.ReplaceAll(reason, " ", "_"), t.userID, t.siteID, "", r, http.StatusForbidden, 0))
-			}
-		}
+		endByPolicy(hub, audit, t.id, t.userID, t.siteID, reason)
 	}
 }
 
@@ -172,7 +204,7 @@ func recheckWebSockets(ctrl accessChecker, audit *AuditQueue) {
 	}
 	webSockets.Unlock()
 	for _, w := range list {
-		reason, ok := accessReason(ctrl, w.userID, w.siteID, w.token, w.clientIP)
+		reason, ok := accessReason(ctrl, w.userID, w.siteID, signIn{Kind: signInSession, Token: w.token}, w.clientIP)
 		if !ok || reason == "" {
 			continue
 		}

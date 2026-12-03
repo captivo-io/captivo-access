@@ -15,6 +15,7 @@ import (
 )
 
 type fakeSSHCtrl struct {
+	fakeSignIns
 	allow  bool
 	native error
 	// A connector-group resource: its members, and how the dataplane picks.
@@ -48,9 +49,9 @@ func (f *fakeSSHCtrl) NativeSshTarget(userID, siteID string) (sshTarget, error) 
 }
 
 // jumpRig starts a jump host on a loopback port whose "connector" is an echo server.
-func jumpRig(t *testing.T, ctrl *fakeSSHCtrl) (addr string, tickets *sshTickets, hub *SessionHub, audit *AuditQueue, dialed *[]string) {
+func jumpRig(t *testing.T, ctrl *fakeSSHCtrl) (addr string, tickets *ticketStore, hub *SessionHub, audit *AuditQueue, dialed *[]string) {
 	t.Helper()
-	tickets = newSSHTickets()
+	tickets = newTicketStore()
 	hub = NewSessionHub()
 	audit = NewAuditQueue(100)
 	var targets []string
@@ -80,8 +81,9 @@ func dialJump(addr, user string) (*ssh.Client, error) {
 	return ssh.Dial("tcp", addr, &ssh.ClientConfig{User: user, HostKeyCallback: ssh.InsecureIgnoreHostKey(), Timeout: 5 * time.Second})
 }
 
-func addTicket(tk *sshTickets, code string) {
-	tk.Add(sshTicket{Code: code, TenantID: "t1", SiteID: "s1", UserID: "u1", Exp: time.Now().Add(time.Minute)})
+// addTicket registers a command for u1, issued from u1's console sign-in "tok-u1".
+func addTicket(tk *ticketStore, code string) {
+	tk.Add(issuedTicket{Code: code, TenantID: "t1", SiteID: "s1", UserID: "u1", SignIn: signIn{Kind: signInSession, Token: "tok-u1", ID: "sess-u1"}, Exp: time.Now().Add(time.Minute)})
 }
 
 func TestSSHJumpRelaysToTheResource(t *testing.T) {
@@ -127,7 +129,7 @@ func TestSSHJumpRelaysToTheResource(t *testing.T) {
 
 func TestSSHJumpRefusesAnUnknownTicket(t *testing.T) {
 	addr, tickets, _, _, _ := jumpRig(t, &fakeSSHCtrl{allow: true})
-	tickets.Add(sshTicket{Code: "expired00000", SiteID: "s1", UserID: "u1", Exp: time.Now().Add(-time.Second)})
+	tickets.Add(issuedTicket{Code: "expired00000", SiteID: "s1", UserID: "u1", SignIn: signIn{Kind: signInSession, Token: "tok-u1", ID: "sess-u1"}, Exp: time.Now().Add(-time.Second)})
 	for _, user := range []string{"nope00000000", "expired00000"} {
 		if c, err := dialJump(addr, user); err == nil {
 			c.Close()
@@ -233,7 +235,7 @@ func TestSSHHostKeySurvivesARestart(t *testing.T) {
 }
 
 func TestSSHTicketEndpoint(t *testing.T) {
-	tickets := newSSHTickets()
+	tickets := newTicketStore()
 	h := serveSSHTicket(sshJumpInfo{Enabled: true, Fingerprint: "SHA256:x"}, tickets, "s")
 	post := func(secret, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/ssh-ticket", strings.NewReader(body))
@@ -246,12 +248,25 @@ func TestSSHTicketEndpoint(t *testing.T) {
 		t.Fatalf("code %d", w.Code)
 	}
 	// A ticket asked to live an hour still starts connections for two minutes at most.
-	w := post("s", `{"code":"abcdefghjk23","tenantId":"t","siteId":"s1","userId":"u1","expiresAt":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`)
+	w := post("s", `{"code":"abcdefghjk23","tenantId":"t","siteId":"s1","userId":"u1","sessionToken":"tok-u1","sessionId":"sess-u1","expiresAt":"`+time.Now().Add(time.Hour).Format(time.RFC3339)+`"}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"fingerprint":"SHA256:x"`) {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	if _, ok := tickets.Get("abcdefghjk23", time.Now().Add(sshTicketMaxAge+time.Second)); ok {
-		t.Fatal("ticket outlived its two minutes")
+	if tk, why := tickets.Lookup("abcdefghjk23", time.Now()); why != "" || tk.SignIn != (signIn{Kind: signInSession, Token: "tok-u1", ID: "sess-u1"}) {
+		t.Fatalf("registered %+v %q", tk, why)
+	}
+	if _, why := tickets.Lookup("abcdefghjk23", time.Now().Add(sshTicketMaxAge+time.Second)); why != ticketExpired {
+		t.Fatalf("ticket outlived its two minutes: %q", why)
+	}
+	// A ticket must name the sign-in it was asked from.
+	for _, body := range []string{
+		`{"code":"abcdefghjk24","tenantId":"t","siteId":"s1","userId":"u1"}`,
+		`{"code":"abcdefghjk24","tenantId":"t","siteId":"s1","userId":"u1","sessionToken":"tok-u1"}`,
+		`{"code":"abcdefghjk24","tenantId":"t","siteId":"s1","userId":"u1","sessionToken":"tok-u1","sessionId":"x","agentToken":"a","agentTokenId":"y"}`,
+	} {
+		if w := post("s", body); w.Code != 400 || !strings.Contains(w.Body.String(), "no_sign_in") {
+			t.Fatalf("%s: %d %s", body, w.Code, w.Body.String())
+		}
 	}
 	if w := post("s", `{"code":"short","tenantId":"t","siteId":"s1","userId":"u1"}`); w.Code != 400 {
 		t.Fatalf("short code accepted: %d", w.Code)

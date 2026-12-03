@@ -64,6 +64,7 @@ func clientChannelCreate(server string, port uint16) []byte {
 }
 
 type fakeRdpAuth struct {
+	fakeSignIns
 	allow  bool
 	target rdpTarget
 	err    error
@@ -87,10 +88,11 @@ func (m rdgMethod) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type gwHarness struct {
-	srv    *httptest.Server
-	hub    *SessionHub
-	audit  *AuditQueue
-	dialed chan string
+	srv     *httptest.Server
+	hub     *SessionHub
+	audit   *AuditQueue
+	dialed  chan string
+	tickets *ticketStore
 }
 
 func newGwHarness(t *testing.T, auth *fakeRdpAuth) *gwHarness {
@@ -109,9 +111,11 @@ func newGwHarness(t *testing.T, auth *fakeRdpAuth) *gwHarness {
 			go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
 		}
 	}()
-	h := &gwHarness{hub: NewSessionHub(), audit: NewAuditQueue(100), dialed: make(chan string, 4)}
+	h := &gwHarness{hub: NewSessionHub(), audit: NewAuditQueue(100), dialed: make(chan string, 4), tickets: newTicketStore()}
+	// goodTicket's registration: downloaded from u1's console sign-in.
+	h.tickets.Add(issuedTicket{Code: rdpBindingKey("ab"), TenantID: "t1", SiteID: "site1", UserID: "u1", SignIn: signIn{Kind: signInSession, Token: "tok-u1", ID: "sess-u1"}, Exp: time.Now().Add(time.Minute)})
 	deps := rdpgwDeps{
-		secret: "s3cret", ctrl: auth, hub: h.hub, audit: h.audit, now: time.Now,
+		secret: "s3cret", ctrl: auth, hub: h.hub, audit: h.audit, now: time.Now, tickets: h.tickets,
 		dial: func(connectorID, target string) (net.Conn, error) {
 			h.dialed <- connectorID + " " + target
 			if connectorID == "offline" {

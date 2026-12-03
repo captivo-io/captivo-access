@@ -85,16 +85,18 @@ func (c *ControlClient) ReportRecordings(connectorID string, items []tunnel.RecR
 }
 
 // ResolveSession exchanges a browser session token for the userId/email it
-// belongs to. A non-200 response (no such session, or an expired/invalid
-// token) is not treated as an error: it simply means "no session", and the
-// caller should treat the request as unauthenticated.
+// belongs to. A 4xx response (no such session, or an expired/invalid token)
+// is not treated as an error: it simply means "no session", and the caller
+// should treat the request as unauthenticated.
 func (c *ControlClient) ResolveSession(token string) (userID, email string, err error) {
 	var out struct {
 		UserID string `json:"userId"`
 		Email  string `json:"email"`
 	}
 	if err := c.post("/api/internal/session/resolve", map[string]string{"token": token}, &out); err != nil {
-		if isHTTPStatus(err) {
+		// A 5xx is the manager failing, not an answer: the recheck must not
+		// end sessions on it.
+		if isRefusal(err) {
 			return "", "", nil
 		}
 		return "", "", err
@@ -116,6 +118,22 @@ func (c *ControlClient) ResolveAgent(token, siteID string) (userID, email string
 		return "", "", err
 	}
 	return out.UserID, out.Email, nil
+}
+
+// ResolveAgentNative says who an agent token is when it asked for a native
+// client's ticket (SSH jump, native RDP) on siteID: the token's identity while
+// it is live and may use the resource, else "".
+func (c *ControlClient) ResolveAgentNative(token, siteID string) (userID string, err error) {
+	var out struct {
+		UserID string `json:"userId"`
+	}
+	if err := c.post("/api/internal/agent/resolve", map[string]any{"token": token, "siteId": siteID, "native": true}, &out); err != nil {
+		if isRefusal(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	return out.UserID, nil
 }
 
 // ViewAuthz asks the manager whether a user may watch the live session on siteID:
@@ -456,6 +474,13 @@ func (c *ControlClient) SendAudit(events []AuditEvent) error {
 func isHTTPStatus(err error) bool {
 	_, ok := err.(*httpError)
 	return ok
+}
+
+// isRefusal is a 4xx answer: the manager looked and said no. A 5xx is the
+// manager failing, which callers that end sessions must treat as no answer.
+func isRefusal(err error) bool {
+	h, ok := err.(*httpError)
+	return ok && h.code >= 400 && h.code < 500
 }
 
 func (c *ControlClient) post(path string, body any, out any) error {

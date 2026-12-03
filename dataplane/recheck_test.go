@@ -19,6 +19,13 @@ func (f *fakeAccess) ResolveSession(token string) (string, string, error) {
 	return f.users[token], "", nil
 }
 
+func (f *fakeAccess) ResolveAgentNative(token, siteID string) (string, error) {
+	if f.outage {
+		return "", errors.New("unreachable")
+	}
+	return f.users[token], nil
+}
+
 func (f *fakeAccess) CheckAccess(userID, siteID, clientIP string) (bool, string, error) {
 	if f.outage {
 		return false, "", errors.New("unreachable")
