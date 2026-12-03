@@ -4,6 +4,7 @@ import path from "node:path";
 
 const GO = readFileSync(path.join(__dirname, "page.tsx"), "utf-8");
 const TOPNAV = readFileSync(path.join(__dirname, "..", "_shell", "sidebar.tsx"), "utf-8");
+const ITEMS = readFileSync(path.join(__dirname, "..", "..", "..", "lib", "products", "switcher-items.ts"), "utf-8");
 
 /**
  * Captivo remembers which product a person last entered, so a sign-in with no
@@ -14,7 +15,7 @@ const TOPNAV = readFileSync(path.join(__dirname, "..", "_shell", "sidebar.tsx"),
  */
 describe("leaving through the switcher records the choice", () => {
   it("the switcher links to the recording route, not straight to the other host", () => {
-    expect(TOPNAV).toMatch(/href="\/go"/);
+    expect(ITEMS).toMatch(/product: "PORTAL", [^\n]*href: "\/go"/);
     expect(TOPNAV).not.toMatch(/href=\{p\.href\}/);
   });
 

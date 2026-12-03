@@ -35,10 +35,11 @@ describe("the switcher is wired into the console", () => {
     expect(body).toContain("getProductMenu()");
   });
 
-  it("the nav lists only the menu's other products, so an empty menu adds none", () => {
+  it("the nav builds its rows from the shared item list, so an empty menu adds no Portal row", () => {
     // Self-hosted, no organisation, a silent centre and a single-product
-    // organisation all arrive as an empty list.
-    expect(NAV).toMatch(/products\.filter\(\(p\) => p\.state !== "current"\)\.map/);
+    // organisation all arrive as an empty list; switcherItems() then lists
+    // Access (and Captivo ID where there is a centre) only.
+    expect(NAV).toMatch(/switcherItems\(products, accountUrl\)\.map/);
   });
 
   it("the nav reuses the existing menu machinery rather than a second one", () => {
@@ -49,5 +50,38 @@ describe("the switcher is wired into the console", () => {
 
   it("a product that needs setup is labelled, not just styled", () => {
     expect(NAV).toMatch(/Needs setup/);
+  });
+});
+
+describe("the switcher sits in one place and stays in the tab", () => {
+  const SHELL = ["app-header.tsx", "shell.tsx", "sidebar.tsx"].map((f) => read(f)).join("\n");
+  const PLATFORM = read("..", "..", "(platform)", "_shell", "platform-nav.tsx");
+
+  it("appears exactly once, in the sidebar header", () => {
+    expect(SHELL.match(/sb-pop-products/g)).toHaveLength(1);
+    expect(SHELL.match(/className="sb-product"/g)).toHaveLength(1);
+    expect(read("app-header.tsx")).not.toMatch(/switchProductOnClick|Switch product|\/go"/);
+    expect(PLATFORM).not.toMatch(/switchProductOnClick|Switch product|Captivo Portal|Captivo ID/);
+  });
+
+  it("the header is a menu button and the popover is headed Switch product", () => {
+    expect(NAV).toMatch(/className="sb-product"\s+aria-haspopup="menu"\s+aria-expanded=/);
+    expect(NAV).toContain(">Switch product<");
+  });
+
+  it("no product link opens a new tab or carries an external-link icon", () => {
+    expect(NAV).not.toContain('target="_blank"');
+    expect(NAV).not.toMatch(/name="ext"/);
+    expect(read("..", "settings", "preferences", "preferences-view.tsx")).not.toContain('target="_blank"');
+  });
+
+  it("every product link goes through the transition", () => {
+    expect(NAV.match(/switchProductOnClick\(e, /g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("the keyboard opens it onto the first item and Escape returns to the header", () => {
+    expect(NAV).toMatch(/e\.key !== "Enter" && e\.key !== " "/);
+    expect(NAV).toMatch(/productBtnRef\.current\?\.focus\(\)/);
+    expect(NAV).toMatch(/"ArrowDown", "ArrowUp", "Home", "End"/);
   });
 });
