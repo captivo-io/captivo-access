@@ -14,9 +14,14 @@ vi.mock("@/lib/auth/session", () => ({
   getSessionUser: (...a: unknown[]) => getSessionUser(...a),
   destroySession: (...a: unknown[]) => destroySession(...a),
 }));
-vi.mock("@/lib/db", () => ({ db: { session: { findFirst: vi.fn(async () => ({ amr: ["mfa"] })) } } }));
+const WEB = { amr: ["mfa"], idp: "captivo_id", idpIssuer: "https://id.example", idpSub: "acc_1", idpSid: "sid_phone" };
+const webRow = { value: WEB as Record<string, unknown> | null };
+vi.mock("@/lib/db", () => ({ db: { session: { findFirst: vi.fn(async () => webRow.value) } } }));
 const issueMobileCode = vi.fn<(...a: unknown[]) => Promise<string>>(async () => "CODE");
-vi.mock("@/lib/mobile/session", () => ({ issueMobileCode: (...a: unknown[]) => issueMobileCode(...a) }));
+vi.mock("@/lib/mobile/session", async (orig) => ({
+  ...(await orig<typeof import("@/lib/mobile/session")>()),
+  issueMobileCode: (...a: unknown[]) => issueMobileCode(...a),
+}));
 let tenant = "acme";
 vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => tenant }));
 
@@ -34,6 +39,7 @@ beforeEach(() => {
   jar.set("ca_mobile_handoff", signHandoff(challenge));
   jar.set("ca_session", "web-token");
   getSessionUser.mockResolvedValue({ id: "u1", role: "ADMIN" });
+  webRow.value = WEB;
   tenant = "acme";
 });
 
@@ -41,11 +47,17 @@ describe("GET /api/mobile/auth/finish", () => {
   it("hands the app a code bound to its challenge and leaves no browser session behind", async () => {
     const res = await GET(req());
     expect(location(res)).toBe("captivo://auth/access?code=CODE");
-    expect(issueMobileCode).toHaveBeenCalledWith("u1", challenge, expect.objectContaining({ amr: ["mfa"] }));
+    expect(issueMobileCode).toHaveBeenCalledWith("u1", challenge, expect.objectContaining({ amr: ["mfa"], from: { idp: "captivo_id", idpIssuer: "https://id.example", idpSub: "acc_1", idpSid: "sid_phone" } }));
     expect(destroySession).toHaveBeenCalledWith("web-token", "session_ended");
     expect(jar.has("ca_session")).toBe(false);
     expect(set).toHaveBeenCalledWith("ca_session", "", expect.objectContaining({ maxAge: 0, domain: ".acme.cloud.example" }));
     expect(jar.has("ca_mobile_handoff")).toBe(false);
+  });
+
+  it("a Captivo ID browser sign-in that does not name its Captivo ID session is not handed to the app", async () => {
+    webRow.value = { ...WEB, idpSid: null };
+    expect(location(await GET(req()))).toBe("captivo://auth/access?error=signin");
+    expect(issueMobileCode).not.toHaveBeenCalled();
   });
 
   it("without the hand-off cookie there is no code", async () => {

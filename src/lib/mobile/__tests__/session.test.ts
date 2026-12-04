@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-type Row = { id: string; userId: string; tokenHash: string; mobile: boolean; mobileChallenge: string | null; expiresAt: Date; lastSeenAt: Date; user: { id: string; status: string; role: string } };
+type Row = { id: string; userId: string; tokenHash: string; mobile: boolean; mobileChallenge: string | null; mobileVia?: string | null; idp?: string | null; idpSid?: string | null; expiresAt: Date; lastSeenAt: Date; user: { id: string; status: string; role: string } };
 let rows: Row[] = [];
 const sha = (t: string) => createHash("sha256").update(t).digest("hex");
 const match = (r: Row, w: Record<string, unknown>) =>
@@ -31,7 +31,10 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { issueMobileCode, redeemMobileCode, mobileSessionFromRequest } from "../session";
+import { issueMobileCode, redeemMobileCode, mobileSessionFromRequest, reachableFrom } from "../session";
+
+const CAPTIVO = { idp: "captivo_id", idpIssuer: "https://id.example", idpSub: "acc_1", idpSid: "sid_phone" };
+const LOCAL = { idp: null, idpIssuer: null, idpSub: null, idpSid: null };
 
 const verifier = "v".repeat(64);
 const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -41,7 +44,7 @@ beforeEach(() => { rows = []; });
 
 describe("app sign-in codes and tokens", () => {
   it("a code is redeemed once, for a token that is not the code", async () => {
-    const code = await issueMobileCode("u1", challenge, { amr: ["mfa"] });
+    const code = await issueMobileCode("u1", challenge, { amr: ["mfa"], from: CAPTIVO });
     const first = await redeemMobileCode(code, verifier, "iPhone");
     expect(first?.userId).toBe("u1");
     expect(first?.token).not.toBe(code);
@@ -53,20 +56,20 @@ describe("app sign-in codes and tokens", () => {
   });
 
   it("a wrong verifier burns the code", async () => {
-    const code = await issueMobileCode("u1", challenge, { amr: [] });
+    const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
     expect(await redeemMobileCode(code, "w".repeat(64))).toBeNull();
     expect(rows).toHaveLength(0);
     expect(await redeemMobileCode(code, verifier)).toBeNull();
   });
 
   it("an expired code is refused", async () => {
-    const code = await issueMobileCode("u1", challenge, { amr: [] });
+    const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
     rows[0].expiresAt = new Date(Date.now() - 1000);
     expect(await redeemMobileCode(code, verifier)).toBeNull();
   });
 
   it("the code itself is never a bearer, the token is", async () => {
-    const code = await issueMobileCode("u1", challenge, { amr: [] });
+    const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
     expect(await mobileSessionFromRequest(bearer(code))).toBeNull();
     const { token } = (await redeemMobileCode(code, verifier))!;
     expect((await mobileSessionFromRequest(bearer(token)))?.user.id).toBe("u1");
@@ -78,8 +81,30 @@ describe("app sign-in codes and tokens", () => {
     expect(await mobileSessionFromRequest(bearer(web))).toBeNull();
   });
 
+  it("the app's sign-in keeps the provider session it was handed from, so a back-channel logout naming it ends the app too", async () => {
+    const code = await issueMobileCode("u1", challenge, { amr: ["mfa"], from: CAPTIVO });
+    await redeemMobileCode(code, verifier, "iPhone");
+    expect(rows[0]).toMatchObject({ mobileVia: "captivo_id", idp: "captivo_id", idpIssuer: "https://id.example", idpSub: "acc_1", idpSid: "sid_phone" });
+    const local = await issueMobileCode("u1", challenge, { amr: ["passkey"], from: LOCAL });
+    await redeemMobileCode(local, verifier);
+    expect(rows[1]).toMatchObject({ mobileVia: "local", idp: null, idpSid: null });
+  });
+
+  it("an app sign-in from before 2.95.0, or a Captivo ID one without its sid, opens nothing", async () => {
+    const legacy = "l".repeat(43);
+    rows.push({ id: "old", userId: "u1", tokenHash: sha(legacy), mobile: true, mobileChallenge: null, mobileVia: null, expiresAt: new Date(Date.now() + 3600e3), lastSeenAt: new Date(), user: { id: "u1", status: "ACTIVE", role: "ADMIN" } });
+    expect(await mobileSessionFromRequest(bearer(legacy))).toBeNull();
+    const noSid = "n".repeat(43);
+    rows.push({ id: "nosid", userId: "u1", tokenHash: sha(noSid), mobile: true, mobileChallenge: null, mobileVia: "captivo_id", idp: "captivo_id", idpSid: null, expiresAt: new Date(Date.now() + 3600e3), lastSeenAt: new Date(), user: { id: "u1", status: "ACTIVE", role: "ADMIN" } });
+    expect(await mobileSessionFromRequest(bearer(noSid))).toBeNull();
+    expect(reachableFrom(CAPTIVO)).toBe(true);
+    expect(reachableFrom(LOCAL)).toBe(true);
+    expect(reachableFrom({ ...CAPTIVO, idpSid: null })).toBe(false);
+    expect(reachableFrom({ ...CAPTIVO, idp: "oidc", idpSid: null })).toBe(true);
+  });
+
   it("a disabled person's token stops working", async () => {
-    const code = await issueMobileCode("u1", challenge, { amr: [] });
+    const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
     const { token } = (await redeemMobileCode(code, verifier))!;
     rows[0].user.status = "DISABLED";
     expect(await mobileSessionFromRequest(bearer(token))).toBeNull();

@@ -19,11 +19,32 @@ const CODE_TTL_MS = 2 * 60 * 1000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A one-time code for the app, bound to its PKCE challenge. */
+/** The identity provider side of the console sign-in an app sign-in is handed over from. */
+export interface HandedFrom {
+  idp: string | null;
+  idpIssuer: string | null;
+  idpSub: string | null;
+  idpSid: string | null;
+}
+
+/**
+ * A provider sign-in the app may be handed: a Captivo ID one must name its
+ * Captivo ID session (`sid`), or closing that device at Captivo ID could not
+ * reach the app. Pure.
+ */
+export function reachableFrom(from: HandedFrom): boolean {
+  return from.idp !== "captivo_id" || !!from.idpSid;
+}
+
+/**
+ * A one-time code for the app, bound to its PKCE challenge. The app's sign-in
+ * keeps the provider sign-in it came from (Session.mobileVia): the
+ * back-channel logout that names that provider session ends the app's too.
+ */
 export async function issueMobileCode(
   userId: string,
   challenge: string,
-  meta: { amr: string[]; userAgent?: string | null; ip?: string | null },
+  meta: { amr: string[]; userAgent?: string | null; ip?: string | null; from: HandedFrom },
 ): Promise<string> {
   const code = generateToken();
   await db.session.create({
@@ -33,6 +54,11 @@ export async function issueMobileCode(
       expiresAt: new Date(Date.now() + CODE_TTL_MS),
       mobile: true,
       mobileChallenge: challenge,
+      mobileVia: meta.from.idp ?? "local",
+      idp: meta.from.idp,
+      idpIssuer: meta.from.idpIssuer,
+      idpSub: meta.from.idpSub,
+      idpSid: meta.from.idpSid,
       amr: meta.amr,
       userAgent: meta.userAgent ?? null,
       ip: meta.ip ?? null,
@@ -90,6 +116,10 @@ export async function mobileSessionFromRequest(req: Request) {
     include: { user: true },
   });
   if (!s || s.expiresAt < new Date() || s.user.status !== "ACTIVE") return null;
+  // From before 2.95.0 (no record of the sign-in it came from), or a Captivo
+  // ID one that does not name its session: closing its device at Captivo ID
+  // could not reach it, so it opens nothing and the app signs in again.
+  if (!s.mobileVia || !reachableFrom(s)) return null;
   await db.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
   return { sessionId: s.id, user: s.user };
 }
