@@ -136,6 +136,11 @@ export async function getSessionUser(token: string) {
   if (!s || s.expiresAt < new Date()) return null;
   // An app token is a bearer for /api/mobile only (lib/mobile/session.ts).
   if (s.mobile) return null;
+  // A Captivo ID sign-in that does not name its Captivo ID session (made
+  // before back-channel logout) cannot be ended one device at a time from
+  // Captivo ID, so it is not a session; prisma/rls/legacy-sign-ins.sql
+  // removes such rows at the 2.95.0 migration.
+  if (s.idp === "captivo_id" && !s.idpSid) return null;
   if (s.user.status !== "ACTIVE") return null;
   // Idle timeout: lastSeenAt is the previous request's time, so this measures
   // true inactivity. Covers both console + vendor sessions (shared function).

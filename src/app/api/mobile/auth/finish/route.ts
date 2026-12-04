@@ -6,7 +6,7 @@ import { currentSessionToken, destroySession, getSessionUser, sessionCookieSetOp
 import { sha256 } from "@/lib/auth/tokens";
 import { appRedirect, HANDOFF_COOKIE, HANDOFF_PATH, readHandoff } from "@/lib/mobile/handoff";
 import { mobileCan } from "@/lib/mobile/route";
-import { issueMobileCode } from "@/lib/mobile/session";
+import { issueMobileCode, reachableFrom } from "@/lib/mobile/session";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 
@@ -29,7 +29,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
 
   // The browser session only carried this sign-in to here; it is not left
   // behind in the phone's browser.
-  const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true } });
+  const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true, idp: true, idpIssuer: true, idpSub: true, idpSid: true } });
   await destroySession(token, "session_ended");
   // Deleted on the Domain it was set with (this host's scope, lib/auth/session-cookie.ts).
   jar.set(SESSION_COOKIE, "", await sessionCookieSetOptions(0));
@@ -40,10 +40,15 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
     return NextResponse.redirect(appRedirect({ error: "not_admin" }));
   }
 
+  // The app's sign-in belongs to the provider session this browser signed in
+  // with: closing that device at Captivo ID (back-channel logout) ends it.
+  const from = { idp: web?.idp ?? null, idpIssuer: web?.idpIssuer ?? null, idpSub: web?.idpSub ?? null, idpSid: web?.idpSid ?? null };
+  if (!web || !reachableFrom(from)) return NextResponse.redirect(appRedirect({ error: "signin" }));
   const code = await issueMobileCode(user.id, challenge, {
-    amr: web?.amr ?? [],
+    amr: web.amr,
     userAgent: "Captivo Admin app",
     ip: clientIp(req.headers) ?? null,
+    from,
   });
   return NextResponse.redirect(appRedirect({ code }));
 });

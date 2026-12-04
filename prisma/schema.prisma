@@ -283,6 +283,13 @@ model Session {
   /// Set while the row is only a one-time hand-off code waiting for the app's
   /// PKCE verifier; the code is the token until redeemed. Null once live.
   mobileChallenge String?
+  /// An app sign-in: how the console sign-in it was handed over from was made,
+  /// "captivo_id", "oidc" or "local" (passkey). Its idp, idpIssuer, idpSub and
+  /// idpSid are copied from that sign-in, so a back-channel logout that ends
+  /// the provider session on that phone ends the app's sign-in too. Null on
+  /// app sign-ins from before 2.95.0, which prisma/rls/legacy-sign-ins.sql
+  /// removes and lib/mobile/session.ts refuses.
+  mobileVia       String?
   /// The identity provider this sign-in came through: "captivo_id" (the
   /// platform's own, Captivo ID) or "oidc" (the workspace's own provider).
   /// Null for a passkey, a support session or a row from before this column.

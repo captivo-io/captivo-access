@@ -39,6 +39,15 @@ describe("console sessions and app sign-ins stay apart", () => {
     expect((await getSessionUser("web-token"))?.id).toBe("u1");
   });
 
+  it("a Captivo ID console sign-in without its sid (from before back-channel logout) is not a session; with it, it is", async () => {
+    findFirst.mockResolvedValue({ id: "s1", mobile: false, idp: "captivo_id", idpSid: null, expiresAt: new Date(Date.now() + 3600e3), lastSeenAt: new Date(), user: { id: "u1", status: "ACTIVE" } });
+    expect(await getSessionUser("web-token")).toBeNull();
+    findFirst.mockResolvedValue({ id: "s1", mobile: false, idp: "captivo_id", idpSid: "sid_A", expiresAt: new Date(Date.now() + 3600e3), lastSeenAt: new Date(), user: { id: "u1", status: "ACTIVE" } });
+    expect((await getSessionUser("web-token"))?.id).toBe("u1");
+    findFirst.mockResolvedValue({ id: "s1", mobile: false, idp: "oidc", idpSid: null, expiresAt: new Date(Date.now() + 3600e3), lastSeenAt: new Date(), user: { id: "u1", status: "ACTIVE" } });
+    expect((await getSessionUser("web-token"))?.id).toBe("u1");
+  });
+
   it("the concurrent-session cap does not count the phone", async () => {
     findMany.mockResolvedValue([]);
     await createSession("u1");

@@ -1133,9 +1133,27 @@ nothing matched: it was already signed out), `400 {"error":"invalid_request"}`
 for a token that fails a check, `503` when the provider's discovery or keys
 cannot be read (the provider may retry), `404` on a console with no provider
 at all (self-hosted without its own); always `Cache-Control: no-store`.
-Captivo ID keeps sending its older email-keyed notice (`POST
-/api/center/membership {"signOut": true}`, every sign-in of the person) as a
-fallback for one release; ending a sign-in twice is harmless.
+The Captivo Admin app's sign-in on a phone (`Session.mobile`) is handed over
+from the console sign-in the phone's browser made, and keeps that sign-in's
+`idp`, `idpIssuer`, `idpSub` and `idpSid` (`Session.mobileVia` says from which
+kind: `captivo_id`, `oidc` or `local`), so the same token ends it: closing the
+phone's session on My security signs the app out. A Captivo ID browser sign-in
+without a `sid` is not handed to the app.
+
+Closing one device is per `sid` only. Captivo ID still sends the person-keyed
+notice (`POST /api/center/membership {"signOut": true}`, every sign-in of the
+person, app included) when every session of the person ends (a password change
+or reset, a disabled or removed account), and to one console when back-channel
+could not end a sign-in there (no record of it at Captivo ID, a refused token,
+or one not delivered); ending a sign-in twice is harmless.
+
+**Sign-ins from before per-device sign-out (2.95.0).** A Captivo ID console
+sign-in without `idpSid` (made before 2.94.0) and an app sign-in without
+`mobileVia` (made before 2.95.0) cannot be ended one device at a time. The
+migration removes them (`prisma/rls/legacy-sign-ins.sql`, after `db push`;
+agent ticket carriers, user agent `agent-api`, stay), and `getSessionUser` /
+`mobileSessionFromRequest` refuse them, so the people concerned sign in once
+more.
 
 The workspace's own provider may use the same route: a token whose `iss` is
 the workspace's configured (enabled) provider is checked against that

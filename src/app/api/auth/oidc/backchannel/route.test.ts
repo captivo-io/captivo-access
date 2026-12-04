@@ -5,7 +5,7 @@ import { exportJWK, generateKeyPair, SignJWT, type JWK, type CryptoKey } from "j
 // checks, the replay cache, which sign-ins end (by sid, by sub), what ending
 // them does, and the self-hosted answer.
 
-type Row = { id: string; tokenHash: string; userId: string; idp: string | null; idpIssuer: string | null; idpSub: string | null; idpSid: string | null };
+type Row = { id: string; tokenHash: string; userId: string; idp: string | null; idpIssuer: string | null; idpSub: string | null; idpSid: string | null; mobile?: boolean; mobileVia?: string | null };
 const h = vi.hoisted(() => ({
   rows: [] as Row[],
   used: new Set<string>(),
@@ -125,6 +125,14 @@ describe("POST /api/auth/oidc/backchannel", () => {
     expect(h.rows.map((r) => r.id)).toEqual(["s2", "s3"]);
     expect(h.revoked).toEqual([{ sel: { signInIds: ["s1"], tokenHashes: ["hash-s1"] }, reason: "signed_out" }]);
     expect(h.audits).toEqual([expect.objectContaining({ action: "auth.signed_out_at_idp", summary: "Signed out at Captivo ID", targetId: "u-acct-1" })]);
+  });
+
+  it("the app sign-in made on that device (handed the same Captivo ID session) ends with it", async () => {
+    cloud();
+    h.rows.push(row("app1", "acct-1", "sid-A", { mobile: true, mobileVia: "captivo_id" }), row("app2", "acct-1", "sid-B", { mobile: true, mobileVia: "captivo_id" }));
+    expect((await send(await token())).status).toBe(200);
+    expect(h.rows.map((r) => r.id).sort()).toEqual(["app2", "s2", "s3"]);
+    expect(h.revoked[0]).toEqual({ sel: { signInIds: ["s1", "app1"], tokenHashes: ["hash-s1", "hash-app1"] }, reason: "signed_out" });
   });
 
   it("a token with sub only ends every sign-in of that person from this provider", async () => {
