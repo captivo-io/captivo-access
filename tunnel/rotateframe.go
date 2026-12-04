@@ -19,19 +19,24 @@ package tunnel
 //	discover list the accounts on a Linux server, through the reconcile
 //	         account (Current is not used)
 type RotateRequest struct {
-	Kind     string   `json:"kind"` // "rotate"
-	Op       string   `json:"op"`
-	Method   string   `json:"method"` // "linux" (SSH) | "windows" (local account, SMB) | "ad" (directory account) | "postgres" | "mysql" | "mssql"
-	Host     string   `json:"host"`
-	Port     string   `json:"port"`
-	Username string   `json:"username"`
-	Current  string   `json:"current"`
-	Pending  string   `json:"pending,omitempty"`
+	Kind     string `json:"kind"` // "rotate"
+	Op       string `json:"op"`
+	Method   string `json:"method"` // "linux" (SSH) | "windows" (local account, SMB) | "ad" (directory account) | "postgres" | "mysql" | "mssql"
+	Host     string `json:"host"`
+	Port     string `json:"port"`
+	Username string `json:"username"`
+	Current  string `json:"current"`
+	Pending  string `json:"pending,omitempty"`
 	// retarget: the address and account the saved password moves to.
-	NewHost     string `json:"newHost,omitempty"`
-	NewPort     string `json:"newPort,omitempty"`
-	NewUsername string `json:"newUsername,omitempty"`
-	To       []string `json:"to,omitempty"`
+	NewHost     string   `json:"newHost,omitempty"`
+	NewPort     string   `json:"newPort,omitempty"`
+	NewUsername string   `json:"newUsername,omitempty"`
+	To          []string `json:"to,omitempty"`
+	// ToKem names the ML-KEM-768 key (base64) that goes with an X25519 key in
+	// To; a recipient listed here gets a hybrid cv2 seal, any other a cv1 one.
+	// The connector seals to its OWN key with its own ML-KEM key, never one
+	// named here. A connector before 2.97.0 ignores it and seals cv1.
+	ToKem map[string]string `json:"toKem,omitempty"`
 	// Linux: the target's SSH host key as first seen ("SHA256:..."); empty
 	// trusts and reports the key on this first contact.
 	SSHHostKey string `json:"sshHostKey,omitempty"`

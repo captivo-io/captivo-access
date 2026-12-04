@@ -6,7 +6,7 @@ import { callConnector, canRotate } from "@/lib/vault/rotation";
 import { kickRotation } from "@/lib/vault/rotation-pass";
 import { rotationStatus } from "@/lib/vault/rotation-status";
 import { sealsOf } from "@/lib/vault/store";
-import { isSealedValue, isVaultPublicKey } from "@/lib/vault/seal";
+import { isSealedValue, isVaultKemKey, isVaultPublicKey } from "@/lib/vault/seal";
 
 // Password check-out: a person with an active grant takes the saved password of
 // a resource to use it themselves (a console, a tool that cannot go through
@@ -96,7 +96,7 @@ export type StartResult =
  * in the resource's tenant scope. The connector's answer is the only place the
  * password is opened; this side stores who, why and until when.
  */
-export async function startCheckout(o: { userId: string; userEmail: string; siteId: string; reason: string; publicKey: string; grantEnd: Date | null; /** The grant's own length in minutes; null: the resource's limit. */ grantMinutes?: number | null; ip: string | null; now?: Date }): Promise<StartResult> {
+export async function startCheckout(o: { userId: string; userEmail: string; siteId: string; reason: string; publicKey: string; /** The browser's ML-KEM key for this one look (cv2); absent or malformed = cv1. */ kemPublicKey?: string | null; grantEnd: Date | null; /** The grant's own length in minutes; null: the resource's limit. */ grantMinutes?: number | null; ip: string | null; now?: Date }): Promise<StartResult> {
   const now = o.now ?? new Date();
   // A reason is required unless the Policy page turned that off; the check-out is in the audit log either way.
   if (o.reason.trim().length < 10 && (await resolvedCheckoutRequiresReason())) return { ok: false, status: 400, error: "reason_required" };
@@ -137,6 +137,8 @@ export async function startCheckout(o: { userId: string; userEmail: string; site
   const ans = await callConnector(pick.id, {
     op: "reveal", method: st.method ?? "linux", host: st.target.host, port: String(st.target.port), username: st.target.username,
     current: seals[pick.vaultPublicKey!], to: [o.publicKey],
+    // A connector from 2.97.0 seals it to both browser keys (cv2); an older one ignores this (cv1).
+    ...(isVaultKemKey(o.kemPublicKey) ? { toKem: { [o.publicKey]: o.kemPublicKey } } : {}),
   });
   const sealed = ans.seals?.[o.publicKey];
   if (ans.error || !isSealedValue(sealed)) {

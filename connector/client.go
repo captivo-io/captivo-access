@@ -64,6 +64,11 @@ func connectHeader(token string) http.Header {
 		// The public half of the vault key; resource secrets are sealed to it.
 		"X-Vault-Public-Key": {vaultPublicKeyB64(vaultKey)},
 	}
+	// The ML-KEM-768 public key that goes with it (2.97.0): secrets are then
+	// sealed to both (hybrid cv2, vaultkem.go).
+	if kem := vaultKemPublicKeyB64(vaultKey); kem != "" {
+		h.Set("X-Vault-Kem-Key", kem)
+	}
 	// The SSH certificate authority's public half, for servers to trust.
 	if line := sshCAPublicLine(); line != "" {
 		h.Set("X-SSH-CA-Public-Key", line)

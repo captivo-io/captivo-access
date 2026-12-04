@@ -63,7 +63,7 @@ function CheckoutModal({ href, siteName, onClose }: { href: string; siteName: st
     setError(null);
     try {
       const own = await revealKeyPair();
-      const res = await fetch(href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason, publicKey: own.publicKey }) });
+      const res = await fetch(href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ reason, publicKey: own.publicKey, kemPublicKey: own.kemPublicKey }) });
       const j = (await res.json().catch(() => null)) as { error?: string; detail?: string; by?: string; sealed?: string; target?: { host: string; port: number; username: string }; endsAt?: string; willRotate?: boolean } | null;
       if (!res.ok || !j?.sealed || !j.target) {
         setError(j?.error === "checked_out" && j.by ? `${j.by} has it checked out.` : j?.detail ?? ERRORS[j?.error ?? ""] ?? "Couldn't check it out. Try again in a moment.");

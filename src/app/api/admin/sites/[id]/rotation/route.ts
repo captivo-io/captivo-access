@@ -8,7 +8,7 @@ import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
-import { isSealedValue, isVaultPublicKey } from "@/lib/vault/seal";
+import { isSealedValue, isVaultKemKey, isVaultPublicKey } from "@/lib/vault/seal";
 import { AFTER_REVEAL_ROTATES_MS, callConnector, canRotate, directoriesForRotation, directoryForCredential, holders, nextScheduled, isDbMethod, rotationMethod } from "@/lib/vault/rotation";
 import { kickRotation } from "@/lib/vault/rotation-pass";
 import { rotationStatus } from "@/lib/vault/rotation-status";
@@ -207,6 +207,8 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
     const ans = await callConnector(pick.id, {
       op: "reveal", method: s.method ?? "linux", host: shown.host, port: String(shown.port), username: shown.username,
       current: seals[pick.vaultPublicKey!], to: [b.publicKey],
+      // A connector from 2.97.0 seals it to both browser keys (cv2); an older one ignores this (cv1).
+      ...(isVaultKemKey(b.kemPublicKey) ? { toKem: { [b.publicKey as string]: b.kemPublicKey } } : {}),
     });
     const sealed = ans.seals?.[b.publicKey as string];
     if (ans.error || !isSealedValue(sealed)) return NextResponse.json({ error: "reveal_failed", detail: ans.error ?? "The connector's answer was unreadable." }, { status: 502 });

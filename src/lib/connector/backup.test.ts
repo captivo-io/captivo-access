@@ -8,6 +8,8 @@ describe("connector backup commands", () => {
     expect(c).toContain("docker cp access-connector:/data/recording.key captivo-connector-keys/");
     expect(c).toMatch(/docker cp access-connector:\/data\/vault\.key captivo-connector-keys\/ 2>\/dev\/null \|\| echo/);
     expect(c).toContain("chmod 700 captivo-connector-keys");
+    // The post-quantum half of the vault key (2.97.0) travels with vault.key.
+    expect(c).toMatch(/docker cp access-connector:\/data\/vault-mlkem\.key captivo-connector-keys\/ 2>\/dev\/null \|\| echo/);
   });
 
   it("archives the data volume read-only and leaves the sign-in token out", () => {

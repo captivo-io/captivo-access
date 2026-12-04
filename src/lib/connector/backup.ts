@@ -4,6 +4,8 @@
 // The connector's data volume holds:
 //   recording.key  opens every recording on this connector; nobody else has it
 //   vault.key      opens the resource passwords sealed to this connector
+//   vault-mlkem.key  with vault.key, opens those sealed in the hybrid cv2 format
+//                  (2.97.0+, src/lib/vault/seal.ts); the two belong together
 //   recordings/    the recordings themselves (encrypted with recording.key)
 //   token          the connector's sign-in to the service; deliberately left out
 //                  of backups (re-pairing issues a new one in a minute)
@@ -17,13 +19,14 @@ import { CONNECTOR_DATA_VOLUME } from "@/lib/connector/repair";
 
 const KEYS_DIR = "captivo-connector-keys";
 
-// Keys only (two small files): the minimum that keeps recordings readable and
+// Keys only (three small files): the minimum that keeps recordings readable and
 // sealed passwords usable. Run on the connector's host.
 export function buildKeysBackupCommand(): string {
   return (
     `mkdir -p ${KEYS_DIR} && chmod 700 ${KEYS_DIR} && ` +
     `docker cp access-connector:/data/recording.key ${KEYS_DIR}/ && ` +
     `{ docker cp access-connector:/data/vault.key ${KEYS_DIR}/ 2>/dev/null || echo "no vault.key yet: update the connector, then back up again"; } && ` +
+    `{ docker cp access-connector:/data/vault-mlkem.key ${KEYS_DIR}/ 2>/dev/null || echo "no vault-mlkem.key yet: update the connector to 2.97.0, then back up again"; } && ` +
     `chmod 600 ${KEYS_DIR}/*.key && ls -l ${KEYS_DIR}`
   );
 }

@@ -15,6 +15,8 @@ export type BoundConnector = {
   online: boolean;
   version: string | null;
   vaultPublicKey: string | null;
+  /** Its ML-KEM key when it announced one (2.97.0+): the reset account is sealed cv2 to it. */
+  vaultKemKey: string | null;
   /** Failover order, lower first. */
   priority: number;
 };
@@ -53,7 +55,7 @@ const viewSelect = {
   resetUsername: true, resetSeals: true, lastTestedAt: true, lastTestOk: true, lastTestDetail: true,
   connectors: {
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
-    select: { priority: true, connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } },
+    select: { priority: true, connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } } },
   },
 } satisfies Prisma.DirectorySelect;
 

@@ -85,7 +85,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
     setBusy("reconcile");
     try {
       const target = { host: s.target.host, port: s.target.port, username: recUser.trim() };
-      const seals = Object.fromEntries(await Promise.all(s.keys.map(async (k) => [k.key, await sealSecret(k.key, recKind === "KEY" ? recSecret.trim() + "\n" : recSecret, target, "reconcile")] as const)));
+      const seals = Object.fromEntries(await Promise.all(s.keys.map(async (k) => [k.key, await sealSecret(k.key, recKind === "KEY" ? recSecret.trim() + "\n" : recSecret, target, "reconcile", k.kem)] as const)));
       if (await save({ reconcile: { username: recUser.trim(), kind: recKind, seals } })) { setRecSecret(""); setRecOpen(false); }
     } catch {
       setMsg({ tone: "bad", text: "This browser cannot seal secrets. Use a current browser." });
@@ -147,7 +147,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
     setBusy("reveal");
     try {
       const own = await revealKeyPair();
-      const res = await fetch(`/api/admin/sites/${siteId}/rotation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reveal", reason: reveal.reason, publicKey: own.publicKey, ...(reveal.version !== undefined ? { version: reveal.version } : {}) }) });
+      const res = await fetch(`/api/admin/sites/${siteId}/rotation`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "reveal", reason: reveal.reason, publicKey: own.publicKey, kemPublicKey: own.kemPublicKey, ...(reveal.version !== undefined ? { version: reveal.version } : {}) }) });
       const r = await res.json().catch(() => null);
       if (!res.ok) { setMsg({ tone: "bad", text: errorText(r) }); return; }
       const password = await openSealedSecret(own, r.sealed, r.target);

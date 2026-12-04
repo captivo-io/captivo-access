@@ -14,6 +14,7 @@ import { runRotationPass } from "@/lib/vault/rotation-pass";
 import { processCheckouts } from "@/lib/vault/checkout";
 import { planReconcileCopies, runReconcileCopies, saveReconcileCopies } from "@/lib/vault/reconcile-reshare";
 import { planGroupReshare, runGroupReshare, saveGroupReshare } from "@/lib/vault/reshare";
+import { runVaultUpgradePass } from "@/lib/vault/upgrade";
 
 // The group fields a resource is probed through (probeThrough below).
 const groupProbeSelect = {
@@ -217,6 +218,16 @@ export async function POST(req: NextRequest) {
       }
     } catch (e) {
       console.error("vault: copying secrets to group members failed", e);
+    }
+
+    // 6b. POST-QUANTUM RE-SEAL -- stored cv1 seals of connectors that now
+    // announce an ML-KEM key move to the hybrid cv2 format, re-sealed by those
+    // connectors (lib/vault/upgrade.ts). Idempotent; what fails waits for the
+    // next pass. Plan and save scoped, the re-sealing unscoped.
+    try {
+      await runVaultUpgradePass(tenantId);
+    } catch (e) {
+      console.error("vault: moving secrets to cv2 failed", e);
     }
 
     // 7. LOG FORWARDING -- whatever a restart or a failed delivery left behind

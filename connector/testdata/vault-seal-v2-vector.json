@@ -1,0 +1,35 @@
+{
+  "comment": "Shared by connector/vaultkem_test.go and src/lib/vault/seal.test.ts: the hybrid cv2 vault seal (X25519 + ML-KEM-768). `sealed` and `reconcile.sealed` are produced deterministically by seal.ts with the fixed ephemeral key, ML-KEM encapsulation randomness and nonce below; Go opens them and derives the same keys from the same private values. `goSealed` was produced by connector/vaultkem.go (random) and must open in seal.ts. Fixed keys, test only.",
+  "ephemeralPrivateHex": "2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+  "goSealed": {
+    "plaintext": "Go-sealed: ML-KEM-768 + X25519 ✓",
+    "sealed": "cv2:LuITJR16FlXalzYBNNw0jvAKPC1z0NmRaJ6r49eqoHEo0tUiZAVd6GpWqwnelRbX3Hwr5ue/yS8RCDamVTRpdB/KDZ5AZcBCTNyKbNjvLDkkOzugeKVjqJp2mZ2FiHmMKy8RK39P77Tui4aThWat8v2vLVu6WBBs3PKkddZqm0mCtw2RIyX9unIKeh+CSGJizSCPj8iTiHj6qt//B07wk3lOo7mFNfSbD8I7hwdvxMK7GOfySj/Zbkt4tHfMk8qswPNnAWK+Odzs04CkZ+EPh9k51GuLtpkLzC8lGKTs3fUUHEqsR7VK+vMjU58wWo56XDvmCZke6GTqeC1d+J40b3lxbpHUdedXxAHmFI9Yren244UDVHoRPvv89+PmPOVQWyBHm6ls0sprz6VzwhEO4Y3oqgjS0okr0jn/vtjvqUzYH5farTwHwvt2wAjjK/sQAjdBVrhcTu078JkKEJVx7VDn9F5ZprWF+sBkJjEPBwpa7yJi15BruOKJwqhz6vZ/XAPn6f766qtmLvz1dm4Q3HqPuY+Y9KLETJ+7HFcLRNRV8I+Z1QxnPkSBeY0X/vVmsf/ahFdfTAQIcKve6yFdCUr1TMy6Dsr2oncrob8KT6cBFK/EeVsbiVJRK07bmEnkHWxfJHWEfFu+Rjul1q8Mho2IHQ4A2Yrm916SdgbhfZYSD+tYzs2s+0ufnaTTUIkGftxDFXL2xZ1o4QpboNuVR788dP79RfE0Tvc+NYeGAFDfRLdkTJeF8k9CWarZTYuq4khUEQwe67Dta/blXDhTjSFA6k4tDxvSfQofqL/sjtD/TytcEa10y+ANUP8jhKmgfzSoS7lss1mmGjQLNKeqqDO1Kh/BJWdA34DkeC13Xe8L81cKXdmgXW1bh5J6HKdbbB6Wnniz9DzOffrIwduodC6pPaihbBUQmG6UqdgQYQHo/bxrTQam7yk9sSHnwbXijFcdJ0P1yLnsJ3HIwWF3N9tBwzbueZl/Jc3RgQc0D9N5THWF4GcYYPSSo7JAgREWB3wfzxVe6CtOU4kec/dw5mvu0P8l5dt5jR74E4Vve8LRHX1q0T+O5C0TJpkbnD2NWgK6rgeGmI8HTBllMNG1HpEsl2POhHL7RjP+v6gnUIDC5o+Eoexf9phKiAZjH/SLMU8g1g6gyRMCnSWdioOoQNEJR+R1AK3WM9ZNdr110sivkiTqYfc+WhkyDtVSA0GnfIBCBRLEb+Cu3MzUSYgsHfwffr4lMIwiyvZHV/HuuddfULgZAetvVgjGZSMt4gZoK5BMha8HkyEsGymF1fOp4E92E3Lvs1SnAAJfbXQoB0hLVc4bWZiZS+Muwo7yxj2XG6s1qLGNoK26q+hEwAnWPWOPtsJFxon6o4UA9Waxx3TMPA+/8WMLsIVFmOanzWv1wCMRZRzeE6498GYyYKLz5NRRl5dWi3rKKGiOoz7G7OuxkLDeRYiYK9cmFIQ2rEhAdSigCt0K5FSkO8YbH2lSKwakouj7ekiz2J1QGrX+0f1bq6q9KfyWuDRUEW90WB8iYW0FIql5CgPK07SC8sZcljWAzgmjo1iURG5Xgb5p",
+    "target": {
+      "host": "db.example.internal",
+      "port": 5432,
+      "username": "svc_ÜÖ"
+    }
+  },
+  "kemMessageHex": "8182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0",
+  "nonceHex": "a1a2a3a4a5a6a7a8a9aaabac",
+  "plaintext": "Pässwörd-ğüş,;. 2026!",
+  "recipientKemPublicSha256Hex": "8c5ce2e4f4879bdd965222d60e3ddc4e4d48f43781ada35ab281090501131f13",
+  "recipientKemSeedHex": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80",
+  "recipientX25519PrivateHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "recipientX25519PublicHex": "07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c",
+  "reconcile": {
+    "plaintext": "r00t-Pass",
+    "sealed": "cv2:WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpnsgsmoXTq0oCI+JPYskBllugA+cZ2Pfe8rvK0affkYEUyVBQgJ10APUirRL37VvvP6J/8THSbZaIdND0GgC8BK9/2XY5JGMoEkQcZmY8BdPhoML2buKWMtjtwneoEdATC6HDpOA8t7fSMtTF5hVwgBi5l/nH3C19JbD9Y8jDE2Y5wEyezBbNGPw9UZzow38n1CUZ/M1oPQC9qZ8Llpex3tTHjSTKSat8v8sQMlncOXlXwntfPhQzCPKcV6M0U2/GiwVoecXTlwVzwOTR6Ygrp/AhsObgkk6APZh5yoktc8S2KsX0watS41f15MG/ZRRmjshtxLsnBhFqK8fKHbbcJyyl5gfkjO4nMC0Ey9XFiaWiAleoo8MlNeIISUeE6MBnYzpWHfSB88xcubZp50lAl5ogeYGHVJ1HgvjvT183YJfr4CuZn30lIZQ95r3aIFC4YcOeHlGHzG+9OLr87QnqSiy6/ISKOYLakRSbQ87cc0+24qdyIFAN5dHnqHMFVRDxymnmOC1cDnVveuClP5KoJYf/Bjuza2DMYWb/HZ6a0AG8cinI6R1tgsww65EjT+CYjIgJowtkYgjVcKsgpBVf78VKKK/2NwbopWVMKP9CC59PSrglcDL6iJFJD+r7TENBUBwEiHmBu6cdOkRPErUCQiGnIsfbAv7NxFQdr0Ucj09IBuPc7R18mYLsya/RkvIe6nXiQuCa7CTIHLNybXoFWEajFGFGnJhayckBYznSjsAQupj5phs7RF4ccRyuCrHsmsq8Pa5qy3x+K7gOL7fw2WBMoSND4SiBFghKuVC+Op0sUe5EP+x84ibXJtrN08/+nUji30Lw//LuYbwEPSNi5WNIWP3XZiTDxo8LcF4UcntNMW6juZkHdXjDt4TdoDSM2OsduioxR6TaUQPHSLQTq0djwudn2KycfLIHmKkBSihCXRNOh1c5MlEYEeZFTjWRR0pqiVBV2FyV9OBWTXP31fgpzmb4tX+v8lEnTuNvvmnaV4NBNAhVyIOXPLOp/+Zvs1Dq7EOhbV7Rh+Jf8cyiNRHl0OqFED+oDfmpYpxyl/IBJmgDAYkF9Om/jSCrsV9ITU0VEtfakW0WQ1UzIDvr34NLYVMcevhTRj8edB6CtY0y+r98UBoG9koywAcId6CzA+iWpdZKOUsrIyRR3bIIUaro7pQXju6MpnUIiJv+9VApKC2Q45qokYthg1SRCrgoJcQMFTRFL/0M11DQnan3o/r5tVOatiXKuEC9iCBcDd+EY8ju4CZ2PuiV2d9gMrAds41NnJ1NsN/WCB/T1IW9LM3qZouX6YHWKJ0B/CET8+fVTvnF1DDGZQFkA6/WWE09QuaB67k+xze1g5Bff/HBWDTIkDESnS4FIwv8Dp99sNMbNq4iuzw98bjF31qsEsL4HUwTs8W+9J4YpL5M3/R07HboYuvlJ+xYR6D0PhXwjYu6aGio6SlpqeoqaqrrDCPZJYcaHk5G9x/OzDGQyhhcBYPi3ZPIxk=",
+    "target": {
+      "host": "10.0.0.5",
+      "port": 22,
+      "username": "root"
+    }
+  },
+  "sealed": "cv2:WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpnsgsmoXTq0oCI+JPYskBllugA+cZ2Pfe8rvK0affkYEUyVBQgJ10APUirRL37VvvP6J/8THSbZaIdND0GgC8BK9/2XY5JGMoEkQcZmY8BdPhoML2buKWMtjtwneoEdATC6HDpOA8t7fSMtTF5hVwgBi5l/nH3C19JbD9Y8jDE2Y5wEyezBbNGPw9UZzow38n1CUZ/M1oPQC9qZ8Llpex3tTHjSTKSat8v8sQMlncOXlXwntfPhQzCPKcV6M0U2/GiwVoecXTlwVzwOTR6Ygrp/AhsObgkk6APZh5yoktc8S2KsX0watS41f15MG/ZRRmjshtxLsnBhFqK8fKHbbcJyyl5gfkjO4nMC0Ey9XFiaWiAleoo8MlNeIISUeE6MBnYzpWHfSB88xcubZp50lAl5ogeYGHVJ1HgvjvT183YJfr4CuZn30lIZQ95r3aIFC4YcOeHlGHzG+9OLr87QnqSiy6/ISKOYLakRSbQ87cc0+24qdyIFAN5dHnqHMFVRDxymnmOC1cDnVveuClP5KoJYf/Bjuza2DMYWb/HZ6a0AG8cinI6R1tgsww65EjT+CYjIgJowtkYgjVcKsgpBVf78VKKK/2NwbopWVMKP9CC59PSrglcDL6iJFJD+r7TENBUBwEiHmBu6cdOkRPErUCQiGnIsfbAv7NxFQdr0Ucj09IBuPc7R18mYLsya/RkvIe6nXiQuCa7CTIHLNybXoFWEajFGFGnJhayckBYznSjsAQupj5phs7RF4ccRyuCrHsmsq8Pa5qy3x+K7gOL7fw2WBMoSND4SiBFghKuVC+Op0sUe5EP+x84ibXJtrN08/+nUji30Lw//LuYbwEPSNi5WNIWP3XZiTDxo8LcF4UcntNMW6juZkHdXjDt4TdoDSM2OsduioxR6TaUQPHSLQTq0djwudn2KycfLIHmKkBSihCXRNOh1c5MlEYEeZFTjWRR0pqiVBV2FyV9OBWTXP31fgpzmb4tX+v8lEnTuNvvmnaV4NBNAhVyIOXPLOp/+Zvs1Dq7EOhbV7Rh+Jf8cyiNRHl0OqFED+oDfmpYpxyl/IBJmgDAYkF9Om/jSCrsV9ITU0VEtfakW0WQ1UzIDvr34NLYVMcevhTRj8edB6CtY0y+r98UBoG9koywAcId6CzA+iWpdZKOUsrIyRR3bIIUaro7pQXju6MpnUIiJv+9VApKC2Q45qokYthg1SRCrgoJcQMFTRFL/0M11DQnan3o/r5tVOatiXKuEC9iCBcDd+EY8ju4CZ2PuiV2d9gMrAds41NnJ1NsN/WCB/T1IW9LM3qZouX6YHWKJ0B/CET8+fVTvnF1DDGZQFkA6/WWE09QuaB67k+xze1g5Bff/HBWDTIkDESnS4FIwv8Dp99sNMbNq4iuzw98bjF31qsEsL4HUwTs8W+9J4YpL5M3/R07HboYuvlJ+xYR6D0PhXwjYu6aGio6SlpqeoqaqrrBJ88JFCT9v8GgrLy9E3lmB9LJsYPtjgI86gCtGOZrfCFxssmZWUIovnYg==",
+  "target": {
+    "host": "10.0.0.5",
+    "port": 3389,
+    "username": "Administratör"
+  }
+}

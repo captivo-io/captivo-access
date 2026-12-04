@@ -153,7 +153,9 @@ describe("runJob", () => {
 
 describe("reconcile account copies", () => {
   it("are given by a member on a rotating release to members without one", () => {
-    expect(planCopy({ "k-a": SEAL(1) }, [conn("a"), conn("b"), conn("r", { status: "REVOKED" })])).toEqual({ source: { id: "a", name: "A" }, sourceKey: "k-a", to: { "k-b": { id: "b", name: "B" } } });
+    expect(planCopy({ "k-a": SEAL(1) }, [conn("a"), conn("b"), conn("r", { status: "REVOKED" })])).toEqual({ source: { id: "a", name: "A" }, sourceKey: "k-a", to: { "k-b": { id: "b", name: "B" } }, toKem: {} });
+    // A recipient that announced an ML-KEM key gets a cv2 copy; the giver's own key is never named.
+    expect(planCopy({ "k-a": SEAL(1) }, [{ ...conn("a"), vaultKemKey: "KEM-A" }, { ...conn("b"), vaultKemKey: "KEM-B" }, conn("c")])?.toKem).toEqual({ "k-b": "KEM-B" });
     expect(planCopy({ "k-a": SEAL(1) }, [conn("a", { version: "2.44.0" }), conn("b")])).toBeNull();
     expect(planCopy({ "k-a": SEAL(1), "k-b": SEAL(2) }, [conn("a"), conn("b")])).toBeNull();
   });

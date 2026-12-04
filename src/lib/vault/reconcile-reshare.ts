@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
-import { isSealedValue } from "@/lib/vault/seal";
+import { isSealedValue, kemKeysOf } from "@/lib/vault/seal";
 import { canRotate } from "@/lib/vault/rotation";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { recordConnectorEvent } from "@/lib/connector/history";
@@ -15,7 +15,7 @@ import { recordConnectorEvent } from "@/lib/connector/history";
 // was revoked) is dropped.
 
 type Ref = { id: string; name: string };
-type Connector = Ref & { status: string; version: string | null; vaultPublicKey: string | null };
+type Connector = Ref & { status: string; version: string | null; vaultPublicKey: string | null; vaultKemKey?: string | null };
 
 export type ReconcileCopy = {
   owner: { kind: "site"; credentialId: string; siteName: string; username: string } | { kind: "directory"; directoryId: string; directoryName: string; username: string };
@@ -26,6 +26,8 @@ export type ReconcileCopy = {
   source: Ref;
   sourceKey: string;
   to: Record<string, Ref>;
+  /** Recipient key → its ML-KEM key, for the connectors that announced one (hybrid cv2). */
+  toKem: Record<string, string>;
 };
 
 function sealMap(v: unknown): Record<string, string> {
@@ -35,17 +37,17 @@ function sealMap(v: unknown): Record<string, string> {
 }
 
 /** Who lacks a copy, and who (online, on a rotating release, holding one) gives it. */
-export function planCopy(seals: Record<string, string>, holders: Connector[]): { source: Ref; sourceKey: string; to: Record<string, Ref> } | null {
+export function planCopy(seals: Record<string, string>, holders: Connector[]): { source: Ref; sourceKey: string; to: Record<string, Ref>; toKem: Record<string, string> } | null {
   const live = holders.filter((c) => c.status !== "REVOKED" && c.vaultPublicKey);
   const to: Record<string, Ref> = {};
   for (const c of live) if (!seals[c.vaultPublicKey!]) to[c.vaultPublicKey!] = { id: c.id, name: c.name };
   if (Object.keys(to).length === 0) return null;
   const source = [...live].sort((a, b) => a.id.localeCompare(b.id)).find((c) => seals[c.vaultPublicKey!] && canRotate(c));
   if (!source) return null;
-  return { source: { id: source.id, name: source.name }, sourceKey: source.vaultPublicKey!, to };
+  return { source: { id: source.id, name: source.name }, sourceKey: source.vaultPublicKey!, to, toKem: Object.fromEntries(Object.entries(kemKeysOf(live)).filter(([k]) => to[k])) };
 }
 
-const conn = { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } as const;
+const conn = { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } } as const;
 
 /** Phase 1 (scoped). */
 export async function planReconcileCopies(): Promise<ReconcileCopy[]> {
@@ -105,7 +107,7 @@ export async function runReconcileCopies(plan: ReconcileCopy[]): Promise<Map<num
       timeoutMs: 25_000,
       method: "POST",
       headers: { "content-type": "application/json", "x-dataplane-secret": process.env.DATAPLANE_SECRET ?? "" },
-      body: JSON.stringify({ connectorId: c.source.id, items: [{ id: String(i), sealed: c.seals[c.sourceKey], host: c.host, port: String(c.port), username: c.username, to: Object.keys(c.to), purpose: "reconcile" }] }),
+      body: JSON.stringify({ connectorId: c.source.id, items: [{ id: String(i), sealed: c.seals[c.sourceKey], host: c.host, port: String(c.port), username: c.username, to: Object.keys(c.to), toKem: c.toKem, purpose: "reconcile" }] }),
     }).catch(() => null);
     if (!res?.ok) continue;
     const data = (await res.json().catch(() => null)) as { items?: { id?: unknown; seals?: unknown }[] } | null;

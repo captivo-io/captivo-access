@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/mlkem"
 	"encoding/base64"
 	"net"
 	"net/http"
@@ -63,14 +64,14 @@ func (s *Server) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 
 	sess := &Session{mux: mux, kasmToken: kasmTokenFromHeader(r.Header.Get("X-Kasm-Control-Token"))}
 	s.reg.Set(connectorID, sess)
-	policy, logLevel, rec := s.ctrl.ReportStatus(connectorID, "ONLINE", r.RemoteAddr, r.Header.Get("X-Connector-Version"), vaultPublicKeyFromHeader(r.Header.Get("X-Vault-Public-Key")), connectorPlatform(r.Header.Get("X-Connector-Platform")), sshCAKeyFromHeader(r.Header.Get("X-SSH-CA-Public-Key")))
+	policy, logLevel, rec := s.ctrl.ReportStatus(connectorID, "ONLINE", r.RemoteAddr, r.Header.Get("X-Connector-Version"), vaultPublicKeyFromHeader(r.Header.Get("X-Vault-Public-Key")), vaultKemKeyFromHeader(r.Header.Get("X-Vault-Kem-Key")), connectorPlatform(r.Header.Get("X-Connector-Platform")), sshCAKeyFromHeader(r.Header.Get("X-SSH-CA-Public-Key")))
 	// The tenant the connector belongs to: the directory endpoints refuse a
 	// request made for another tenant (ldaproutes.go).
 	sess.SetTenant(rec.TenantID)
 	go runControl(sess, connectorID, s.ctrl, policy, logLevel, rec)
 	defer func() {
 		if s.reg.RemoveIfSame(connectorID, sess) {
-			_, _, _ = s.ctrl.ReportStatus(connectorID, "OFFLINE", r.RemoteAddr, "", "", "", "")
+			_, _, _ = s.ctrl.ReportStatus(connectorID, "OFFLINE", r.RemoteAddr, "", "", "", "", "")
 		}
 		mux.Close()
 	}()
@@ -121,6 +122,21 @@ func connectorPlatform(v string) string {
 func vaultPublicKeyFromHeader(v string) string {
 	b, err := base64.StdEncoding.DecodeString(v)
 	if err != nil || len(b) != 32 {
+		return ""
+	}
+	return v
+}
+
+// vaultKemKeyFromHeader accepts only an ML-KEM-768 encapsulation key that
+// passes FIPS 203's check (crypto/mlkem): the control plane seals to it next to
+// the X25519 key (hybrid cv2). Anything else is "none", and the connector gets
+// cv1 seals.
+func vaultKemKeyFromHeader(v string) string {
+	b, err := base64.StdEncoding.DecodeString(v)
+	if err != nil || len(b) != mlkem.EncapsulationKeySize768 {
+		return ""
+	}
+	if _, err := mlkem.NewEncapsulationKey768(b); err != nil {
 		return ""
 	}
 	return v

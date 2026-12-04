@@ -79,7 +79,7 @@ async function AdminDirectoryPageImpl({ params }: { params: Promise<{ id: string
         directoryId={dir.id} directoryName={dir.name}
         host={dir.host} port={dir.port} security={dir.security} username={dir.resetUsername}
         missingFor={dir.resetUsername ? keyed.filter((c) => !dir.resetKeys.includes(c.vaultPublicKey!)).map((c) => c.name) : []}
-        keys={keyed.map((c) => ({ name: c.name, key: c.vaultPublicKey! }))}
+        keys={keyed.map((c) => ({ name: c.name, key: c.vaultPublicKey!, kem: c.vaultKemKey }))}
       />}
     </main>
   );

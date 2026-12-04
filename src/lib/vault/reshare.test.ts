@@ -55,7 +55,7 @@ describe("runGroupReshare", () => {
   it("keeps only seals for the keys it asked for, in the sealed format", async () => {
     const plan: ResharePlan = [{
       source: { id: "a", name: "A" }, sourceKey: "k-a",
-      items: [{ credentialId: "vc1", siteId: "s1", siteName: "DC-01", secret: SEAL(1), sealedTo: "k-a", seals: { "k-a": SEAL(1) }, target: { host: "h", port: 22, username: "u" }, to: { "k-b": { id: "b", name: "B" } } }],
+      items: [{ credentialId: "vc1", siteId: "s1", siteName: "DC-01", secret: SEAL(1), sealedTo: "k-a", seals: { "k-a": SEAL(1) }, target: { host: "h", port: 22, username: "u" }, to: { "k-b": { id: "b", name: "B" } }, toKem: { "k-b": "KEM-B" } }],
     }];
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ items: [{ id: "vc1", seals: { "k-b": SEAL(9), "k-evil": SEAL(8) } }, { id: "other", seals: { "k-b": SEAL(7) } }] })));
     vi.stubGlobal("fetch", fetchMock);
@@ -63,13 +63,13 @@ describe("runGroupReshare", () => {
     expect(out.get("vc1")).toEqual({ "k-b": SEAL(9) });
     expect(out.has("other")).toBe(false);
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
-    expect(body).toEqual({ connectorId: "a", items: [{ id: "vc1", sealed: SEAL(1), host: "h", port: "22", username: "u", to: ["k-b"] }] });
+    expect(body).toEqual({ connectorId: "a", items: [{ id: "vc1", sealed: SEAL(1), host: "h", port: "22", username: "u", to: ["k-b"], toKem: { "k-b": "KEM-B" } }] });
   });
 
   it("leaves the batch for the next pass when the connector does not answer", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 502 })));
     const plan: ResharePlan = [{ source: { id: "a", name: "A" }, sourceKey: "k-a", items: [] }];
-    plan[0].items.push({ credentialId: "vc1", siteId: "s1", siteName: "x", secret: SEAL(1), sealedTo: "k-a", seals: { "k-a": SEAL(1) }, target: { host: "h", port: 22, username: "u" }, to: { "k-b": { id: "b", name: "B" } } });
+    plan[0].items.push({ credentialId: "vc1", siteId: "s1", siteName: "x", secret: SEAL(1), sealedTo: "k-a", seals: { "k-a": SEAL(1) }, target: { host: "h", port: 22, username: "u" }, to: { "k-b": { id: "b", name: "B" } }, toKem: {} });
     expect((await runGroupReshare(plan)).size).toBe(0);
   });
 });

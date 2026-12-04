@@ -47,7 +47,7 @@ export function ElevationPanel({ siteId, initial }: { siteId: string; initial: R
     if (!user.trim() || !secret) return;
     try {
       const target = { host: s.target.host, port: s.target.port, username: user.trim() };
-      const seals = Object.fromEntries(await Promise.all(s.keys.map(async (k) => [k.key, await sealSecret(k.key, kind === "KEY" ? secret.trim() + "\n" : secret, target, "reconcile")] as const)));
+      const seals = Object.fromEntries(await Promise.all(s.keys.map(async (k) => [k.key, await sealSecret(k.key, kind === "KEY" ? secret.trim() + "\n" : secret, target, "reconcile", k.kem)] as const)));
       if (await put({ account: { username: user.trim(), kind, seals } })) { setSecret(""); setOpen(false); }
     } catch {
       setMsg({ tone: "bad", text: "This browser cannot seal secrets. Use a current browser." });

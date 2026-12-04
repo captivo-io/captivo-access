@@ -1,3 +1,4 @@
+import { kemKeysOf } from "@/lib/vault/seal";
 import { db } from "@/lib/db";
 import { readHistory } from "@/lib/vault/history";
 import { sealsOf } from "@/lib/vault/store";
@@ -45,7 +46,8 @@ export type RotationStatus = {
   /** The tenant's directories, for choosing one (RDP only; empty otherwise). */
   directories: { id: string; name: string }[];
   /** The keys a reconcile account is sealed to (the resource's connectors). */
-  keys: { connectorId: string; name: string; key: string }[];
+  /** `kem`: the connector's ML-KEM key when it announced one (2.97.0+): the browser seals cv2 to it. */
+  keys: { connectorId: string; name: string; key: string; kem: string | null }[];
   target: { host: string; port: number; username: string };
   /** Why nothing can rotate it right now (no connector new enough, all offline). */
   waiting: string | null;
@@ -66,8 +68,8 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
       site: {
         select: {
           nativeRdp: true, nativeSsh: true, recordSessions: true,
-          connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } },
-          connectorGroup: { select: { members: { orderBy: { createdAt: "asc" }, select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } } } } },
+          connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } },
+          connectorGroup: { select: { members: { orderBy: { createdAt: "asc" }, select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } } } } } },
         },
       },
     },
@@ -122,7 +124,7 @@ export async function rotationStatus(siteId: string): Promise<RotationStatus | n
     directoryReset: dir?.resetUsername ? { username: dir.resetUsername, host: dir.host, port: dir.port, missingFor: missingAmong(dirKeyed, dir.resetSeals) } : null,
     directory: dir?.id ? { id: dir.id, name: dir.name ?? dir.domain ?? "", chosen: !!c.directoryId } : null,
     directories: dirs.filter((d) => d.id).map((d) => ({ id: d.id!, name: d.name ?? d.domain ?? "" })),
-    keys: keyed.map((h) => ({ connectorId: h.id, name: h.name, key: h.vaultPublicKey! })),
+    keys: keyed.map((h) => ({ connectorId: h.id, name: h.name, key: h.vaultPublicKey!, kem: kemKeysOf(keyed)[h.vaultPublicKey!] ?? null })),
     target: { host: c.targetHost, port: c.targetPort, username: c.username },
     waiting,
     rotatedBy: byId ? holders.find((h) => h.id === byId)?.name ?? null : null,

@@ -26,20 +26,30 @@ import (
 // leaves this host. Losing it (the /data volume) means re-entering those
 // secrets -- by design there is no copy anywhere else.
 //
-// Sealed format (src/lib/vault/seal.ts writes it):
+// Sealed formats (src/lib/vault/seal.ts writes them; both are opened here):
 //
 //	"cv1:" + base64(ephemeral X25519 public (32) | nonce (12) | AES-256-GCM ciphertext+tag)
+//	key = HKDF-SHA256(X25519(eph, recipient), salt = eph pub | recipient pub,
+//	                  info = "captivo-access vault v1")
 //
-// key = HKDF-SHA256(X25519(eph, recipient), salt = eph pub | recipient pub,
-// info = "captivo-access vault v1"); the additional data is the target the
-// secret was entered for, as the Guacamole instruction
-// "target,<hostname>,<port>,<username>;" -- and the connector takes those
-// values from the connect instruction actually going to guacd. So a secret
-// only ever opens for the host, port and user it was entered for: whoever runs
-// the cloud cannot point it at another machine.
+//	"cv2:" + base64(eph X25519 public (32) | ML-KEM-768 ciphertext (1088) | nonce (12) | ciphertext+tag)
+//	ss_x = X25519(eph, recipient X25519); (ss_m, ct_m) = ML-KEM-768.Encaps(recipient ML-KEM key)
+//	salt = SHA-256("captivo-access vault v2" | 0x00 | eph pub | ct_m | recipient X25519 pub | recipient ML-KEM key)
+//	key  = HKDF-SHA256(ikm = ss_m | ss_x, salt, info = "captivo-access vault v2")
+//
+// cv2 is a hybrid: it opens only with both private keys, so it stays closed
+// while either X25519 or ML-KEM-768 (FIPS 203, crypto/mlkem) holds. The
+// additional data is the target the secret was entered for, the same in both
+// formats, as the Guacamole instruction "target,<hostname>,<port>,<username>;"
+// -- and the connector takes those values from the connect instruction
+// actually going to guacd. So a secret only ever opens for the host, port and
+// user it was entered for: whoever runs the cloud cannot point it at another
+// machine. The shared vector is testdata/vault-seal-v2-vector.json.
 const (
-	vaultSealPrefix = "cv1:"
-	vaultHKDFInfo   = "captivo-access vault v1"
+	vaultSealPrefix   = "cv1:"
+	vaultSealPrefixV2 = "cv2:"
+	vaultHKDFInfo     = "captivo-access vault v1"
+	vaultHKDFInfoV2   = "captivo-access vault v2"
 )
 
 var vaultKey *ecdh.PrivateKey // set in main; nil = sealed secrets are refused
@@ -101,10 +111,14 @@ func vaultReconcileAAD(host, port, username string) []byte {
 	return encodeGuacInstruction([]string{"reconcile", host, port, username})
 }
 
-// openSealed opens a sealed secret addressed to k for the given target.
+// openSealed opens a sealed secret (cv1 or cv2) addressed to k for the given
+// target. A cv2 seal needs k's ML-KEM key as well (vaultkem.go).
 func openSealed(k *ecdh.PrivateKey, sealed string, aad []byte) (string, error) {
 	if k == nil {
 		return "", errors.New("no vault key")
+	}
+	if strings.HasPrefix(sealed, vaultSealPrefixV2) {
+		return openSealedV2(k, sealed, aad)
 	}
 	if !strings.HasPrefix(sealed, vaultSealPrefix) {
 		return "", errors.New("not a sealed secret")

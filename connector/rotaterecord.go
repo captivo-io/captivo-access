@@ -95,6 +95,17 @@ func showPassword(w io.Writer, args []string) int {
 		fmt.Fprintf(w, "vault key: %v\n", err)
 		return 1
 	}
+	// A rotated password sealed in the hybrid cv2 format needs the ML-KEM half
+	// too; read it when it is there, never create it from here.
+	kemFile := envOr("VAULT_KEM_KEY_FILE", dataPath("vault-mlkem.key"))
+	if _, err := os.Stat(kemFile); err == nil {
+		kem, err := loadOrCreateVaultKem(kemFile)
+		if err != nil {
+			fmt.Fprintf(w, "vault ML-KEM key: %v\n", err)
+			return 1
+		}
+		registerVaultKem(k, kem)
+	}
 	m, err := loadRotated(rotatedFile())
 	if err != nil {
 		fmt.Fprintf(w, "rotated passwords: %v\n", err)

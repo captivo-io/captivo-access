@@ -19,6 +19,10 @@ type ResealItem struct {
 	Port     string   `json:"port"`
 	Username string   `json:"username"`
 	To       []string `json:"to"`
+	// ToKem: the ML-KEM-768 key (base64) for an X25519 key in To; that
+	// recipient gets a hybrid cv2 seal (tunnel.RotateRequest.ToKem). To naming
+	// the connector's own key asks it to move its own cv1 copy to cv2.
+	ToKem map[string]string `json:"toKem,omitempty"`
 	// "reconcile": a reconcile account's seal ("reconcile,..." additional
 	// data, connector/rotate.go). Empty: a resource secret.
 	Purpose string `json:"purpose,omitempty"`

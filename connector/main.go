@@ -51,6 +51,13 @@ func runConnector() {
 		log.Fatalf("vault key: %v", err)
 	}
 	vaultKey = vk
+	// The post-quantum half of the hybrid cv2 seal, kept beside the vault key
+	// and, like it, never replaced.
+	kem, err := loadOrCreateVaultKem(envOr("VAULT_KEM_KEY_FILE", dataPath("vault-mlkem.key")))
+	if err != nil {
+		log.Fatalf("vault ML-KEM key: %v", err)
+	}
+	registerVaultKem(vk, kem)
 	ca, err := loadOrCreateSSHCA(envOr("SSH_CA_KEY_FILE", dataPath("ssh-ca.key")))
 	if err != nil {
 		log.Fatalf("ssh CA key: %v", err)

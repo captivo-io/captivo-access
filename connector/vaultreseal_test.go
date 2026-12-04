@@ -58,7 +58,7 @@ func TestResealRefusesWithoutAKeyAndBadRecipients(t *testing.T) {
 func TestResealReconcilePurposeKeepsItsOwnBinding(t *testing.T) {
 	k := newVaultTestKey(t)
 	to := newVaultTestKey(t)
-	sealed, _ := sealToKey(vaultPublicKeyB64(k), "root-pass", vaultReconcileAAD("10.0.0.5", "22", "root"))
+	sealed, _ := sealToKey(vaultPublicKeyB64(k), "", "root-pass", vaultReconcileAAD("10.0.0.5", "22", "root"))
 	req := tunnel.ResealRequest{Items: []tunnel.ResealItem{{ID: "r1", Sealed: sealed, Host: "10.0.0.5", Port: "22", Username: "root", To: []string{vaultPublicKeyB64(to)}, Purpose: "reconcile"}}}
 	res := reseal(k, req)
 	copy := res.Items[0].Seals[vaultPublicKeyB64(to)]
