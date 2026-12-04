@@ -3,7 +3,7 @@ import { jwtVerify, createRemoteJWKSet, customFetch } from "jose";
 import { tenantFetch } from "@/lib/net/guarded-fetch";
 import { db } from "@/lib/db";
 import { getOidcConfig, getOidcSecret } from "@/lib/auth/oidc-config";
-import { discover, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, type IdClaims } from "@/lib/auth/oidc";
+import { discover, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, centerSessionLimit, type IdClaims } from "@/lib/auth/oidc";
 import { centerRoleOf, reconcileCenterRole } from "@/lib/auth/center-role";
 import { readAmr, secondFactorGate } from "@/lib/auth/amr";
 import { getSessionPolicy } from "@/lib/policy/session-policy";
@@ -135,6 +135,11 @@ async function handler(req: NextRequest) {
     // when it is recent. Missing or stale, the sign-in still succeeds but does
     // not count as fresh (turning on an emergency passkey asks again).
     reauthAt: saved.reauth && cfg.isPlatform ? freshAuthTime((claims as { auth_time?: unknown }).auth_time, new Date()) : null,
+    // Captivo ID's session policy, when the person's organisation applies it
+    // to the products: this session ends with the Captivo ID session and
+    // follows its idle timeout. Only from Captivo ID; a workspace's own
+    // provider has no say over it.
+    limit: cfg.isPlatform ? centerSessionLimit(claims) : null,
   };
 
   // Remaining claim checks (azp/nonce/email_verified) + email extraction.

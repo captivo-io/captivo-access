@@ -184,6 +184,24 @@ RETURNS text LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
 CREATE OR REPLACE FUNCTION resolve_tenant_by_db_ticket(p_hash text)
 RETURNS text LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
   SELECT "tenantId" FROM "DbTicket" WHERE "codeHash" = p_hash $$;
+-- Support access (lib/support/origin.ts): is the platform operator's console
+-- sign-in that opened a support session still live? One row, yes or no: in
+-- the platform workspace, not expired, not an app sign-in, not idle past the
+-- platform's own or the sign-in's idle timeout, a Captivo ID sign-in that
+-- names its session, and an active platform operator.
+CREATE OR REPLACE FUNCTION platform_sign_in_live(p_id text)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM "Session" s
+    JOIN "User" u ON u.id = s."userId"
+    LEFT JOIN "SessionPolicy" p ON p."tenantId" = s."tenantId"
+    WHERE s.id = p_id AND s."tenantId" = 'platform' AND s.mobile = false
+      AND s."expiresAt" > now()
+      AND u.status = 'ACTIVE' AND u.role = 'PLATFORM'
+      AND (s.idp IS DISTINCT FROM 'captivo_id' OR s."idpSid" IS NOT NULL)
+      AND (p."idleTimeoutMinutes" IS NULL OR p."idleTimeoutMinutes" <= 0 OR s."lastSeenAt" > now() - make_interval(mins => p."idleTimeoutMinutes"))
+      AND (s."idleMinutes" IS NULL OR s."idleMinutes" <= 0 OR s."lastSeenAt" > now() - make_interval(mins => s."idleMinutes"))
+  ) $$;
 
 CREATE OR REPLACE FUNCTION list_active_tenant_ids()
 RETURNS SETOF text LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
@@ -204,6 +222,7 @@ REVOKE ALL ON FUNCTION resolve_tenant_by_session_token(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION resolve_tenant_by_recording_key(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION resolve_tenant_by_connector(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION resolve_tenant_by_db_ticket(text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_sign_in_live(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION list_active_tenant_ids() FROM PUBLIC;
 REVOKE ALL ON FUNCTION list_connector_token_candidates() FROM PUBLIC;
 REVOKE ALL ON FUNCTION list_pairing_candidates() FROM PUBLIC;
@@ -216,6 +235,7 @@ GRANT EXECUTE ON FUNCTION resolve_tenant_by_session_token(text) TO app;
 GRANT EXECUTE ON FUNCTION resolve_tenant_by_recording_key(text) TO app;
 GRANT EXECUTE ON FUNCTION resolve_tenant_by_connector(text) TO app;
 GRANT EXECUTE ON FUNCTION resolve_tenant_by_db_ticket(text) TO app;
+GRANT EXECUTE ON FUNCTION platform_sign_in_live(text) TO app;
 GRANT EXECUTE ON FUNCTION list_active_tenant_ids() TO app;
 GRANT EXECUTE ON FUNCTION list_connector_token_candidates() TO app;
 GRANT EXECUTE ON FUNCTION list_pairing_candidates() TO app;

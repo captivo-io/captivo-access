@@ -314,6 +314,16 @@ model Session {
   /// When this Captivo ID sign-in was a fresh one asked for with
   /// prompt=login (its auth_time). Turning on an emergency passkey needs it.
   reauthAt        DateTime?
+  /// Captivo ID's session policy for this sign-in (the `captivo.session`
+  /// claim, lib/auth/oidc.ts centerSessionLimit): the idle timeout the
+  /// person's organisation applies to product sessions. The stricter of this
+  /// and the workspace's own idle timeout counts. Null = the workspace's only.
+  idleMinutes     Int?
+  /// A support session (lib/support/session.ts): the platform operator's own
+  /// console sign-in (a Session id in the platform workspace) that opened it.
+  /// The support session is valid only while that sign-in is
+  /// (platform_sign_in_live); null on a support session = not valid.
+  supportOriginId String?
   devices         MobileDevice[]
   dbTickets       DbTicket[]
 
@@ -1274,6 +1284,9 @@ model SupportHandoff {
   expiresAt  DateTime
   usedAt     DateTime?
   sessionId  String? // the support Session created on handoff (for the in-console banner)
+  /// The platform operator's console sign-in that asked for this handoff; the
+  /// support session it opens lives no longer than that sign-in.
+  originSessionId String?
   createdAt  DateTime  @default(now())
 
   @@unique([tenantId, tokenHash])

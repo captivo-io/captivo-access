@@ -1133,6 +1133,32 @@ nothing matched: it was already signed out), `400 {"error":"invalid_request"}`
 for a token that fails a check, `503` when the provider's discovery or keys
 cannot be read (the provider may retry), `404` on a console with no provider
 at all (self-hosted without its own); always `Cache-Control: no-store`.
+
+**Captivo ID's session length (2.96.0).** An organisation can apply its Captivo
+ID session length to the products (Captivo ID 1.79). The ID token then carries
+`captivo.session = { expiresAt, idleSeconds }` (`lib/auth/oidc.ts`
+`centerSessionLimit`; read only from Captivo ID). The console sign-in ends at
+`expiresAt` at the latest (`Session.expiresAt` and the cookie's max-age are
+clipped to it), and `Session.idleMinutes` keeps the idle time: the stricter of
+it and the workspace's **Policy** idle timeout applies. When the Captivo ID
+session reaches its maximum, Captivo ID also sends the back-channel logout
+above. Without the claim nothing changes.
+
+**Support sessions end with the operator's sign-in (2.96.0).** A support handoff
+records the platform operator's own console sign-in (`SupportHandoff.originSessionId`)
+and the support session carries it (`Session.supportOriginId`). Every use of
+the support session, including the data plane's minute recheck, asks
+`platform_sign_in_live(id)` (a SECURITY DEFINER function in
+`prisma/rls/bootstrap.sql`: the row is in the platform workspace, not expired,
+not an app sign-in, not idle past the platform's policy or its own idle time, a
+Captivo ID sign-in that names its `sid`, and an active `PLATFORM` user). When
+the answer is no, the support session, its tickets and its browser sessions end
+and `platform.support.session_end` is written with `reason: origin_ended`. So
+the operator signing out of the platform console, being disabled at Captivo ID
+(whose back-channel logout ends their sign-in) or that sign-in running out ends
+the support session too, at once in the console and within a minute in open
+remote sessions. A handoff minted before 2.96.0 is refused, and a support
+session without an origin is not valid.
 The Captivo Admin app's sign-in on a phone (`Session.mobile`) is handed over
 from the console sign-in the phone's browser made, and keeps that sign-in's
 `idp`, `idpIssuer`, `idpSub` and `idpSid` (`Session.mobileVia` says from which

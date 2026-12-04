@@ -11,6 +11,7 @@ import { recordAdminAction } from "@/lib/audit/admin";
 import { getSessionPolicy, sessionTtlMs, idleExpired, evictionIds } from "@/lib/policy/session-policy";
 import { revokeTickets, type TicketRevokeReason } from "@/lib/gateway/ticket-revoke";
 import { sessionLifetimeMs } from "./id-linked";
+import { isSupportSession, supportOriginLive } from "@/lib/support/origin";
 
 export { SESSION_COOKIE };
 
@@ -24,6 +25,13 @@ export interface IdpSignIn {
   idToken?: string | null;
   /** A fresh sign-in asked for with prompt=login: the provider's auth_time (lib/auth/id-linked.ts). */
   reauthAt?: Date | null;
+  /**
+   * Captivo ID's session policy for this sign-in (lib/auth/oidc.ts
+   * centerSessionLimit): the session ends no later than `expiresAt`, and
+   * after `idleMinutes` without a request if that is stricter than the
+   * workspace's idle timeout.
+   */
+  limit?: { expiresAt: Date; idleMinutes: number } | null;
 }
 
 /** The cookie scope of the current request's console host (lib/auth/session-cookie.ts). */
@@ -54,6 +62,7 @@ export async function createSession(
   const policy = await getSessionPolicy();
   // An emergency passkey's sign-in (Captivo ID bypassed) lives at most an hour.
   const ttl = sessionLifetimeMs(sessionTtlMs(policy.maxSessionHours, envTtlHours()), meta?.emergency === true);
+  const expiresAt = sessionEnd(Date.now(), ttl, meta?.idp?.limit ?? null);
 
   // Concurrent-session cap: evict the user's oldest live sessions to make room.
   if (policy.maxConcurrentPerUser && policy.maxConcurrentPerUser > 0) {
@@ -76,7 +85,7 @@ export async function createSession(
     data: {
       userId,
       tokenHash: sha256(token),
-      expiresAt: new Date(Date.now() + ttl),
+      expiresAt,
       userAgent: meta?.userAgent ?? null,
       ip: meta?.ip ?? null,
       // What the sign-in proved -- the policy that reads it is enforced BEFORE
@@ -94,6 +103,7 @@ export async function createSession(
             idpSid: meta.idp.sid ?? null,
             idpIdToken: meta.idp.idToken ? encrypt(meta.idp.idToken) : null,
             reauthAt: meta.idp.reauthAt ?? null,
+            idleMinutes: meta.idp.limit?.idleMinutes ?? null,
           }
         : {}),
     },
@@ -130,10 +140,45 @@ export async function createSession(
   return token;
 }
 
+/**
+ * When a sign-in made at `now` ends: the workspace's lifetime, or Captivo ID's
+ * end for this sign-in when that comes first. Pure.
+ */
+export function sessionEnd(now: number, ttlMs: number, limit: { expiresAt: Date } | null): Date {
+  const own = now + ttlMs;
+  return new Date(limit && limit.expiresAt.getTime() < own ? limit.expiresAt.getTime() : own);
+}
+
+/** The idle timeout that applies: the stricter of the workspace's and the sign-in's own (Captivo ID's). Pure. */
+export function effectiveIdleMinutes(workspace: number | null | undefined, signIn: number | null | undefined): number | null {
+  const set = [workspace, signIn].filter((v): v is number => typeof v === "number" && v > 0);
+  return set.length ? Math.min(...set) : null;
+}
+
 export async function getSessionUser(token: string) {
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, include: { user: true } });
   if (!s || s.expiresAt < new Date()) return null;
+  // A support session lives only as long as the platform operator's own
+  // console sign-in that opened it (lib/support/origin.ts): signing out there,
+  // being disabled at Captivo ID (its back-channel logout ends that sign-in)
+  // or that sign-in running out ends this one too, here and -- through the
+  // data plane's minute check, which comes through this function -- in every
+  // remote session it opened.
+  if (isSupportSession(s)) {
+    if (!(await supportOriginLive(s.supportOriginId))) {
+      await db.session.delete({ where: { id: s.id } }).catch(() => {});
+      await revokeTickets({ signInIds: [s.id], tokenHashes: [s.tokenHash] }, "session_ended");
+      await recordAdminAction({
+        actor: { id: s.userId, email: s.user?.email ?? null },
+        action: "platform.support.session_end",
+        targetType: "tenant",
+        summary: "[Captivo platform] Support session ended: the operator's own sign-in ended",
+        metadata: { reason: "origin_ended" },
+      });
+      return null;
+    }
+  }
   // An app token is a bearer for /api/mobile only (lib/mobile/session.ts).
   if (s.mobile) return null;
   // A Captivo ID sign-in that does not name its Captivo ID session (made
@@ -145,7 +190,7 @@ export async function getSessionUser(token: string) {
   // Idle timeout: lastSeenAt is the previous request's time, so this measures
   // true inactivity. Covers both console + vendor sessions (shared function).
   const policy = await getSessionPolicy();
-  if (idleExpired(s.lastSeenAt, new Date(), policy.idleTimeoutMinutes)) {
+  if (idleExpired(s.lastSeenAt, new Date(), effectiveIdleMinutes(policy.idleTimeoutMinutes, s.idleMinutes))) {
     await db.session.delete({ where: { id: s.id } }).catch(() => {});
     return null;
   }
@@ -183,6 +228,10 @@ export async function sessionCookieMaxAgeSeconds(emergency = false): Promise<num
 /** Create a DB-backed session for `userId` and set the `ca_session` cookie,
  *  identically to the passkey auth route. Used by non-passkey logins (OIDC). */
 export async function startSession(userId: string, req: NextRequest, amr: string[] = [], idp: IdpSignIn | null = null): Promise<void> {
+  // The cookie ends with the row: Captivo ID's end for this sign-in when it
+  // comes before the workspace's lifetime.
+  const own = await sessionCookieMaxAgeSeconds();
+  const maxAge = idp?.limit ? Math.max(0, Math.min(own, Math.floor((idp.limit.expiresAt.getTime() - Date.now()) / 1000))) : own;
   const meta = {
     userAgent: req.headers.get("user-agent") ?? undefined,
     // The FIRST X-Forwarded-For hop is whatever the caller typed; clientIp
@@ -192,7 +241,7 @@ export async function startSession(userId: string, req: NextRequest, amr: string
     idp,
   };
   const token = await createSession(userId, meta);
-  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(maxAge));
 }
 
 /** Every ca_session value this request carries (lib/auth/session-cookie.ts cookieValues). */
