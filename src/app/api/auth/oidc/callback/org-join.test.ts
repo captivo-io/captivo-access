@@ -38,12 +38,12 @@ describe("oidc callback: the centre's word on a returning user", () => {
     const at = ROUTE.indexOf("reconcileCenterRole(user,");
     expect(at).toBeGreaterThan(0);
     expect(ROUTE.slice(at - 300, at)).toContain("if (tenantOrg)");
-    expect(at).toBeLessThan(ROUTE.indexOf('if (user.status !== "ACTIVE") return fail(req, "disabled")'));
+    expect(at).toBeLessThan(ROUTE.indexOf('if (user.status !== "ACTIVE") return refuse("disabled")'));
     expect(ROUTE).toMatch(/const onTenantConsole = cfg\.isPlatform && currentTenantId\(\) !== PLATFORM_TENANT_ID/);
   });
 
   it("a removed member is disabled and refused; a changed role is written and the session carries it", () => {
-    expect(ROUTE).toMatch(/outcome === "revoked"[\s\S]*?data: \{ status: "DISABLED" \}[\s\S]*?fail\(req, "center_revoked"\)/);
+    expect(ROUTE).toMatch(/outcome === "revoked"[\s\S]*?data: \{ status: "DISABLED" \}[\s\S]*?refuse\("center_revoked"\)/);
     expect(ROUTE).toMatch(/outcome === "update"[\s\S]*?user = await db\.user\.update\(\{ where: \{ id: user\.id \}, data: \{ role, centerRole, status \} \}\)/);
   });
 });
@@ -59,7 +59,7 @@ describe("oidc callback: the plan's user cap", () => {
   });
 
   it("a full workspace refuses with its own code, and the login page explains it", () => {
-    expect(ROUTE).toMatch(/if \(e instanceof LimitError\) return fail\(req, "user_limit"/);
+    expect(ROUTE).toMatch(/if \(e instanceof LimitError\) return refuse\("user_limit"/);
     const LOGIN = readFileSync(join(__dirname, "..", "..", "..", "..", "login", "page.tsx"), "utf8");
     expect(LOGIN).toMatch(/errorCode === "user_limit" \? "This workspace has reached its user limit/);
   });

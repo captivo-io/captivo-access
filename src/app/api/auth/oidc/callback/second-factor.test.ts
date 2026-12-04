@@ -24,7 +24,7 @@ describe("OIDC callback: the second-factor requirement", () => {
 
   it("sends an unproven first arrival back through start with stepUp, and refuses the second", () => {
     expect(CALLBACK).toMatch(/gate === "step_up"[\s\S]{0,400}?"\/api\/auth\/oidc\/start"[\s\S]{0,200}?set\("stepUp", "1"\)/);
-    expect(CALLBACK).toMatch(/gate === "refuse"[\s\S]{0,400}?fail\(req, "mfa_required"/);
+    expect(CALLBACK).toMatch(/gate === "refuse"[\s\S]{0,400}?refuse\("mfa_required"/);
   });
 
   it("records the claim, and the provider it came through, on every session it opens", () => {
