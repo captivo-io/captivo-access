@@ -46,8 +46,36 @@ export type IdClaims = {
    */
   captivo?: {
     grants?: unknown;
+    /** Captivo ID's session policy for product sessions; read through centerSessionLimit. */
+    session?: unknown;
   };
 };
+
+/** The idle bounds accepted from the claim, in minutes: anything outside is not a policy Captivo ID sends. */
+const CENTER_IDLE_MIN = 1;
+const CENTER_IDLE_MAX = 30 * 24 * 60;
+
+/**
+ * Captivo ID's session policy for this sign-in, or null (the `captivo.session`
+ * claim, Captivo ID 1.79): the organisation applies its session length to
+ * the products. The console session ends at `expiresAt` at the latest (the
+ * Captivo ID session's own end) and after `idleMinutes` without a request,
+ * whichever of this and the workspace's own policy is stricter.
+ *
+ * PURE. Only for a token Captivo ID signed (the caller checks the provider);
+ * a malformed value is ignored rather than guessed at, and the claim is absent
+ * when no organisation of the person asked.
+ */
+export function centerSessionLimit(claims: IdClaims): { expiresAt: Date; idleMinutes: number } | null {
+  const raw = claims?.captivo?.session;
+  if (!raw || typeof raw !== "object") return null;
+  const { expiresAt, idleSeconds } = raw as Record<string, unknown>;
+  if (typeof expiresAt !== "number" || !Number.isFinite(expiresAt) || expiresAt <= 0) return null;
+  if (typeof idleSeconds !== "number" || !Number.isFinite(idleSeconds)) return null;
+  const idleMinutes = Math.floor(idleSeconds / 60);
+  if (idleMinutes < CENTER_IDLE_MIN || idleMinutes > CENTER_IDLE_MAX) return null;
+  return { expiresAt: new Date(expiresAt * 1000), idleMinutes };
+}
 
 // Claim checks that do NOT need network I/O. Signature + exp/nbf are verified by
 // jose.jwtVerify in the callback BEFORE this runs; this enforces the rest.

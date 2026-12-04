@@ -1,5 +1,6 @@
 // Support access (Cloud, break-glass): a platform admin opens a tenant console
-// for a limited time WITHOUT touching their own platform session. The tenant
+// for a limited time WITHOUT touching their own platform session. The support
+// session lives no longer than that platform session (lib/support/origin.ts). The tenant
 // host sets a host-only `ca_support` cookie (never the shared-domain ca_session),
 // backed by a real Session row for a per-tenant support user. Everything is
 // visible to the tenant: the support user in Users, the start/end in its admin
@@ -17,7 +18,9 @@ export { SUPPORT_COOKIE } from "@/lib/auth/session-cookie";
 import { SUPPORT_COOKIE } from "@/lib/auth/session-cookie";
 export const SUPPORT_SESSION_MS = 60 * 60_000; // 1 hour
 export const HANDOFF_TTL_MS = 2 * 60_000; // the one-time link must be used within 2 minutes
-export const SUPPORT_USER_EMAIL = "platform-support@captivo.local"; // non-routable, one per tenant (RLS)
+// non-routable, one per tenant (RLS); lib/support/origin.ts reads it too.
+export { SUPPORT_USER_EMAIL } from "./origin";
+import { SUPPORT_USER_EMAIL } from "./origin";
 export const SUPPORT_USER_NAME = "Captivo Support";
 
 export interface SupportSessionInfo { sessionId: string; expiresAt: Date; actorEmail: string; reason: string }
@@ -42,6 +45,9 @@ export async function startSupportSession(token: string, req: NextRequest): Prom
   if (!h) return { ok: false, error: "invalid" };
   if (h.usedAt) return { ok: false, error: "used" };
   if (h.expiresAt < new Date()) return { ok: false, error: "expired" };
+  // A handoff that does not name the operator's sign-in (minted before 2.96.0)
+  // would open a session nothing can end early; refused, a new one is minted.
+  if (!h.originSessionId) return { ok: false, error: "no_origin" };
   let userId: string;
   try { userId = await ensureSupportUser(); } catch { return { ok: false, error: "support_user_disabled" }; }
   const sessionToken = generateToken();
@@ -52,6 +58,8 @@ export async function startSupportSession(token: string, req: NextRequest): Prom
       // a support session on a customer tenant, so its origin must not be a
       // value the caller chose.
       userAgent: req.headers.get("user-agent") ?? null, ip: clientIp(req.headers) ?? null,
+      // The operator's own sign-in: this session ends with it (lib/support/origin.ts).
+      supportOriginId: h.originSessionId ?? null,
     },
   });
   const consumed = await db.supportHandoff.updateMany({ where: { id: h.id, usedAt: null }, data: { usedAt: new Date(), sessionId: session.id } });

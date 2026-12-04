@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { normalizeIssuer, codeChallengeS256, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, authorizationScope, type IdClaims } from "./oidc";
+import { normalizeIssuer, codeChallengeS256, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, authorizationScope, centerSessionLimit, type IdClaims } from "./oidc";
 
 describe("normalizeIssuer", () => {
   it("strips a single trailing slash", () => {
@@ -188,5 +188,19 @@ describe("accessGrantFor", () => {
     expect(accessRoleForGrant("MEMBER")).toBe("STAFF");
     expect(accessRoleForGrant("ROOT")).toBe("STAFF");
     expect(accessRoleForGrant(undefined)).toBe("STAFF");
+  });
+});
+
+describe("centerSessionLimit (Captivo ID 1.79 session policy)", () => {
+  it("reads the end and the idle time", () => {
+    const l = centerSessionLimit({ captivo: { session: { expiresAt: 1_800_000_000, idleSeconds: 1800 } } });
+    expect(l).toEqual({ expiresAt: new Date(1_800_000_000 * 1000), idleMinutes: 30 });
+  });
+  it("absent or malformed: no limit", () => {
+    expect(centerSessionLimit({})).toBeNull();
+    expect(centerSessionLimit({ captivo: { grants: [] } })).toBeNull();
+    expect(centerSessionLimit({ captivo: { session: { expiresAt: "x", idleSeconds: 1800 } } })).toBeNull();
+    expect(centerSessionLimit({ captivo: { session: { expiresAt: 1_800_000_000, idleSeconds: 10 } } })).toBeNull();
+    expect(centerSessionLimit({ captivo: { session: { expiresAt: -1, idleSeconds: 1800 } } })).toBeNull();
   });
 });
