@@ -50,7 +50,7 @@ export async function moveKeptSecret(
     return { error: "vault_secret_required", status: 400, detail: "This credential is a reference to a vault or a certificate sign-in, not a saved password: enter it again for the new address." };
   }
   const seals = sealsOf(c);
-  const { keys } = await holderKeys(holder);
+  const { keys, kem } = await holderKeys(holder);
   if (keys.length === 0) return { error: "vault_connector_key_required", status: 409 };
 
   // The connector that holds a copy of the password does the work, wherever the resource is going.
@@ -69,7 +69,7 @@ export async function moveKeptSecret(
   const from = { host: c.targetHost, port: c.targetPort, username: c.username };
   const ans = await call(pick.id, {
     op: "retarget", method: "linux", host: from.host, port: String(from.port), username: from.username,
-    current: seals[pick.vaultPublicKey], to: keys,
+    current: seals[pick.vaultPublicKey], to: keys, toKem: kem,
     newHost: to.host.trim(), newPort: String(to.port), newUsername: to.username.trim(),
   });
   if (ans.error) return { error: "retarget_failed", status: 502, detail: ans.error };

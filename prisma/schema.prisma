@@ -383,6 +383,12 @@ model Connector {
   logLevel         String? // debug | info | warn | error; null = inherit the policy default — pushed to the connector live
   sshCaPublicKey   String? // the connector's SSH certificate authority (ssh-ed25519 line) servers are told to trust; the private half stays on the connector
   vaultPublicKey   String? // X25519 public key (base64) resource secrets are sealed to; the private half stays on the connector
+  /// The ML-KEM-768 public key (base64, 1184 bytes) that goes with vaultPublicKey (connector 2.97.0+):
+  /// secrets are sealed to both (hybrid cv2, src/lib/vault/seal.ts). Null = a connector that announces
+  /// none (older, or rolled back), which gets cv1 seals. Cleared when an ONLINE report lacks it.
+  vaultKemKey      String?
+  /// When the stored cv1 seals for this connector's key were last moved to cv2 (src/lib/vault/upgrade.ts).
+  vaultUpgradeAt   DateTime?
   /// "windows" or "linux" for a connector installed as a program (no guacd or isolated browser beside it); null for the Docker image.
   platform         String?
   createdAt        DateTime               @default(now())

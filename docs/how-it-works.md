@@ -906,9 +906,45 @@ flowchart TD
   and target are stored in clear (they are shown on the resource). Secrets
   entered before a connector reported its key are sealed automatically when it
   does.
+- **Post-quantum (hybrid) sealing.** From connector 2.97.0 the vault key is a
+  pair: the X25519 key in `/data/vault.key` and an ML-KEM-768 key (FIPS 203) in
+  `/data/vault-mlkem.key`, created on the first start of 2.97.0. The connector
+  reports both public halves, and from then on every seal made for it (in the
+  browser, on the server, and by another connector copying a secret) is the
+  hybrid format `cv2`: the AES-256-GCM key is derived with HKDF-SHA256 from
+  both an X25519 and an ML-KEM-768 shared secret, bound to both ciphertexts and
+  both public keys. Opening it needs both private keys, so a sealed secret
+  recorded today stays closed as long as either algorithm holds: X25519 against
+  today's attacks, ML-KEM-768 against a future quantum computer. The target
+  binding is unchanged. The earlier format `cv1` (X25519 only) is still read
+  everywhere; a connector without an ML-KEM key (before 2.97.0) keeps getting
+  `cv1`.
+- **Moving stored secrets to cv2.** The cloud cannot open a seal, so it cannot
+  re-seal one: the connector does it. A few seconds after a 2.97.0 connector
+  connects, and on every background health pass after that, the console sends
+  that connector its own `cv1` copies (the resource password, the kept earlier
+  passwords, the reconcile and directory reset accounts); it opens each and
+  seals it again to its own two keys for the same target. A resource with a
+  rotation under way waits for the next pass; the rotation's own new seals are
+  `cv2` already. A copy is replaced only if it is still the stored
+  one, so a password changed meanwhile is left alone, and running it again
+  finds nothing to do. Each connector's move is in the audit log ("Saved
+  secrets re-sealed with post-quantum hybrid keys") and on its card. Reveal and
+  check-out also seal to an ML-KEM key the browser makes for that one look.
+  The ML-KEM code in the browser and console is `@noble/post-quantum` (pinned;
+  reviewed by its author, not yet independently audited); the connector uses Go's
+  standard `crypto/mlkem`. Both are tested against one shared vector
+  (`connector/testdata/vault-seal-v2-vector.json`).
+- **Do not roll a connector back below 2.97.0** once its secrets are moved: an
+  older connector cannot open `cv2`, and those resources fail to sign in until
+  it is updated again (the secrets are not lost: the keys stay in `/data`).
+  The console notices the older version on its next connect and seals new
+  secrets for it as `cv1`.
 - **If the connector's data is lost.** A new `/data` volume means a new vault
   key: the stored secrets can no longer be opened by anyone, and each affected
-  resource asks for its password again. Back up the keys (see
+  resource asks for its password again. `vault.key` and `vault-mlkem.key` belong
+  together: restoring one without the other leaves `cv2` secrets that cannot
+  open (the connector's card says so when the ML-KEM key changes). Back up the keys (see
   [backing up a connector](install.md#backing-up-a-connector)) if re-entering them
   would be a burden.
 - **Recording.** With **Record sessions** on, the guacd stream is captured and

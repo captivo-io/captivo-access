@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { encrypt, decrypt } from "@/lib/crypto";
 import type { VaultProtocol, VaultSecretKind } from "@/generated/prisma/enums";
 import { parseGuacParams, type GuacParams } from "@/lib/gateway/guac-params";
-import { isSealed, isSealedValue, sealSecret, type VaultTarget } from "@/lib/vault/seal";
+import { isSealed, isSealedValue, kemKeysOf, sealSecret, type VaultTarget } from "@/lib/vault/seal";
 import type { SecretInput } from "@/lib/vault/secret-input";
 
 export { secretInputFrom, type SecretInput } from "@/lib/vault/secret-input";
@@ -26,22 +26,24 @@ export class VaultInputError extends Error {}
  */
 export type VaultHolder = { connectorId: string; connectorGroupId?: string | null };
 
-type KeyedConnector = { status: string; vaultPublicKey: string | null };
+type KeyedConnector = { status: string; vaultPublicKey: string | null; vaultKemKey?: string | null };
 
-function keysOf(connector: KeyedConnector | null | undefined, group: { members: { connector: KeyedConnector }[] } | null | undefined): { keys: string[]; complete: boolean } {
+// `kem`: the ML-KEM key of each key whose connector announced one (2.97.0+),
+// so the server seals to it in the hybrid cv2 format.
+function keysOf(connector: KeyedConnector | null | undefined, group: { members: { connector: KeyedConnector }[] } | null | undefined): { keys: string[]; complete: boolean; kem: Record<string, string> } {
   const live = group ? group.members.map((m) => m.connector).filter((c) => c.status !== "REVOKED") : connector ? [connector] : [];
   const keys = [...new Set(live.map((c) => c.vaultPublicKey).filter((k): k is string => !!k))];
-  return { keys, complete: live.length > 0 && keys.length === live.length };
+  return { keys, complete: live.length > 0 && keys.length === live.length, kem: kemKeysOf(live) };
 }
 
-const keyedSelect = { select: { status: true, vaultPublicKey: true } } as const;
+const keyedSelect = { select: { status: true, vaultPublicKey: true, vaultKemKey: true } } as const;
 
-export async function holderKeys(h: VaultHolder): Promise<{ keys: string[]; complete: boolean }> {
+export async function holderKeys(h: VaultHolder): Promise<{ keys: string[]; complete: boolean; kem: Record<string, string> }> {
   if (h.connectorGroupId) {
     const g = await db.connectorGroup.findUnique({ where: { id: h.connectorGroupId }, select: { members: { orderBy: { createdAt: "asc" }, select: { connector: keyedSelect } } } });
     return keysOf(null, g);
   }
-  const c = await db.connector.findUnique({ where: { id: h.connectorId }, select: { status: true, vaultPublicKey: true } });
+  const c = await db.connector.findUnique({ where: { id: h.connectorId }, select: { status: true, vaultPublicKey: true, vaultKemKey: true } });
   return keysOf(c, null);
 }
 
@@ -70,7 +72,7 @@ export function storedSecretColumns(s: StoredSecret) {
 
 // The value to store for a new secret aimed at target through holder.
 export async function storedSecretFor(holder: string | VaultHolder, input: SecretInput, target: VaultTarget): Promise<StoredSecret> {
-  const { keys } = await holderKeys(asHolder(holder));
+  const { keys, kem } = await holderKeys(asHolder(holder));
   if ("sealedSecret" in input) {
     if (!isSealedValue(input.sealedSecret)) throw new VaultInputError("invalid_sealed_secret");
     // Sealed to another key (the connector re-keyed, or another connector was
@@ -86,7 +88,7 @@ export async function storedSecretFor(holder: string | VaultHolder, input: Secre
   }
   if (keys.length) {
     const seals: Record<string, string> = {};
-    for (const k of keys) seals[k] = await sealSecret(k, input.secret, target);
+    for (const k of keys) seals[k] = await sealSecret(k, input.secret, target, "target", kem[k]);
     return { ...splitSeals(seals, keys), source: input.source ?? null };
   }
   // A vault reference carries the provider's own credentials: never kept where the server can open it.
@@ -222,7 +224,7 @@ export async function sealLegacyCredentials(where: { connectorId: string } | { s
   });
   let n = 0;
   for (const r of rows) {
-    const { keys, complete } = keysOf(r.site.connectorGroupId ? null : r.site.connector, r.site.connectorGroupId ? r.site.connectorGroup : null);
+    const { keys, complete, kem } = keysOf(r.site.connectorGroupId ? null : r.site.connector, r.site.connectorGroupId ? r.site.connectorGroup : null);
     if (!complete) continue;
     let plain: string;
     try {
@@ -232,7 +234,7 @@ export async function sealLegacyCredentials(where: { connectorId: string } | { s
     }
     const target = { host: r.targetHost, port: r.targetPort, username: r.username };
     const seals: Record<string, string> = {};
-    for (const k of keys) seals[k] = await sealSecret(k, plain, target);
+    for (const k of keys) seals[k] = await sealSecret(k, plain, target, "target", kem[k]);
     const stored = splitSeals(seals, keys);
     const res = await db.vaultCredential.updateMany({
       where: { id: r.id, sealedTo: null, secret: r.secret },

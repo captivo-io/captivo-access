@@ -15,7 +15,7 @@ export type ResetAccountProps = {
   security: string;
   username: string;
   missingFor: string[];
-  keys: { name: string; key: string }[];
+  keys: { name: string; key: string; kem?: string | null }[];
 };
 
 export function ResetAccount({ directoryId, directoryName, host, port, security, username, missingFor, keys }: ResetAccountProps) {
@@ -32,7 +32,7 @@ export function ResetAccount({ directoryId, directoryName, host, port, security,
     setMsg(null);
     try {
       const target = { host, port, username: user.trim() };
-      const seals = Object.fromEntries(await Promise.all(keys.map(async (k) => [k.key, await sealSecret(k.key, secret, target, "reconcile")] as const)));
+      const seals = Object.fromEntries(await Promise.all(keys.map(async (k) => [k.key, await sealSecret(k.key, secret, target, "reconcile", k.kem)] as const)));
       const res = await fetch(`/api/admin/directories/${directoryId}/reset-account`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: user.trim(), host, port, seals }) });
       if (!res.ok) {
         const r = await res.json().catch(() => null);

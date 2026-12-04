@@ -6,7 +6,7 @@ vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => "tenant-a" }));
 import { callDirectory, connectorOrder, isFailoverError, NO_CONNECTOR } from "./route";
 import type { BoundConnector } from "./config";
 
-const c = (id: string, online: boolean, priority: number): BoundConnector => ({ id, name: id, status: online ? "ONLINE" : "OFFLINE", online, version: "2.91.8", vaultPublicKey: `k-${id}`, priority });
+const c = (id: string, online: boolean, priority: number): BoundConnector => ({ id, name: id, status: online ? "ONLINE" : "OFFLINE", online, version: "2.91.8", vaultPublicKey: `k-${id}`, vaultKemKey: null, priority });
 const DIR = { id: "d1", host: "dc.acme.local", port: 636, security: "LDAPS" as const, insecureSkipVerify: false, caCertPem: "", baseDN: "DC=acme,DC=local", bindDN: "svc@acme.local" };
 
 describe("connectorOrder", () => {

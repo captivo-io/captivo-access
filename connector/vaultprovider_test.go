@@ -239,11 +239,11 @@ func TestOpenSecretResolvesAReferenceAndLeavesPasswordsAlone(t *testing.T) {
 	srv, _ := vaultServer(t, true)
 	k := newVaultTestKey(t)
 	aad := vaultTargetAAD("10.0.0.5", "22", "root")
-	plain, _ := sealToKey(vaultPublicKeyB64(k), "plain-pass", aad)
+	plain, _ := sealToKey(vaultPublicKeyB64(k), "", "plain-pass", aad)
 	if v, err := openSecret(k, plain, aad); err != nil || v != "plain-pass" {
 		t.Fatalf("%q %v", v, err)
 	}
-	ref, _ := sealToKey(vaultPublicKeyB64(k), refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.good"}), aad)
+	ref, _ := sealToKey(vaultPublicKeyB64(k), "", refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.good"}), aad)
 	if v, err := openSecret(k, ref, aad); err != nil || v != "Vault-Pass-1" {
 		t.Fatalf("%q %v", v, err)
 	}
@@ -259,7 +259,7 @@ func TestRotationNeverTouchesAnExternalVaultCredential(t *testing.T) {
 	k := newVaultTestKey(t)
 	me := vaultPublicKeyB64(k)
 	aad := vaultTargetAAD("10.0.0.5", "22", "root")
-	cur, _ := sealToKey(me, refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.good"}), aad)
+	cur, _ := sealToKey(me, "", refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.good"}), aad)
 	req := tunnelRotate("verify", cur)
 	if r := rotate(t.Context(), k, nil, req); r.Outcome != "ok" {
 		t.Fatalf("verify: %+v", r)
@@ -271,7 +271,7 @@ func TestRotationNeverTouchesAnExternalVaultCredential(t *testing.T) {
 			t.Errorf("%s: %+v", op, r)
 		}
 	}
-	bad, _ := sealToKey(me, refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.nope"}), aad)
+	bad, _ := sealToKey(me, "", refText(t, secretRef{Provider: "hashicorp", Address: srv.URL, Insecure: true, Mount: "kv", Path: "servers/web01", Auth: "token", Token: "s.nope"}), aad)
 	if r := rotate(t.Context(), k, nil, tunnelRotate("verify", bad)); r.Outcome != "mismatch" || !strings.Contains(r.Detail, "policy") {
 		t.Fatalf("a vault that refuses: %+v", r)
 	}

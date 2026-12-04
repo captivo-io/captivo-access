@@ -241,10 +241,11 @@ The connector's data volume, `access_connector_data`, holds:
 |---|---|---|
 | `recording.key` | every recording on this connector | its recordings can never be played again |
 | `vault.key` | the remote-desktop passwords saved for its resources (sealed to this connector) | each of those passwords has to be entered again |
+| `vault-mlkem.key` | the same passwords, with `vault.key` (the post-quantum half of the seal, from 2.97.0) | each of those passwords has to be entered again |
 | `recordings/` | — (the recordings themselves, encrypted) | they are gone |
 | `token` | the connector's sign-in to the service | nothing: **Re-pair** issues a new one |
 
-Neither key exists anywhere else — not with the service either. That is what keeps
+None of the keys exists anywhere else — not with the service either. That is what keeps
 the service from reading your recordings and passwords, and it is why the backup is
 yours to make.
 
@@ -255,6 +256,8 @@ mkdir -p captivo-connector-keys && chmod 700 captivo-connector-keys \
   && docker cp access-connector:/data/recording.key captivo-connector-keys/ \
   && { docker cp access-connector:/data/vault.key captivo-connector-keys/ 2>/dev/null \
        || echo "no vault.key yet: update the connector, then back up again"; } \
+  && { docker cp access-connector:/data/vault-mlkem.key captivo-connector-keys/ 2>/dev/null \
+       || echo "no vault-mlkem.key yet: update the connector to 2.97.0, then back up again"; } \
   && chmod 600 captivo-connector-keys/*.key && ls -l captivo-connector-keys
 ```
 

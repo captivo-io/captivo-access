@@ -135,9 +135,9 @@ func TestRotateRequestRealWindows(t *testing.T) {
 	k := newVaultTestKey(t)
 	me := vaultPublicKeyB64(k)
 	aad := vaultTargetAAD(host, "3389", `.\alice`)
-	cur, _ := sealToKey(me, os.Getenv("ROT_WIN_PASS"), aad)
+	cur, _ := sealToKey(me, "", os.Getenv("ROT_WIN_PASS"), aad)
 	admin := os.Getenv("ROT_WIN_ADMIN")
-	rec, _ := sealToKey(me, os.Getenv("ROT_WIN_ADMIN_PASS"), vaultReconcileAAD(host, "3389", admin))
+	rec, _ := sealToKey(me, "", os.Getenv("ROT_WIN_ADMIN_PASS"), vaultReconcileAAD(host, "3389", admin))
 	base := tunnel.RotateRequest{Method: "windows", Host: host, Port: "3389", Username: `.\alice`, Current: cur,
 		Reconcile: &tunnel.RotateReconcile{Host: host, Port: "3389", Username: admin, Sealed: rec}}
 

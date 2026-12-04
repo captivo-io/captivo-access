@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { compareSemver } from "@/lib/updates/semver";
-import { isSealedValue } from "@/lib/vault/seal";
+import { isSealedValue, kemKeysOf } from "@/lib/vault/seal";
 import { sealsOf, splitSeals, storedSecretColumns } from "@/lib/vault/store";
 import { recordAdminAction, type AdminActor } from "@/lib/audit/admin";
 import { recordConnectorEvent } from "@/lib/connector/history";
@@ -31,6 +31,8 @@ export type ReshareItem = {
   target: { host: string; port: number; username: string };
   /** Recipient key → the member it belongs to. */
   to: Record<string, MemberRef>;
+  /** Recipient key → its ML-KEM key, for the members that announced one (hybrid cv2). */
+  toKem: Record<string, string>;
 };
 
 export type ResharePlan = { source: MemberRef; sourceKey: string; items: ReshareItem[] }[];
@@ -40,7 +42,7 @@ export function canReshare(c: { status: string; version: string | null }): boole
   return c.status === "ONLINE" && !!c.version && compareSemver(c.version, VAULT_RESHARE_MIN_CONNECTOR) !== -1;
 }
 
-type Member = { connector: { id: string; name: string; status: string; version: string | null; vaultPublicKey: string | null } };
+type Member = { connector: { id: string; name: string; status: string; version: string | null; vaultPublicKey: string | null; vaultKemKey?: string | null } };
 
 /**
  * Which members lack a copy, and which member (online, new enough, holding a
@@ -60,11 +62,11 @@ export function planFor(c: { id: string; secret: string; sealedTo: string | null
   return {
     source: { id: source.id, name: source.name },
     sourceKey: source.vaultPublicKey!,
-    item: { credentialId: c.id, siteId: c.site.id, siteName: c.site.name, secret: c.secret, sealedTo: c.sealedTo, seals, target: c.target, to },
+    item: { credentialId: c.id, siteId: c.site.id, siteName: c.site.name, secret: c.secret, sealedTo: c.sealedTo, seals, target: c.target, to, toKem: Object.fromEntries(Object.entries(kemKeysOf(live)).filter(([k]) => to[k])) },
   };
 }
 
-const memberSelect = { select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } } } as const;
+const memberSelect = { select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } } } } as const;
 
 /** Phase 1 (scoped): the group resources whose secret some member cannot open yet. */
 export async function planGroupReshare(where: { groupIds?: string[] } = {}): Promise<ResharePlan> {
@@ -109,7 +111,7 @@ export async function runGroupReshare(plan: ResharePlan): Promise<ReshareResult>
         headers: { "content-type": "application/json", "x-dataplane-secret": process.env.DATAPLANE_SECRET ?? "" },
         body: JSON.stringify({
           connectorId: batch.source.id,
-          items: items.map((it) => ({ id: it.credentialId, sealed: it.seals[batch.sourceKey], host: it.target.host, port: String(it.target.port), username: it.target.username, to: Object.keys(it.to) })),
+          items: items.map((it) => ({ id: it.credentialId, sealed: it.seals[batch.sourceKey], host: it.target.host, port: String(it.target.port), username: it.target.username, to: Object.keys(it.to), toKem: it.toKem })),
         }),
       }).catch(() => null);
       if (!res?.ok) {

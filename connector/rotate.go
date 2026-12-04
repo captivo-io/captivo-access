@@ -179,7 +179,7 @@ func rotate(ctx context.Context, k *ecdh.PrivateKey, allow *TargetMatcher, req t
 		}
 		seals := map[string]string{}
 		for _, to := range req.To {
-			s, err := sealToKey(to, next, aad)
+			s, err := sealToKey(to, recipientKem(k, to, req.ToKem), next, aad)
 			if err != nil {
 				return tunnel.RotateResponse{Error: "bad recipient key"}
 			}
@@ -190,7 +190,7 @@ func rotate(ctx context.Context, k *ecdh.PrivateKey, allow *TargetMatcher, req t
 		if len(req.To) != 1 {
 			return tunnel.RotateResponse{Error: "bad recipients"}
 		}
-		s, err := sealToKey(req.To[0], cur, aad)
+		s, err := sealToKey(req.To[0], recipientKem(k, req.To[0], req.ToKem), cur, aad)
 		if err != nil {
 			return tunnel.RotateResponse{Error: "bad recipient key"}
 		}
@@ -208,7 +208,7 @@ func rotate(ctx context.Context, k *ecdh.PrivateKey, allow *TargetMatcher, req t
 		next := vaultTargetAAD(req.NewHost, req.NewPort, req.NewUsername)
 		seals := map[string]string{}
 		for _, to := range req.To {
-			s, err := sealToKey(to, cur, next)
+			s, err := sealToKey(to, recipientKem(k, to, req.ToKem), cur, next)
 			if err != nil {
 				return tunnel.RotateResponse{Error: "bad recipient key"}
 			}

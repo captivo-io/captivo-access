@@ -14,14 +14,15 @@ export function BackupConnectorButton({ commands }: { commands: BackupCommands }
       <button type="button" className="btn" onClick={() => setOpen(true)}>Backup &amp; restore</button>
       <Modal open={open} onClose={() => setOpen(false)} title="Back up a connector">
         <p className="cell-sub" style={{ marginTop: 0 }}>
-          Each connector keeps two keys that exist nowhere else — not with us either. The <b>recording key</b> opens
+          Each connector keeps keys that exist nowhere else — not with us either. The <b>recording key</b> opens
           every recording on that connector; the <b>vault key</b> opens the remote-desktop passwords saved for its
-          resources. If the connector&apos;s disk is lost without a backup, its recordings can never be played again and
+          resources. From connector 2.97.0 the vault key is a pair, <code>vault.key</code> (X25519) and
+          <code>vault-mlkem.key</code> (ML-KEM-768, post-quantum): keep both together. If the connector&apos;s disk is lost without a backup, its recordings can never be played again and
           those passwords must be entered again. Run these on each connector&apos;s host.
         </p>
 
         <h3>1. Back up the keys (do this once, and again after replacing a connector)</h3>
-        <p className="cell-sub">Copies the two keys into <code>captivo-connector-keys/</code>. Store that folder somewhere safe and separate from the host — a password manager or an encrypted vault: whoever holds it together with the recordings can read them.</p>
+        <p className="cell-sub">Copies the keys into <code>captivo-connector-keys/</code>. Store that folder somewhere safe and separate from the host — a password manager or an encrypted vault: whoever holds it together with the recordings can read them.</p>
         <CommandBlock command={commands.keysBackup} title="connector-keys-backup" />
 
         <h3>2. Back up the recordings too (optional, regularly)</h3>

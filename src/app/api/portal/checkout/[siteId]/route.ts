@@ -58,7 +58,7 @@ export const POST = withTenantRoute(async (req: NextRequest, ctx: { params: Prom
   const cg = await checkoutGrant(user.id, siteId, now);
   if (!cg) return NextResponse.json({ error: "checkout_not_granted", detail: CHECKOUT_NOT_GRANTED_TEXT }, { status: 403 });
   const r = await startCheckout({
-    userId: user.id, userEmail: user.email, siteId, reason: typeof b.reason === "string" ? b.reason : "", publicKey: typeof b.publicKey === "string" ? b.publicKey : "",
+    userId: user.id, userEmail: user.email, siteId, reason: typeof b.reason === "string" ? b.reason : "", publicKey: typeof b.publicKey === "string" ? b.publicKey : "", kemPublicKey: typeof b.kemPublicKey === "string" ? b.kemPublicKey : null,
     grantEnd: cg.end, grantMinutes: cg.minutes, ip: clientIp(req.headers) ?? null, now,
   });
   if (!r.ok) return NextResponse.json({ error: r.error, detail: r.detail, by: r.by, until: r.until?.toISOString() }, { status: r.status });

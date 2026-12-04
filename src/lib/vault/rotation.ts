@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
 import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { compareSemver } from "@/lib/updates/semver";
-import { isSealedValue } from "@/lib/vault/seal";
+import { isSealedValue, kemKeysOf } from "@/lib/vault/seal";
 import { sealsOf, splitSeals, storedSecretColumns } from "@/lib/vault/store";
 import { historyAfterReplacing } from "@/lib/vault/history";
 import { recordAdminAction, type AdminActor } from "@/lib/audit/admin";
@@ -185,7 +185,7 @@ function sealMap(v: unknown): Record<string, string> {
 }
 
 type MemberRef = { id: string; name: string };
-type KeyedConnector = MemberRef & { status: string; version: string | null; vaultPublicKey: string | null };
+type KeyedConnector = MemberRef & { status: string; version: string | null; vaultPublicKey: string | null; vaultKemKey?: string | null };
 
 export type RotationJob = {
   credentialId: string;
@@ -205,6 +205,8 @@ export type RotationJob = {
   connectorKey: string;
   /** Every live key that serves the resource: the prepared password is sealed to all. */
   recipients: string[];
+  /** Recipient key → its ML-KEM key, for those that announced one: the prepared password is sealed cv2 to them. */
+  recipientsKem: Record<string, string>;
   reconcile: { host: string; port: number; username: string; sealed: string; secretKey: boolean } | null;
   directory: { host: string; port: number; security: string; caCertPem: string; insecureSkipVerify: boolean; baseDN: string; domain: string } | null;
   /** A database account: how the connector connects, as the resource's sessions do. */
@@ -225,8 +227,8 @@ const credSelect = {
   site: {
     select: {
       id: true, name: true,
-      connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } },
-      connectorGroup: { select: { members: { orderBy: { createdAt: "asc" as const }, select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true } } } } } },
+      connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } },
+      connectorGroup: { select: { members: { orderBy: { createdAt: "asc" as const }, select: { connector: { select: { id: true, name: true, status: true, version: true, vaultPublicKey: true, vaultKemKey: true } } } } } },
     },
   },
 } as const;
@@ -321,6 +323,7 @@ export function planJob(r: CredRow, dirs: DirectoryForRotation[] | DirectoryForR
     connector: { id: pick.id, name: pick.name },
     connectorKey: key,
     recipients,
+    recipientsKem: kemKeysOf(live),
     reconcile: reconcileHost?.seals[key] ? { host: reconcileHost.host, port: reconcileHost.port, username: reconcileHost.username, sealed: reconcileHost.seals[key], secretKey: reconcileHost.secretKey } : null,
     db: dbp ? { database: dbp.database, tls: dbp.tls, caCertPem: dbp.caCertPem ?? "" } : null,
     directory: m.method === "ad" && dir ? { host: dir.host, port: dir.port, security: dir.security, caCertPem: dir.caCertPem, insecureSkipVerify: dir.insecureSkipVerify, baseDN: dir.baseDN, domain: typeof guac.domain === "string" && guac.domain.trim() ? guac.domain : dir.netbiosName ?? "" } : null,
@@ -447,7 +450,7 @@ export async function runJob(j: RotationJob, scoped: Scoped, deps: { call?: Rota
 
   let pending = j.pending;
   if (!pending) {
-    const a = await call(j.connector.id, { ...baseRequest(j, "prepare"), to: j.recipients });
+    const a = await call(j.connector.id, { ...baseRequest(j, "prepare"), to: j.recipients, toKem: j.recipientsKem ?? {} });
     if (a.error) return { kind: "failed", detail: a.error, outOfSync: false, keepPending: false };
     const accepted = acceptPrepared(j, a.seals);
     if (!accepted) return { kind: "failed", detail: "The connector's prepared password was incomplete.", outOfSync: false, keepPending: false };

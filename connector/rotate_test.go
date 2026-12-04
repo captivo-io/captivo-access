@@ -147,7 +147,7 @@ func TestRotatePrepareAndRevealKeepTheTarget(t *testing.T) {
 	k := newVaultTestKey(t)
 	other := newVaultTestKey(t)
 	aad := vaultTargetAAD("10.0.0.5", "22", "alice")
-	cur, _ := sealToKey(vaultPublicKeyB64(k), "old-pass", aad)
+	cur, _ := sealToKey(vaultPublicKeyB64(k), "", "old-pass", aad)
 	req := tunnel.RotateRequest{Op: "prepare", Method: "linux", Host: "10.0.0.5", Port: "22", Username: "alice", Current: cur, To: []string{vaultPublicKeyB64(k), vaultPublicKeyB64(other)}}
 	r := rotate(context.Background(), k, nil, req)
 	if r.Error != "" || len(r.Seals) != 2 {
@@ -186,7 +186,7 @@ func TestRetargetMovesASealToANewTargetWithoutShowingIt(t *testing.T) {
 	k := newVaultTestKey(t)
 	other := newVaultTestKey(t)
 	oldAAD := vaultTargetAAD("10.0.0.5", "22", "alice")
-	cur, err := sealToKey(vaultPublicKeyB64(k), "old-pass", oldAAD)
+	cur, err := sealToKey(vaultPublicKeyB64(k), "", "old-pass", oldAAD)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,12 +237,12 @@ func TestRetargetMovesASealToANewTargetWithoutShowingIt(t *testing.T) {
 func TestReconcileSealIsBoundAndNotAGatewaySecret(t *testing.T) {
 	k := newVaultTestKey(t)
 	pub := vaultPublicKeyB64(k)
-	rec, _ := sealToKey(pub, "root-pass", vaultReconcileAAD("10.0.0.5", "22", "root"))
+	rec, _ := sealToKey(pub, "", "root-pass", vaultReconcileAAD("10.0.0.5", "22", "root"))
 	// The gateway opens only "target" seals: a reconcile seal never signs a session in.
 	if _, err := openSealed(k, rec, vaultTargetAAD("10.0.0.5", "22", "root")); err == nil {
 		t.Fatal("a reconcile seal opened as a target secret")
 	}
-	cur, _ := sealToKey(pub, "old", vaultTargetAAD("10.0.0.5", "22", "alice"))
+	cur, _ := sealToKey(pub, "", "old", vaultTargetAAD("10.0.0.5", "22", "alice"))
 	req := tunnel.RotateRequest{Op: "verify", Method: "linux", Host: "10.0.0.5", Port: "22", Username: "alice", Current: cur,
 		Reconcile: &tunnel.RotateReconcile{Host: "10.0.0.9", Port: "22", Username: "root", Sealed: rec}}
 	if r := rotate(context.Background(), k, nil, req); !strings.Contains(r.Error, "another host") {
@@ -289,7 +289,7 @@ func TestRotatedRecordAndShowPassword(t *testing.T) {
 	}
 	t.Setenv("VAULT_KEY_FILE", keyFile)
 	t.Setenv(rotateRecordEnv, filepath.Join(dir, "rotated.json"))
-	sealed, _ := sealToKey(vaultPublicKeyB64(k), "S3cret-new", vaultTargetAAD("db1", "22", "alice"))
+	sealed, _ := sealToKey(vaultPublicKeyB64(k), "", "S3cret-new", vaultTargetAAD("db1", "22", "alice"))
 	if err := writeRotated(rotatedFile(), tunnel.RotateRequest{Label: "Billing DB", Host: "db1", Port: "22", Username: "alice", Pending: sealed}, time.Now()); err != nil {
 		t.Fatal(err)
 	}

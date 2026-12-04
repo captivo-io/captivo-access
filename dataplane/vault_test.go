@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/mlkem"
 	"encoding/base64"
 	"strings"
 	"testing"
@@ -14,6 +15,23 @@ func TestVaultPublicKeyFromHeaderAcceptsOnlyA32ByteKey(t *testing.T) {
 	for _, bad := range []string{"", "x", base64.StdEncoding.EncodeToString(make([]byte, 31)), ok + "\r\nX: y"} {
 		if vaultPublicKeyFromHeader(bad) != "" {
 			t.Fatalf("accepted %q", bad)
+		}
+	}
+}
+
+func TestVaultKemKeyFromHeaderAcceptsOnlyAValidMLKEM768Key(t *testing.T) {
+	dk, err := mlkem.GenerateKey768()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := base64.StdEncoding.EncodeToString(dk.EncapsulationKey().Bytes())
+	if vaultKemKeyFromHeader(ok) != ok {
+		t.Fatal("a valid ML-KEM-768 key is kept")
+	}
+	outOfRange := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("\xff", mlkem.EncapsulationKeySize768)))
+	for _, bad := range []string{"", "x", base64.StdEncoding.EncodeToString(make([]byte, 1183)), outOfRange, ok + "\r\nX: y"} {
+		if vaultKemKeyFromHeader(bad) != "" {
+			t.Fatalf("accepted %.40q", bad)
 		}
 	}
 }

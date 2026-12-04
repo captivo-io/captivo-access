@@ -1,13 +1,8 @@
 package main
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/ecdh"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
@@ -19,46 +14,13 @@ import (
 // to the newcomer's key. The connector opens each one with its own key and
 // seals it for the SAME target (the additional data is reused, never taken
 // from the request), so a copy only ever opens for the host, port and user it
-// was entered for. The plaintext never leaves this process.
+// was entered for. The plaintext never leaves this process. The same op moves
+// the connector's own cv1 copy to the hybrid cv2 format (To names its own key):
+// the control plane's re-seal pass (src/lib/vault/upgrade.ts).
 const (
 	maxResealItems = 2000
 	maxResealTo    = 16
 )
-
-// sealToKey is src/lib/vault/seal.ts's sealSecret: the format openSealed reads.
-func sealToKey(pubB64, secret string, aad []byte) (string, error) {
-	raw, err := base64.StdEncoding.DecodeString(pubB64)
-	if err != nil || len(raw) != 32 {
-		return "", errors.New("bad recipient key")
-	}
-	pub, err := ecdh.X25519().NewPublicKey(raw)
-	if err != nil {
-		return "", err
-	}
-	eph, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return "", err
-	}
-	shared, err := eph.ECDH(pub)
-	if err != nil {
-		return "", err
-	}
-	salt := append(append([]byte{}, eph.PublicKey().Bytes()...), raw...)
-	block, err := aes.NewCipher(hkdfSHA256(shared, salt, []byte(vaultHKDFInfo)))
-	if err != nil {
-		return "", err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return "", err
-	}
-	nonce := make([]byte, 12)
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	out := append(append(eph.PublicKey().Bytes(), nonce...), gcm.Seal(nil, nonce, []byte(secret), aad)...)
-	return vaultSealPrefix + base64.StdEncoding.EncodeToString(out), nil
-}
 
 func reseal(k *ecdh.PrivateKey, req tunnel.ResealRequest) tunnel.ResealResponse {
 	if k == nil {
@@ -92,10 +54,13 @@ func reseal(k *ecdh.PrivateKey, req tunnel.ResealRequest) tunnel.ResealResponse 
 		}
 		seals := map[string]string{}
 		for _, to := range it.To {
-			if to == own {
-				continue // it already has its own copy
+			// Its own key: it already has a copy, and makes a new one only to
+			// move a cv1 copy to the hybrid cv2 format (always to its own
+			// ML-KEM key, never one named in the request).
+			if to == own && !(isCv1(it.Sealed) && vaultKemOf(k) != nil) {
+				continue
 			}
-			s, err := sealToKey(to, plain, aad)
+			s, err := sealToKey(to, recipientKem(k, to, it.ToKem), plain, aad)
 			if err != nil {
 				res.Error = "bad recipient key"
 				seals = nil

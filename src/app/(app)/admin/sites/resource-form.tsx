@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { sealSecret } from "@/lib/vault/seal";
+import { kemKeysOf, sealSecret } from "@/lib/vault/seal";
 import { parseGuacParams, type GuacParams } from "@/lib/gateway/guac-params";
 import { GuacParamsFields } from "@/components/guac-params-fields";
 import { paramsToGuacFields, guacFieldsToParams, type GuacFields } from "@/lib/gateway/guac-fields";
@@ -30,7 +30,8 @@ type Kind = "web" | "isolated" | "remote" | "ssh" | "database" | "tunnel" | "kub
 type Probe = { state: "idle" | "busy" | "ok" | "fail"; ms?: number; error?: string };
 
 export interface ResourceContext {
-  connectors: { id: string; name: string; online: boolean; vaultPublicKey?: string | null; sshCaPublicKey?: string | null; version?: string | null; platform?: string | null }[];
+  /** `vaultKemKey`: the connector's ML-KEM key when it announced one (2.97.0+); secrets are then sealed cv2 to it. */
+  connectors: { id: string; name: string; online: boolean; vaultPublicKey?: string | null; vaultKemKey?: string | null; sshCaPublicKey?: string | null; version?: string | null; platform?: string | null }[];
   /** Connector groups: a resource on one is served by any eligible member. */
   groups?: ResourceGroup[];
   recordingEnabled: boolean;
@@ -63,7 +64,7 @@ export type ProfileChoice = {
   fileTransferMode: string | null; egressMode: string | null; egressHosts: string[]; requireModerator: boolean; passwordCheckout: boolean; checkoutMaxMinutes: number; commandListId: string | null;
 };
 
-export type ResourceGroup = { id: string; name: string; members: { id: string; name: string; online: boolean; standby: boolean; vaultPublicKey: string | null; sshCaPublicKey?: string | null; version: string | null; platform?: string | null }[] };
+export type ResourceGroup = { id: string; name: string; members: { id: string; name: string; online: boolean; standby: boolean; vaultPublicKey: string | null; vaultKemKey?: string | null; sshCaPublicKey?: string | null; version: string | null; platform?: string | null }[] };
 
 export interface ResourceInitial {
   id: string;
@@ -353,6 +354,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
   // The connectors that would carry this resource, and the keys its password is sealed to.
   const routeConnectors = group ? group.members : connector ? [{ ...connector, standby: false, vaultPublicKey: connector.vaultPublicKey ?? null, version: connector.version ?? null }] : [];
   const routeKeys = routeConnectors.map((c) => c.vaultPublicKey).filter((k): k is string => !!k);
+  const routeKem = kemKeysOf(routeConnectors);
   const routeName = group ? group.name : connector?.name;
   const storedLogoUrl = site?.hasLogo ? `/api/sites/${site.id}/logo` : null;
   const autoName = autoIcon(`${name} ${address}`, rkind);
@@ -527,9 +529,9 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
         try {
           // Sealed in this browser to every connector that may carry the session.
           const target = { host: hostPort.host, port: hostPort.port, username: username.trim() };
-          const extra = Object.fromEntries(await Promise.all(routeKeys.slice(1).map(async (k) => [k, await sealSecret(k, effSecret, target)] as const)));
+          const extra = Object.fromEntries(await Promise.all(routeKeys.slice(1).map(async (k) => [k, await sealSecret(k, effSecret, target, "target", routeKem[k])] as const)));
           secretBody = vaultKey
-            ? { sealedSecret: await sealSecret(vaultKey, effSecret, target), sealedTo: vaultKey, ...(Object.keys(extra).length ? { extraSeals: extra } : {}), ...(source !== "local" ? { secretSource: source } : {}) }
+            ? { sealedSecret: await sealSecret(vaultKey, effSecret, target, "target", routeKem[vaultKey]), sealedTo: vaultKey, ...(Object.keys(extra).length ? { extraSeals: extra } : {}), ...(source !== "local" ? { secretSource: source } : {}) }
             : { secret: effSecret };
         } catch {
           setError(errorMessage("vault_unsupported_browser", edit));
