@@ -197,7 +197,10 @@ Shipped and working today:
   default). Add a **Remote desktop** Resource (protocol/host/port/credentials):
   the password is sealed in your browser to the connector's own key, so only the
   connector can open it — the vendor never sees it, and neither does the hosted
-  service. See [credential injection](./docs/how-it-works.md). Resources carry a `TRANSPARENT`
+  service. From connector 2.97.0 the seal is hybrid, X25519 plus ML-KEM-768
+  (format `cv2`), so a recorded seal stays closed even against a future quantum
+  computer as long as either algorithm holds; earlier seals are moved to it
+  automatically. See [credential injection](./docs/how-it-works.md). Resources carry a `TRANSPARENT`
   (web app) vs `GATEWAY` (remote desktop) label, and gateway targets are
   reachability-checked like web apps.
 - **Live session view** — an admin/auditor watches an in-progress remote-desktop
