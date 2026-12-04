@@ -13,6 +13,8 @@ export interface TenantHealth {
   dnsAddresses: string[];
   cert: "ok" | "expiring" | "missing" | "mismatch" | "error" | "unknown";
   certExpiresAt: Date | null;
+  /** When the served certificate became valid: with certExpiresAt, its whole lifetime. */
+  certIssuedAt: Date | null;
   certDaysLeft: number | null;
   checkedAt: Date;
 }
@@ -30,14 +32,15 @@ async function serverIps(domain: string): Promise<string[]> {
 }
 
 // TLS handshake against the tenant's wildcard host with SNI; reads the leaf cert.
-function probeCert(host: string, servername: string): Promise<{ ok: boolean; sans: string[]; validTo: Date | null; error?: string }> {
+function probeCert(host: string, servername: string): Promise<{ ok: boolean; sans: string[]; validTo: Date | null; validFrom?: Date | null; error?: string }> {
   return new Promise((resolve) => {
     const socket = tls.connect({ host, port: 443, servername, rejectUnauthorized: false, timeout: 4000 }, () => {
       const cert = socket.getPeerCertificate();
       const sans = (cert?.subjectaltname ?? "").split(",").map((s) => s.trim().replace(/^DNS:/, "")).filter(Boolean);
       const validTo = cert?.valid_to ? new Date(cert.valid_to) : null;
+      const validFrom = cert?.valid_from ? new Date(cert.valid_from) : null;
       socket.end();
-      resolve({ ok: true, sans, validTo });
+      resolve({ ok: true, sans, validTo, validFrom });
     });
     socket.on("error", (e) => resolve({ ok: false, sans: [], validTo: null, error: e.message }));
     socket.on("timeout", () => { socket.destroy(); resolve({ ok: false, sans: [], validTo: null, error: "timeout" }); });
@@ -57,13 +60,25 @@ function sanMatches(sans: string[], host: string): boolean {
   });
 }
 
-export async function tenantHealth(slug: string): Promise<TenantHealth> {
+// A probe already under way is shared: the console's layout and its page ask
+// for the same slugs at the same moment, and one handshake answers both.
+const inFlight = new Map<string, Promise<TenantHealth>>();
+
+export function tenantHealth(slug: string): Promise<TenantHealth> {
   const hit = cache.get(slug);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.h;
+  if (hit && Date.now() - hit.at < CACHE_MS) return Promise.resolve(hit.h);
+  const running = inFlight.get(slug);
+  if (running) return running;
+  const p = probeTenant(slug).finally(() => inFlight.delete(slug));
+  inFlight.set(slug, p);
+  return p;
+}
+
+async function probeTenant(slug: string): Promise<TenantHealth> {
   const domain = consoleDomain();
   const checkedAt = new Date();
   if (!domain) {
-    const h: TenantHealth = { slug, host: "", dns: "unknown", dnsAddresses: [], cert: "unknown", certExpiresAt: null, certDaysLeft: null, checkedAt };
+    const h: TenantHealth = { slug, host: "", dns: "unknown", dnsAddresses: [], cert: "unknown", certExpiresAt: null, certIssuedAt: null, certDaysLeft: null, checkedAt };
     return h;
   }
   const host = `probe.${slug}.${domain}`;
@@ -75,6 +90,7 @@ export async function tenantHealth(slug: string): Promise<TenantHealth> {
 
   let cert: TenantHealth["cert"] = "unknown";
   let certExpiresAt: Date | null = null;
+  let certIssuedAt: Date | null = null;
   let certDaysLeft: number | null = null;
   if (dnsState === "ok" || dnsState === "wrong") {
     const target = expected[0] ?? addrs[0];
@@ -83,14 +99,46 @@ export async function tenantHealth(slug: string): Promise<TenantHealth> {
     else if (!sanMatches(r.sans, host)) cert = "mismatch";
     else {
       certExpiresAt = r.validTo;
+      certIssuedAt = r.validFrom ?? null;
       certDaysLeft = r.validTo ? Math.floor((r.validTo.getTime() - Date.now()) / 86_400_000) : null;
       cert = certDaysLeft !== null && certDaysLeft < 14 ? "expiring" : "ok";
     }
   } else cert = "missing";
 
-  const h: TenantHealth = { slug, host, dns: dnsState, dnsAddresses: addrs, cert, certExpiresAt, certDaysLeft, checkedAt };
+  const h: TenantHealth = { slug, host, dns: dnsState, dnsAddresses: addrs, cert, certExpiresAt, certIssuedAt, certDaysLeft, checkedAt };
   cache.set(slug, { h, at: Date.now() });
   return h;
+}
+
+/**
+ * The last probe of each slug, however old, without probing. The console layout
+ * renders on every navigation and only needs the alert count: it must not wait on
+ * a DNS lookup and a TLS handshake per tenant. Entries older than STALE_PEEK_MS
+ * are left out, so a problem that was fixed long ago does not linger.
+ */
+const STALE_PEEK_MS = 30 * 60_000;
+export function peekHealth(slugs: string[]): Map<string, TenantHealth> {
+  const out = new Map<string, TenantHealth>();
+  const now = Date.now();
+  for (const s of slugs) {
+    const hit = cache.get(s);
+    if (hit && now - hit.at < STALE_PEEK_MS) out.set(s, hit.h);
+  }
+  return out;
+}
+
+/** "Probe now": forget every cached answer so the next read asks DNS and TLS again. */
+export function clearHealthCache(): void {
+  cache.clear();
+  expectedIps = null;
+}
+
+/** The share of the certificate's lifetime still ahead, 0..1; null when unknown. */
+export function certLifeLeft(h: Pick<TenantHealth, "certIssuedAt" | "certExpiresAt">, now: number = Date.now()): number | null {
+  if (!h.certIssuedAt || !h.certExpiresAt) return null;
+  const total = h.certExpiresAt.getTime() - h.certIssuedAt.getTime();
+  if (!(total > 0)) return null;
+  return Math.min(1, Math.max(0, (h.certExpiresAt.getTime() - now) / total));
 }
 
 export async function tenantsHealth(slugs: string[]): Promise<Map<string, TenantHealth>> {

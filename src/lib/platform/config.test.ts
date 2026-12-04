@@ -27,3 +27,10 @@ describe("parseNewTenantDefaults", () => {
     expect(parseNewTenantDefaults({ displayTimezone: "America/New_York" })).toEqual({ displayTimezone: "America/New_York" });
   });
 });
+
+describe("parseNewTenantDefaults modes", () => {
+  it("keeps only the policy's own recording and keystroke modes", () => {
+    expect(parseNewTenantDefaults({ recordingMode: "per_resource", keystrokeLoggingMode: "off" })).toEqual({ recordingMode: "per_resource", keystrokeLoggingMode: "off" });
+    expect(parseNewTenantDefaults({ recordingMode: "everything", keystrokeLoggingMode: "on" })).toBeNull();
+  });
+});

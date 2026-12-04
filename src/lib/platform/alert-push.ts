@@ -9,10 +9,11 @@ import { platformSnapshot, type PlatformAlert } from "@/lib/platform/overview";
  * clears drops out of the set, so if it comes back it is told again.
  *
  * Numbers are left out of the key: "audit-retention last ran 27h ago" is the
- * same alert an hour later, not a new one.
+ * same alert an hour later, not a new one. So are spelled-out durations, whose
+ * unit moves on as time passes ("50 minutes", then "2 hours", then "3 days").
  */
 export function alertKey(a: PlatformAlert): string {
-  return `${a.kind}|${a.tenant?.id ?? ""}|${a.text.replace(/\d+/g, "#")}`;
+  return `${a.kind}|${a.tenant?.id ?? ""}|${a.text.replace(/\d+ (?:minute|hour|day)s?/g, "#").replace(/\d+/g, "#")}`;
 }
 
 export function freshAlerts(alerts: PlatformAlert[], told: string[]): { fresh: PlatformAlert[]; keys: string[] } {

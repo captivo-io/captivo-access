@@ -31,10 +31,15 @@ export async function tenantStats(): Promise<Map<string, TenantStats>> {
 }
 
 export interface FoundUser { tenantId: string; slug: string; tenantName: string; id: string; email: string; name: string; role: string; status: string; createdAt: Date }
+export const FIND_USER_MIN = 2;
+/** ILIKE metacharacters escaped (backslash is the default escape), so the text is matched literally. */
+export function likeLiteral(q: string): string {
+  return q.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
 export async function findUsers(email: string): Promise<FoundUser[]> {
-  const q = email.trim();
-  if (q.length < 2) return [];
-  return base.$queryRawUnsafe<FoundUser[]>(`SELECT * FROM platform_find_users($1)`, q);
+  const q = email.trim().slice(0, 254);
+  if (q.length < FIND_USER_MIN) return [];
+  return base.$queryRawUnsafe<FoundUser[]>(`SELECT * FROM platform_find_users($1)`, likeLiteral(q));
 }
 
 export interface AdminEventRow { tenantId: string; slug: string; id: string; timestamp: Date; actorEmail: string | null; action: string; targetType: string | null; targetId: string | null; summary: string }
@@ -45,6 +50,29 @@ export async function recentAdminEvents(limit: number, tenantId: string | null):
 export interface AccessEventRow { tenantId: string; slug: string; id: string; timestamp: Date; userEmail: string | null; siteName: string | null; host: string; decision: string; reason: string | null }
 export async function recentAccessEvents(limit: number, tenantId: string | null): Promise<AccessEventRow[]> {
   return base.$queryRawUnsafe<AccessEventRow[]>(`SELECT * FROM platform_recent_access_events($1::int, $2)`, limit, tenantId);
+}
+
+// Activity page, its CSV and the live feeds: newest first, one tenant or all,
+// an optional literal text search (escaped in SQL). The limit is clamped there too.
+export interface PlatformAdminEvent extends AdminEventRow { tenantName: string }
+export async function adminEvents(limit: number, tenantId: string | null, q: string | null): Promise<PlatformAdminEvent[]> {
+  return base.$queryRawUnsafe<PlatformAdminEvent[]>(`SELECT * FROM platform_admin_events($1::int, $2, $3)`, limit, tenantId, q || null);
+}
+export interface PlatformAccessEvent extends AccessEventRow { tenantName: string }
+export async function accessEvents(limit: number, tenantId: string | null, q: string | null): Promise<PlatformAccessEvent[]> {
+  return base.$queryRawUnsafe<PlatformAccessEvent[]>(`SELECT * FROM platform_access_events($1::int, $2, $3)`, limit, tenantId, q || null);
+}
+
+/** Console and portal sign-ins per hour, last 24 hours, oldest first; always 24 entries. */
+export async function signInsHourly(): Promise<{ hour: Date; signIns: number }[]> {
+  const rows = await base.$queryRawUnsafe<{ hour: Date; signIns: unknown }[]>(`SELECT * FROM platform_sign_ins_hourly()`);
+  return rows.map((r) => ({ hour: new Date(r.hour), signIns: num(r.signIns) }));
+}
+
+export interface OfflineConnectorRow { tenantId: string; id: string; name: string; lastSeenAt: Date | null }
+export async function offlineConnectors(): Promise<OfflineConnectorRow[]> {
+  const rows = await base.$queryRawUnsafe<OfflineConnectorRow[]>(`SELECT * FROM platform_offline_connectors()`);
+  return rows.map((r) => ({ ...r, lastSeenAt: r.lastSeenAt ? new Date(r.lastSeenAt) : null }));
 }
 
 export interface CronRunRow { tenantId: string; slug: string; job: string; ranAt: Date }
