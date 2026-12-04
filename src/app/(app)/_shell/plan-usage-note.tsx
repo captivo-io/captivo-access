@@ -1,4 +1,6 @@
-import { planUsageHeadline, planUsageLevel, planUsageText, PLANS_URL, type PlanUsage } from "@/lib/platform/plan-usage";
+import Link from "next/link";
+import { planUsageHeadline, planUsageLevel, planUsageText, type PlanUsage } from "@/lib/platform/plan-usage";
+import { PLAN_PAGE } from "@/lib/platform/plan-summary";
 
 /**
  * The allowance under a page title. Renders nothing when there is no cap
@@ -6,7 +8,8 @@ import { planUsageHeadline, planUsageLevel, planUsageText, PLANS_URL, type PlanU
  *
  * At rest it is a quiet meter. One before the cap it says so; at the cap --
  * the only state where the next click fails -- it becomes a band that says
- * what to do, with the way to more.
+ * what to do, with the way to more: "Your plan" (/admin/plan), which has the contact
+ * and the plans page.
  */
 export function PlanUsageNote({ usage, noun, one }: { usage: PlanUsage | null; noun: string; one?: string }) {
   if (!usage) return null;
@@ -31,7 +34,7 @@ export function PlanUsageNote({ usage, noun, one }: { usage: PlanUsage | null; n
         </span>
       </span>
       <span className="plan-meter lg" aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>
-      <a className="btn sm plan-band-cta" href={PLANS_URL} target="_blank" rel="noreferrer">See plans</a>
+      <Link className="btn sm plan-band-cta" href={PLAN_PAGE}>See your plan</Link>
     </div>
   );
 }

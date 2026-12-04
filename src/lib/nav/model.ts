@@ -145,4 +145,6 @@ const OFF_NAV: [string, string][] = [
   ["/admin/notifications", "Notifications"],
   ["/settings", "My account"],
   ["/admin/workspace/close", "Close workspace"],
+  // Reached from the plan badge beside the product header.
+  ["/admin/plan", "Your plan"],
 ];

@@ -12,6 +12,7 @@ import { Shell } from "@/app/(app)/_shell/shell";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { currentSignIn } from "@/lib/auth/session";
 import { EmergencyBanner } from "@/app/(app)/_shell/emergency-banner";
+import { loadPlanBadge } from "@/lib/platform/plan-summary-data";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,7 @@ async function PortalLayoutImpl({ children }: { children: React.ReactNode }) {
   const records = can(user.role, "read_console") ? await getSearchRecords() : [];
   const products = await getProductMenu();
   const signIn = await currentSignIn().catch(() => null);
+  const planBadge = await loadPlanBadge(user.role).catch(() => null);
   return (
     <TimezoneProvider tz={tz}>
       <Shell
@@ -38,6 +40,7 @@ async function PortalLayoutImpl({ children }: { children: React.ReactNode }) {
         user={{ name: user.name, email: user.email }}
         accountUrl={captivoAccountUrl()}
         account={account}
+        planBadge={planBadge}
         banners={signIn?.emergency ? <EmergencyBanner expiresAt={signIn.expiresAt.toISOString()} /> : undefined}
       >
         {children}

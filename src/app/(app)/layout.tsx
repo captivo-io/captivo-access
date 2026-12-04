@@ -20,6 +20,7 @@ import { SupportBanner } from "./_shell/support-banner";
 import { supportSessionInfo } from "@/lib/support/session";
 import { currentSignIn } from "@/lib/auth/session";
 import { EmergencyBanner } from "./_shell/emergency-banner";
+import { loadPlanBadge } from "@/lib/platform/plan-summary-data";
 
 // requireUser() must be read fresh from the DB on every request (session/role changes reflect immediately).
 export const dynamic = "force-dynamic";
@@ -51,6 +52,8 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
   // the nav renders. What protects the page is that the lookup is bounded
   // below a second and cannot throw -- see lib/products/center-picture.ts.
   const products = await getProductMenu();
+  // Never blocks the shell: a failed lookup is no badge.
+  const planBadge = await loadPlanBadge(user.role).catch(() => null);
 
   return (
     <TimezoneProvider tz={tz}>
@@ -64,6 +67,7 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
         user={{ name: user.name, email: user.email }}
         accountUrl={captivoAccountUrl()}
         account={account}
+        planBadge={planBadge}
         banners={
           <>
             {signIn?.emergency && <EmergencyBanner expiresAt={signIn.expiresAt.toISOString()} />}

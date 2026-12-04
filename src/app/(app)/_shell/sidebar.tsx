@@ -12,6 +12,8 @@ import { PRODUCT_LINES, switcherItems } from "@/lib/products/switcher-items";
 import { NavIcon } from "./nav-icons";
 import { useLiveCount } from "./live-count";
 import type { AccountState } from "@/lib/auth/account-state";
+import type { PlanBadgeData } from "@/lib/platform/plan-summary-data";
+import { PlanBadge } from "./plan-badge";
 
 /** Arrow keys, Home and End move between a menu's items. */
 function moveFocus(e: React.KeyboardEvent, menu: HTMLElement | null) {
@@ -37,7 +39,7 @@ export type ShellView = "admin" | "user";
  * both) and the signed-in person. Below 1000px it is a drawer, opened from the
  * header's menu button through <html data-nav-open>.
  */
-export function Sidebar({ model, view, roleLabel, products, workspace, user, accountUrl, account }: {
+export function Sidebar({ model, view, roleLabel, products, workspace, user, accountUrl, account, planBadge }: {
   model: NavModel;
   view: ShellView;
   /** The console side of the view switch is named after the person's role (Admin, Operator, Auditor). */
@@ -48,6 +50,8 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
   /** The Captivo account page, or null where there is no centre (self-hosted). */
   accountUrl: string | null;
   account: AccountState;
+  /** The plan badge beside the product header; null where there is no plan (self-hosted). */
+  planBadge?: PlanBadgeData | null;
 }) {
   const pathname = usePathname();
   const [menu, setMenu] = useState<null | "products" | "account">(null);
@@ -96,6 +100,7 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
       <div className="sb-scrim" onClick={() => { document.documentElement.dataset.navOpen = ""; }} aria-hidden="true" />
       <aside className="sb" id="app-sidebar" ref={rootRef} aria-label="Main">
         <div className="sb-top">
+          <div className="sb-top-row">
           <button
             type="button"
             ref={productBtnRef}
@@ -120,6 +125,8 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
             </span>
             <span className="sb-chev" aria-hidden="true"><NavIcon name="chev" size={16} /></span>
           </button>
+          {planBadge && <PlanBadge plan={planBadge.plan} dot={planBadge.dot} />}
+          </div>
           {menu === "products" && (
             <div
               className="sb-pop sb-pop-products"
