@@ -27,6 +27,8 @@ import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { assertWithinLimit, LimitError } from "@/lib/tenant/envelope";
 import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 import { freshAuthTime } from "@/lib/auth/id-linked";
+import { appRedirect, HANDOFF_COOKIE, HANDOFF_PATH } from "@/lib/mobile/handoff";
+import { cookieSecure } from "@/lib/auth/cookies";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,20 @@ function fail(req: NextRequest, error: string, reason?: string) {
   return NextResponse.redirect(new URL(`/login?error=${error}`, managerBaseUrl(req)));
 }
 
+// A sign-in the Captivo Admin app started (api/mobile/auth/start) is waited on
+// by the app in a system browser sheet. EVERY outcome must hand the phone back
+// to the app: a refusal shown as a web page, or a forward to another host,
+// leaves the sheet open on a console the app never connects to. The handoff
+// cookie is cleared with it, so nothing carries the app's challenge elsewhere.
+const APP_FINISH = `${HANDOFF_PATH}/finish`;
+
+async function backToApp(error: string, reason?: string) {
+  console.error(`[oidc] app sign-in refused (${error})${reason ? `: ${reason}` : ""}`);
+  const res = NextResponse.redirect(appRedirect({ error }));
+  res.cookies.set(HANDOFF_COOKIE, "", { path: HANDOFF_PATH, maxAge: 0, httpOnly: true, sameSite: "lax", secure: await cookieSecure() });
+  return res;
+}
+
 async function handler(req: NextRequest) {
   const cfg = await getOidcConfig();
   const saved = await readOidcState();
@@ -52,23 +68,25 @@ async function handler(req: NextRequest) {
 
   if (!cfg || !cfg.enabled) return fail(req, "sso", "sso_not_enabled");
   if (!saved) return fail(req, "sso", "no_saved_state (ca_oidc cookie missing/expired)");
+  const forApp = saved.returnTo === APP_FINISH;
+  const refuse = (error: string, reason?: string) => (forApp ? backToApp(error, reason) : fail(req, error, reason));
 
   const params = req.nextUrl.searchParams;
   const idpError = params.get("error");
-  if (idpError) return fail(req, "sso", `idp_returned_error: ${idpError} ${params.get("error_description") ?? ""}`.trim());
+  if (idpError) return refuse("sso", `idp_returned_error: ${idpError} ${params.get("error_description") ?? ""}`.trim());
   const code = params.get("code");
   const state = params.get("state");
-  if (!code || !state || state !== saved.state) return fail(req, "sso", "missing_code_or_state_mismatch");
+  if (!code || !state || state !== saved.state) return refuse("sso", "missing_code_or_state_mismatch");
 
   let disc;
   try {
     disc = await discover(cfg.issuer, cfg.isPlatform === true);
   } catch (e) {
-    return fail(req, "sso", `discover_failed: ${e instanceof Error ? e.message : String(e)}`);
+    return refuse("sso", `discover_failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   const secret = await getOidcSecret();
-  if (!secret) return fail(req, "sso", "no_client_secret_saved");
+  if (!secret) return refuse("sso", "no_client_secret_saved");
 
   const redirectUri = `${managerBaseUrl(req)}/api/auth/oidc/callback`;
   const body = new URLSearchParams({
@@ -94,13 +112,13 @@ async function handler(req: NextRequest) {
     const res = cfg.isPlatform ? await fetchWithTimeout(disc.token_endpoint, tokenInit) : await tenantFetch(disc.token_endpoint, tokenInit);
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      return fail(req, "sso", `token_endpoint_${res.status}: ${detail.slice(0, 300)}`);
+      return refuse("sso", `token_endpoint_${res.status}: ${detail.slice(0, 300)}`);
     }
     tokens = await res.json();
   } catch (e) {
-    return fail(req, "sso", `token_request_threw: ${e instanceof Error ? e.message : String(e)}`);
+    return refuse("sso", `token_request_threw: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (!tokens.id_token) return fail(req, "sso", "no_id_token_in_response");
+  if (!tokens.id_token) return refuse("sso", "no_id_token_in_response");
 
   // Verify the ID token: signature (JWKS) + iss + aud + exp/nbf via jose.
   let claims: IdClaims;
@@ -119,7 +137,7 @@ async function handler(req: NextRequest) {
     });
     claims = payload as IdClaims;
   } catch (e) {
-    return fail(req, "sso", `id_token_verify_failed: ${e instanceof Error ? e.message : String(e)}`);
+    return refuse("sso", `id_token_verify_failed: ${e instanceof Error ? e.message : String(e)}`);
   }
 
   // What signing out needs later: the provider (Captivo ID or the workspace's
@@ -149,9 +167,9 @@ async function handler(req: NextRequest) {
   // page says. A tenant's own IdP keeps the generic refusal -- its remedy is
   // with their administrator, not in a Captivo account.
   if (!checked.ok && checked.reason === "email_verified" && cfg.isPlatform) {
-    return fail(req, "email_unverified", `claim_check_failed: email_verified account=${captivoAccountUrl()}`);
+    return refuse("email_unverified", `claim_check_failed: email_verified account=${captivoAccountUrl()}`);
   }
-  if (!checked.ok) return fail(req, "sso", `claim_check_failed: ${checked.reason}`);
+  if (!checked.ok) return refuse("sso", `claim_check_failed: ${checked.reason}`);
   const email = checked.email;
 
   // The workspace's second-factor requirement, decided BEFORE anything is
@@ -174,7 +192,7 @@ async function handler(req: NextRequest) {
     // The login page turns this into "turn two-step on in your Captivo
     // account" when the provider is ours; the address is logged so an operator
     // reading the manager log sees the same hint.
-    return fail(req, "mfa_required", `amr=${JSON.stringify(amr)}${cfg.isPlatform ? ` account=${captivoAccountUrl()}` : ""}`);
+    return refuse("mfa_required", `amr=${JSON.stringify(amr)}${cfg.isPlatform ? ` account=${captivoAccountUrl()}` : ""}`);
   }
 
   // The organisation this tenant belongs to, when the platform's own provider
@@ -208,7 +226,7 @@ async function handler(req: NextRequest) {
         await db.user.update({ where: { id: user.id }, data: { status: "DISABLED" } });
         await revokeTickets({ userIds: [user.id] }, "user_disabled");
         console.info(`[oidc] no grant for the tenant's organisation; member removed at the centre: ${user.id}`);
-        return fail(req, "center_revoked");
+        return refuse("center_revoked");
       }
       if (verdict.outcome === "update") {
         const { role, centerRole, status } = verdict;
@@ -216,7 +234,7 @@ async function handler(req: NextRequest) {
         user = await db.user.update({ where: { id: user.id }, data: { role, centerRole, status } });
       }
     }
-    if (user.status !== "ACTIVE") return fail(req, "disabled");
+    if (user.status !== "ACTIVE") return refuse("disabled");
     user = await rememberCaptivoSub(user, idp);
     const sync = await syncUserAtLogin({
       id: user.id,
@@ -224,7 +242,7 @@ async function handler(req: NextRequest) {
       role: user.role,
       directoryManaged: user.directoryManaged,
     });
-    if (sync.deprovisioned) return fail(req, "revoked");
+    if (sync.deprovisioned) return refuse("revoked");
     await startSession(user.id, req, amr, idp);
     return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
   }
@@ -255,8 +273,14 @@ async function handler(req: NextRequest) {
       const existingSlug = existing && !existing.deletedAt ? existing.slug : null;
       const domain = consoleDomain();
       if (existingSlug && domain) {
+        // Not for the app: it asked THIS host (the platform console) for a
+        // sign-in, and a different person's workspace is not that. Carrying
+        // the handoff over would connect the app to an account it never
+        // chose; the app says which account it needs instead.
+        if (forApp) return backToApp("not_admin", "app sign-in on the platform host by a workspace member");
         return NextResponse.redirect(`https://${existingSlug}.${domain}`);
       }
+      if (forApp) return backToApp("not_admin", "app sign-in on the platform host by an organisation with no workspace");
       const secret = process.env.CAPTIVO_ID_CLIENT_SECRET ?? "";
       const token = signWorkspaceClaim(
         { org: grant.org, orgName: grant.orgName, email, name: claims.name },
@@ -292,7 +316,7 @@ async function handler(req: NextRequest) {
       try {
         await assertWithinLimit("maxUsers", await db.user.count());
       } catch (e) {
-        if (e instanceof LimitError) return fail(req, "user_limit", `org member refused: ${e.key} ${e.max} reached on tenant ${currentTenantId()}`);
+        if (e instanceof LimitError) return refuse("user_limit", `org member refused: ${e.key} ${e.max} reached on tenant ${currentTenantId()}`);
         throw e;
       }
       let joined;
@@ -308,7 +332,7 @@ async function handler(req: NextRequest) {
           },
         });
       } catch (e) {
-        return fail(req, "sso", `org_member_create_failed: ${e instanceof Error ? e.message : String(e)}`);
+        return refuse("sso", `org_member_create_failed: ${e instanceof Error ? e.message : String(e)}`);
       }
       console.info(`[oidc] organisation member joined tenant ${currentTenantId()} as ${joined.role}`);
       const sync = await syncUserAtLogin({
@@ -317,7 +341,7 @@ async function handler(req: NextRequest) {
         role: joined.role,
         directoryManaged: joined.directoryManaged,
       });
-      if (sync.deprovisioned) return fail(req, "revoked");
+      if (sync.deprovisioned) return refuse("revoked");
       await startSession(joined.id, req, amr, idp);
       return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
     }
@@ -343,7 +367,7 @@ async function handler(req: NextRequest) {
   // Atomically consume the invite; a race (or a passkey enrollment in flight)
   // that already used it makes updateMany match 0 rows → bail.
   const consumed = await db.invite.updateMany({ where: { id: invite.id, usedAt: null }, data: { usedAt: new Date() } });
-  if (consumed.count === 0) return fail(req, "no_account", "invite_already_consumed");
+  if (consumed.count === 0) return refuse("no_account", "invite_already_consumed");
 
   let created;
   try {
@@ -357,7 +381,7 @@ async function handler(req: NextRequest) {
       },
     });
   } catch (e) {
-    return fail(req, "sso", `user_create_failed: ${e instanceof Error ? e.message : String(e)}`);
+    return refuse("sso", `user_create_failed: ${e instanceof Error ? e.message : String(e)}`);
   }
   const sync = await syncUserAtLogin({
     id: created.id,
@@ -365,7 +389,7 @@ async function handler(req: NextRequest) {
     role: created.role,
     directoryManaged: created.directoryManaged,
   });
-  if (sync.deprovisioned) return fail(req, "revoked");
+  if (sync.deprovisioned) return refuse("revoked");
   await startSession(created.id, req, amr, idp);
   return NextResponse.redirect(new URL(safeReturnTo(saved.returnTo), managerBaseUrl(req)));
 }

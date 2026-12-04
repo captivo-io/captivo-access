@@ -7,7 +7,7 @@ const LOGIN = readFileSync(path.join(__dirname, "..", "..", "..", "..", "login",
 
 describe("OIDC callback: an address Captivo ID has not verified", () => {
   it("gets its own code only from the platform's provider", () => {
-    expect(CALLBACK).toMatch(/checked\.reason === "email_verified" && cfg\.isPlatform\)\s*\{\s*return fail\(req, "email_unverified"/);
+    expect(CALLBACK).toMatch(/checked\.reason === "email_verified" && cfg\.isPlatform\)\s*\{\s*return refuse\("email_unverified"/);
   });
 
   it("is refused before anything is provisioned", () => {
