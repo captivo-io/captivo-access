@@ -66,7 +66,6 @@ model Tenant {
   brandingConfigs    BrandingConfig[]
   notifications      Notification[]
   oidcConfigs        OidcConfig[]
-  directoryConfigs   DirectoryConfig[]
   directories        Directory[]
   directoryConnectors DirectoryConnector[]
   groupMappings      GroupMapping[]
@@ -389,7 +388,6 @@ model Connector {
   createdAt        DateTime               @default(now())
   sites            Site[]
   pairings         ConnectorPairing[]
-  directoryConfigs DirectoryConfig[]
   directoryBindings DirectoryConnector[]
   /// Active tunnels at each of the last 16 health passes (oldest first): the card's spark.
   tunnelSpark      Int[]                  @default([])
@@ -896,37 +894,6 @@ model OidcConfig {
   lastVerifiedDetail String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
-}
-
-// Per-tenant LDAP/AD directory configuration (one row per tenant).
-// Superseded by Directory (several per tenant): prisma/rls/directories.sql copies
-// it over once. Kept, unused, for one release so a rollback still finds it.
-model DirectoryConfig {
-  tenantId           String     @id @default("default")
-  tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  enabled            Boolean    @default(false)
-  connectorId        String?
-  connector          Connector? @relation(fields: [connectorId], references: [id], onDelete: SetNull)
-  host               String     @default("")
-  port               Int        @default(389)
-  security           String     @default("STARTTLS") // PLAIN | STARTTLS | LDAPS
-  insecureSkipVerify Boolean    @default(false)
-  caCertPem          String     @default("") // PEM CA(s) to verify LDAPS/StartTLS against; "" = system roots
-  baseDN             String     @default("")
-  bindDN             String     @default("")
-  bindPassword       String     @default("") // encrypted at rest (lib/crypto)
-  // The account with the "Reset password" right that password rotation uses
-  // when a directory account cannot change its own. Sealed to the connectors
-  // for "reconcile,<host>,<port>,<user>" (src/lib/vault/rotation.ts).
-  resetUsername      String     @default("")
-  resetSeals         Json?
-  lastTestedAt       DateTime?
-  lastTestOk         Boolean?
-  lastTestDetail     String?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
-
-  @@index([connectorId])
 }
 
 // One LDAP/AD directory of a tenant, reached through the connectors bound to it

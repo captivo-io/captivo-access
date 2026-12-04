@@ -1,7 +1,6 @@
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { encrypt, decrypt } from "@/lib/crypto";
-import { currentTenantId } from "@/lib/tenant/context";
 import { asSecurity, asUserAttribute, keepSealsFor, type DirectoryInput, type DirectorySecurity, type UserAttribute } from "@/lib/directory/shape";
 
 export type { DirectorySecurity, UserAttribute } from "@/lib/directory/shape";
@@ -180,9 +179,7 @@ export async function saveDirectory(id: string | null, input: DirectoryInput): P
  * Deletes a directory with its binding and mappings (cascade). The people it
  * managed become local accounts and keep the access they have: left
  * directory-managed and unbound, the next sign-in would ask the remaining
- * directories and could deprovision them for not being there. When it was the
- * tenant's last directory, the legacy DirectoryConfig row goes too, so
- * prisma/rls/directories.sql does not copy it back on the next migrate.
+ * directories and could deprovision them for not being there.
  */
 export async function deleteDirectory(id: string): Promise<{ name: string; users: number } | null> {
   const d = await db.directory.findFirst({ where: { id }, select: { name: true } });
@@ -191,8 +188,6 @@ export async function deleteDirectory(id: string): Promise<{ name: string; users
     db.user.updateMany({ where: { directoryId: id, directoryManaged: true }, data: { directoryManaged: false } }),
     db.directory.delete({ where: { id } }),
   ]);
-  const tenantId = currentTenantId();
-  if ((await db.directory.count({ where: { tenantId } })) === 0) await db.directoryConfig.deleteMany({ where: { tenantId } }).catch(() => undefined);
   return { name: d.name, users: released.count };
 }
 

@@ -1,13 +1,16 @@
--- Multi-directory, part 1: copy each tenant's single DirectoryConfig into the
--- Directory / DirectoryConnector tables. Runs AFTER `prisma db push` (the new
--- tables exist) and BEFORE bootstrap.sql, as the table owner (RLS does not
--- apply). Plain SQL, no psql meta-commands, so the integration test can run it.
+-- Legacy directory, part 2 of 2: copy each tenant's single DirectoryConfig
+-- (parked in captivo_legacy by directory-config-park.sql, before db push) into
+-- the Directory / DirectoryConnector tables, then drop it. Runs AFTER
+-- `prisma db push` (the new tables exist) and BEFORE bootstrap.sql, as the table
+-- owner (RLS does not apply). Plain SQL, one statement, so the integration test
+-- can run it.
 --
--- Idempotent: a tenant is copied only while it has a DirectoryConfig row and no
--- Directory at all. The Directory id is derived from the tenant id, so a copy
--- can never be made twice. Deleting a tenant's last directory in the console
--- also deletes its DirectoryConfig row (src/lib/directory/config.ts), so a
--- directory the owner removed is not brought back by the next migrate.
+-- Atomic and idempotent: one DO block, so the table is dropped only together
+-- with a complete copy; if anything fails, nothing changes and the next migrate
+-- tries again. A tenant is copied only when it has no Directory at all: one that
+-- already has directories (every cloud tenant since 2.92.0) keeps them as they
+-- are, and its legacy row is dropped unread. The Directory id is derived from
+-- the tenant id, so a copy can never be made twice.
 --
 -- What one copy does, per tenant:
 --   1. A Directory with every connection field copied. Its domain and name come
@@ -15,12 +18,11 @@
 --      the NetBIOS name from a "NETBIOS\user" reset or bind account, an extra
 --      UPN suffix from a "user@suffix" bind account. Users are looked up by
 --      mail, exactly as before.
---   2. A DirectoryConnector for the connector the old row named, if any.
---   3. The reset account's seals pruned to the keys of that connector. Before,
---      the console sealed it to every connector of the tenant, including ones
---      in other networks; now only a bound connector may hold it. The legacy
---      row is pruned the same way, so a rollback keeps working through the
---      bound connector and nothing else.
+--   2. A DirectoryConnector for the connector the old row named, if it still
+--      exists in the same tenant.
+--   3. The reset account's seals pruned to the keys of that connector. Before
+--      2.92.0 the console sealed it to every connector of the tenant, including
+--      ones in other networks; now only a bound connector may hold it.
 --   4. Back-fill: the tenant's group mappings without a directory, and its
 --      directory-managed users (not the Captivo Support account), point at it.
 --      VaultCredential.directoryId stays NULL: rotation works it out by rule.
@@ -33,14 +35,16 @@ DECLARE
   upn text;
   keep_keys text[];
   pruned jsonb;
+  legacy_rows bigint;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'DirectoryConfig')
-     OR NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'Directory') THEN
+  -- Nothing parked: a fresh install, or already done. No Directory table (db
+  -- push did not run): leave the parked table for the next migrate.
+  IF to_regclass('captivo_legacy."DirectoryConfig"') IS NULL OR to_regclass('public."Directory"') IS NULL THEN
     RETURN;
   END IF;
 
   FOR c IN
-    SELECT dc.* FROM "DirectoryConfig" dc
+    SELECT dc.* FROM captivo_legacy."DirectoryConfig" dc
     WHERE NOT EXISTS (SELECT 1 FROM "Directory" d WHERE d."tenantId" = dc."tenantId")
     ORDER BY dc."tenantId"
   LOOP
@@ -88,11 +92,11 @@ BEGIN
     )
     ON CONFLICT ("id") DO NOTHING;
 
-    IF c."connectorId" IS NOT NULL THEN
-      INSERT INTO "DirectoryConnector" ("tenantId", "directoryId", "connectorId", "priority", "createdAt")
-      VALUES (c."tenantId", dir_id, c."connectorId", 0, now())
-      ON CONFLICT DO NOTHING;
-    END IF;
+    INSERT INTO "DirectoryConnector" ("tenantId", "directoryId", "connectorId", "priority", "createdAt")
+    SELECT c."tenantId", dir_id, k.id, 0, now()
+      FROM "Connector" k
+     WHERE k.id = c."connectorId" AND k."tenantId" = c."tenantId"
+    ON CONFLICT DO NOTHING;
 
     -- 3. Only the bound connector's key keeps a copy of the reset account.
     SELECT coalesce(array_agg(k."vaultPublicKey"), '{}')
@@ -109,10 +113,8 @@ BEGIN
     END IF;
     IF pruned IS NULL OR pruned = '{}'::jsonb THEN
       UPDATE "Directory" SET "resetUsername" = '', "resetSeals" = NULL WHERE id = dir_id;
-      UPDATE "DirectoryConfig" SET "resetUsername" = '', "resetSeals" = NULL WHERE "tenantId" = c."tenantId";
     ELSE
       UPDATE "Directory" SET "resetSeals" = pruned WHERE id = dir_id;
-      UPDATE "DirectoryConfig" SET "resetSeals" = pruned WHERE "tenantId" = c."tenantId";
     END IF;
 
     -- 4. Back-fill.
@@ -124,4 +126,11 @@ BEGIN
 
     RAISE NOTICE 'directories: copied the directory of tenant % as % (%)', c."tenantId", dir_id, dom;
   END LOOP;
+
+  SELECT count(*) INTO legacy_rows FROM captivo_legacy."DirectoryConfig";
+  DROP TABLE captivo_legacy."DirectoryConfig";
+  IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = 'captivo_legacy'::regnamespace) THEN
+    DROP SCHEMA captivo_legacy;
+  END IF;
+  RAISE NOTICE 'directories: dropped the legacy DirectoryConfig table (% rows; every tenant has its Directory)', legacy_rows;
 END $$;

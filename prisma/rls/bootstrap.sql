@@ -26,7 +26,7 @@ BEGIN
     'User','Passkey','TotpSecret','Invite','Session','Connector','ConnectorPairing',
     'Site','VaultCredential','AccessGrant','AuditEvent','AuditChainState','AuditAnchor',
     'AdminAuditAnchor','SmtpConfig','BrandingConfig','Notification','OidcConfig',
-    'DirectoryConfig','Directory','DirectoryConnector','GroupMapping','SessionPolicy','CronRun','PlatformSettings',
+    'Directory','DirectoryConnector','GroupMapping','SessionPolicy','CronRun','PlatformSettings',
     'UpdateCheckConfig','SessionRecording','RecordingChunk','SessionKeyEvent','AdminAuditEvent',
     'SupportHandoff','MobileDevice','ConnectorDay','ConnectorEvent','PasskeyReset',
     'LogDestination','ConnectorGroup','ConnectorGroupMember','DbTicket','AccessReview','AccessReviewItem','TicketSystem','TicketNote','SessionInvite','ModerationRequest','CredentialCheckout','ApiToken','PolicyProfile','CommandList','RecordingReplica','LogoutTokenUse'
@@ -67,7 +67,7 @@ BEGIN
     'User','Passkey','TotpSecret','Invite','Session','Connector','ConnectorPairing',
     'Site','VaultCredential','AccessGrant','AuditEvent','AuditChainState','AuditAnchor',
     'AdminAuditAnchor','SmtpConfig','BrandingConfig','Notification','OidcConfig',
-    'DirectoryConfig','Directory','DirectoryConnector','GroupMapping','SessionPolicy','CronRun','PlatformSettings',
+    'Directory','DirectoryConnector','GroupMapping','SessionPolicy','CronRun','PlatformSettings',
     'UpdateCheckConfig','SessionRecording','RecordingChunk','SessionKeyEvent','AdminAuditEvent',
     'SupportHandoff','MobileDevice','ConnectorDay','ConnectorEvent','PasskeyReset',
     'LogDestination','ConnectorGroup','ConnectorGroupMember','DbTicket','AccessReview','AccessReviewItem','TicketSystem','TicketNote','ModerationRequest','CredentialCheckout','ApiToken','PolicyProfile','CommandList','RecordingReplica','LogoutTokenUse'

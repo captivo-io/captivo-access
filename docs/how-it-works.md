@@ -260,13 +260,22 @@ groups are mapped to console roles and resource access.
   they have.
 - **Plan limit.** `maxDirectories` caps how many directories a cloud workspace
   can add; unset means no limit (self-hosted installations have none).
-- **Upgrading from one directory.** The migration copies the single directory
-  into the new list once: its name and domain come from the base DN
-  (`DC=acme,DC=local` → `acme.local`), the NetBIOS name from a `DOMAIN\user`
-  reset or bind account, its connector becomes the only one on the list, and
-  the password reset account keeps only that connector's copy (the console
-  used to seal it to every connector). Add the other connectors afterwards;
-  they get their copy within a few minutes.
+- **Upgrading from one directory (before 2.92.0).** The migration copies the
+  single directory into the new list: its name and domain come from the base
+  DN (`DC=acme,DC=local` → `acme.local`), the NetBIOS name from a `DOMAIN\user`
+  reset or bind account, its connector becomes the only one on the list (if
+  it still belongs to the workspace), and the password reset account keeps
+  only that connector's copy (the console used to seal it to every
+  connector). Add the other connectors afterwards; they get their copy within
+  a few minutes. A workspace that already has directories keeps them as they
+  are. The old single-directory table (`DirectoryConfig`) is then removed:
+  before `db push` the migration moves it out of the `public` schema (so the
+  push never meets a destructive change), and after the push it copies and
+  drops it in one transaction. If the copy fails, nothing is dropped and the
+  next `up -d` tries again. The `access-migrate` log says what it did
+  (`directories: copied …`, `directories: dropped the legacy DirectoryConfig
+  table`). An installation on an older release, before 2.92.0 included,
+  upgrades straight to the current one with no step by hand.
 
 ## Password rotation
 
