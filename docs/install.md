@@ -490,7 +490,14 @@ docker image prune -a -f --filter label=org.opencontainers.image.title=captivo-a
 ```
 
 The schema is migrated automatically on `up -d` (the `access-migrate` service) —
-nothing to run by hand. Connectors run on their own hosts and are **not** touched
+nothing to run by hand. A migration that removes an old table first copies what
+the current release still needs from it, and drops it only in the same
+transaction as that copy. Example: the single-directory settings from before
+2.92.0 become an entry under **Settings › Directory** (see *Directories* in
+[how-it-works.md](how-it-works.md)). Take a database backup before updating
+anyway. Going back to 2.92.0 or later afterwards keeps the directories (those
+releases read the same tables). Going back to a release before 2.92.0 is not
+supported: it would find no directory settings. Restore the backup instead. Connectors run on their own hosts and are **not** touched
 by this command. Once the manager runs the new version, update each connector
 from **Connectors → Update now** (below), or run the command the console shows on
 the connector's host (the token in `/data` persists, so no re-enrollment). The
