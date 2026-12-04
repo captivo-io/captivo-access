@@ -1,0 +1,94 @@
+# Platform console (Cloud operators)
+
+The operator-only console at `https://platform.<CONSOLE_DOMAIN>/platform`. It
+exists only when `MULTI_TENANT` is on; on a self-hosted install every route
+answers 404. Customers never see it.
+
+## Who can use it
+
+Users with the `PLATFORM` role in the reserved `platform` workspace. Every page
+and API route runs `requirePlatformAdmin()`, which checks both the role and that
+the request is scoped to the platform workspace; anyone else gets a plain 404
+from every page and route, with nothing that says the route exists.
+
+Every state-changing route (`/api/platform/**`, POST/PATCH/DELETE) also refuses
+a request that did not come from the console's own origin (403 `cross_site`):
+the browser's `Sec-Fetch-Site` must say `same-origin`, or, without it, `Origin`
+must name the platform host. Session cookies are `SameSite=Lax`, and Lax does
+not stop a form post from a sibling host such as a tenant console or a proxied
+vendor app, which is why this check exists (`src/lib/http/same-origin.ts`).
+
+Every change is written to the platform workspace's admin audit chain and,
+when it touches a tenant, to that tenant's own chain as `[Captivo platform] …`.
+
+## Pages
+
+| Page | Address | What it shows |
+|---|---|---|
+| Overview | `/platform` | Status sentence (green / amber / red) with five checks, the numbers, sign-ins per hour, alerts, the admin-activity and access-decision feeds |
+| Tenants | `/platform/tenants?status=&q=&page=` | All tenants (25 per page), status chips, search, Find a user |
+| Tenant drawer | any page `?drawer=<slug>` | Address, numbers, health, recent activity, plan / suspend / resume / delete / restore |
+| New tenant | any page `?new=1` (`/platform/new` redirects there) | The New tenant dialog |
+| Full tenant page | `/platform/tenants/<id>` | Users, resources, connectors, audit, limits and capabilities, support access, export, purge. Linked from the drawer as "Full details" |
+| Activity | `/platform/activity?kind=&tenant=&q=&rows=` | Admin actions or access decisions, text search, 50/100/250 rows, CSV |
+| Platform admins | `/platform/admins` | Operators, passkeys, sessions; invites |
+| Jobs & provisioning | `/platform/jobs` | Scheduler heartbeat, DNS/TLS per namespace with certificate lifetime, job runs, custom domains |
+| Platform settings | `/platform/settings` | Announcement, new tenant defaults, ops e-mail, SMTP fallback, signup |
+
+`⌘K` / `Ctrl K` focuses the jump box (pages and tenants). Below 1040 px the
+sidebar becomes a row of page pills.
+
+## Where the numbers come from
+
+- **Scheduler heartbeat**: the newest `site-health` `CronRun` in any workspace.
+  Stale after 20 minutes (the job runs every 5). A dead scheduler is one red
+  platform alert, not one per tenant.
+- **Platform ops job**: the platform workspace's `platform-ops` run; amber after 26 hours.
+- **Sessions chart**: `platform_sign_ins_hourly()`, the `auth.sign_in` admin
+  events per hour over the last 24 hours (every sign-in path writes one, and the
+  row outlives the session). The summary cell "Sessions · 24h" is still the
+  number of sign-ins that are still open and were used in the last 24 hours (`Session.lastSeenAt`).
+- **Alerts** (`deriveAlerts` in `src/lib/platform/overview.ts`): scheduler down,
+  platform ops late, DNS/TLS problems and certificates under 14 days, a tenant's
+  jobs stale or a daily job past its window, connectors offline (named, with
+  how long, from `platform_offline_connectors()`), suspended and deleted tenants.
+  The status is red when any alert is an action alert, amber when any alert
+  other than a deletion notice is open, green otherwise.
+- **DNS / TLS**: probed live from the manager (DNS lookup, then a TLS handshake
+  with SNI), cached a minute per tenant. Pages probe between two short database
+  scopes, never inside one. "Probe now" clears the cache and probes every active
+  tenant again; it can be pressed once every 15 seconds. The certificate bar is
+  the share of the served certificate's own lifetime still ahead (amber under
+  30 days, red under 7).
+- **NO PASSKEY**: the operator has no row in `Passkey`.
+- **Live feed and heartbeat**: the console polls `GET /api/platform/live` every
+  20 seconds while the tab is visible (no DNS/TLS probing there).
+
+## Confirmations
+
+Suspend, Delete, End sessions (tenant and operator), Revoke invite and Remove
+operator ask first in the console, and the server refuses the request without
+the confirmation too: `confirm: true` in the body (400 `confirm_required`), and
+for Delete the slug typed exactly (`confirmSlug`, 400 `confirm_mismatch`).
+"End sessions" on your own row keeps the sign-in you are using.
+
+## Invites
+
+Invite tokens are stored hashed, so an existing invite's link cannot be shown
+again. "Copy new link" replaces the invite with a new one for the same person
+and copies its link; the old link stops working. Both that and Revoke leave an
+invite that was accepted meanwhile alone (409).
+
+## Limits
+
+- Find a user: at least 2 characters, at most 30 searches a minute per
+  operator, 100 results, the text matched literally.
+- Activity: 50, 100 or 250 rows; the CSV holds up to 5,000 rows with the same
+  filters, every cell formula-guarded (`csvEscape`), at most 10 exports a
+  minute per operator, and each export is audited (`platform.activity.export`).
+- The sidebar lists the 8 most recently active tenants and links to Tenants.
+
+## Not shown
+
+Background jobs record when they last ran, not whether they failed, so a job is
+shown on time, late (amber) or never; there is no "failed" state.

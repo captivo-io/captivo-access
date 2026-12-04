@@ -32,11 +32,11 @@ export function TenantActions({ tenant }: { tenant: T }) {
   async function toggleStatus() {
     const next = tenant.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
     if (next === "SUSPENDED" && !(await confirm(`Suspend ${tenant.slug}? Its console and every app stop resolving and all sessions end. You can re-activate any time.`, { danger: true, confirmLabel: "Suspend" }))) return;
-    await call("status", { status: next }, next === "SUSPENDED" ? "Tenant suspended." : "Tenant activated.");
+    await call("status", next === "SUSPENDED" ? { status: next, confirm: true } : { status: next }, next === "SUSPENDED" ? "Tenant suspended." : "Tenant activated.");
   }
   async function forceLogout() {
     if (!(await confirm(`End every session in ${tenant.slug}? All admins and vendors will have to sign in again.`, { danger: true, confirmLabel: "End sessions" }))) return;
-    const r = await call("logout", {}, undefined);
+    const r = await call("logout", { confirm: true }, undefined);
     if (r) setMsg(`${r.sessions} session${r.sessions === 1 ? "" : "s"} ended.`);
   }
   async function openSupport(e: React.FormEvent) {

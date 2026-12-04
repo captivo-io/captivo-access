@@ -1,21 +1,12 @@
+import { redirect } from "next/navigation";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { requirePlatformAdmin } from "@/lib/platform/auth";
-import { CreateTenantForm } from "./create-tenant-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "New tenant" };
 
+// New tenant is a dialog now (README §5.4), opened over Tenants by ?new=1. The
+// old address keeps working for bookmarks and links.
 export default async function NewTenantPage() {
   await withRequestTenant(async () => requirePlatformAdmin());
-  return (
-    <section>
-      <div className="page-head">
-        <div>
-          <h1>New tenant</h1>
-          <p>Provision a tenant and its first admin invite.</p>
-        </div>
-      </div>
-      <CreateTenantForm />
-    </section>
-  );
+  redirect("/platform/tenants?new=1");
 }

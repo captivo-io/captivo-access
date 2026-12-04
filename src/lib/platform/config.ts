@@ -21,6 +21,9 @@ export interface PlatformConfig {
 export type NewTenantDefaults = Pick<PlatformSettings, "recordingMode" | "keystrokeLoggingMode" | "auditRetentionDays" | "recordingRetentionDays" | "maxGrantDays" | "requireRequestJustification" | "displayTimezone">;
 export const NEW_TENANT_DEFAULT_KEYS: (keyof NewTenantDefaults)[] = ["recordingMode", "keystrokeLoggingMode", "auditRetentionDays", "recordingRetentionDays", "maxGrantDays", "requireRequestJustification", "displayTimezone"];
 
+/** The recording and keystroke-logging modes a new tenant may start with: the policy's own three. */
+export const POLICY_MODES = ["off", "per_resource", "required"] as const;
+
 export const EMPTY_CONFIG: PlatformConfig = { announcementText: null, announcementLevel: "info", announcementUntil: null, newTenantDefaults: null, opsEmail: null, smtpFallback: false, signupEnabled: false, updatedAt: null };
 
 const CACHE_MS = 15_000;
@@ -34,8 +37,10 @@ export function parseNewTenantDefaults(v: unknown): Partial<NewTenantDefaults> |
   if (!v || typeof v !== "object") return null;
   const out: Partial<NewTenantDefaults> = {};
   const o = v as Record<string, unknown>;
-  if (typeof o.recordingMode === "string" && o.recordingMode) out.recordingMode = o.recordingMode;
-  if (typeof o.keystrokeLoggingMode === "string" && o.keystrokeLoggingMode) out.keystrokeLoggingMode = o.keystrokeLoggingMode;
+  // Only the modes the policy knows (lib/settings/platform.ts RECORDING_MODES,
+  // KEYSTROKE_MODES); anything else would be stored and then read back as the default.
+  if (typeof o.recordingMode === "string" && (POLICY_MODES as readonly string[]).includes(o.recordingMode)) out.recordingMode = o.recordingMode;
+  if (typeof o.keystrokeLoggingMode === "string" && (POLICY_MODES as readonly string[]).includes(o.keystrokeLoggingMode)) out.keystrokeLoggingMode = o.keystrokeLoggingMode as NewTenantDefaults["keystrokeLoggingMode"];
   for (const k of ["auditRetentionDays", "recordingRetentionDays", "maxGrantDays"] as const) {
     const n = typeof o[k] === "string" && (o[k] as string).trim() !== "" ? Number(o[k]) : o[k];
     // 0 days would mean "keep nothing"; the retention jobs need at least one.

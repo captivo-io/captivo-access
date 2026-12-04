@@ -10,7 +10,7 @@ import { consoleDomain } from "@/lib/tenant/console-domain";
 import { formatBytes, LIMIT_LABELS, CAPABILITY_LABELS, LIMIT_KEYS, CAPABILITY_KEYS } from "@/lib/platform/tenant-shape";
 import { timeAgo } from "@/lib/format";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
-import { StatCard, StatusPill, PlanPill, HealthChips, SectionHead } from "../../../_shell/ui";
+import { StatCard, StatusPill, PlanPill, HealthChips, SectionHead } from "./detail-ui";
 import { TenantActions } from "./tenant-actions";
 import { TenantSettingsForm } from "./tenant-settings-form";
 import { DangerZone } from "./danger-zone";

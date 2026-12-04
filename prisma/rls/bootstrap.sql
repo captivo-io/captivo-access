@@ -374,6 +374,73 @@ LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
   SELECT host, port, secure, username, password, "fromName", "fromEmail" FROM "SmtpConfig" WHERE "tenantId" = 'platform' AND enabled = true
 $$;
 
+-- Platform console overview: console and portal sign-ins per hour over the
+-- last 24 hours, across every customer tenant. Every sign-in path records one
+-- "auth.sign_in" admin event (lib/auth/session.ts), and that row outlives the
+-- session it started, so the series stays right after people sign out. Always
+-- 24 rows, oldest first; an hour without a sign-in is a 0, not a gap.
+CREATE OR REPLACE FUNCTION platform_sign_ins_hourly()
+RETURNS TABLE(hour timestamptz, "signIns" bigint)
+LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  WITH hours AS (
+    SELECT generate_series(date_trunc('hour', now()) - interval '23 hours', date_trunc('hour', now()), interval '1 hour') AS hour
+  ), counts AS (
+    SELECT date_trunc('hour', e."timestamp") AS hour, count(*) AS n
+    FROM "AdminAuditEvent" e
+    WHERE e.action = 'auth.sign_in'
+      AND e."timestamp" >= date_trunc('hour', now()) - interval '23 hours'
+      AND e."tenantId" NOT IN ('platform', 'default')
+    GROUP BY 1
+  )
+  SELECT h.hour, coalesce(c.n, 0) FROM hours h LEFT JOIN counts c ON c.hour = h.hour ORDER BY h.hour
+$$;
+
+-- Connectors that were online once and are not now, per tenant: the alert names
+-- them and says since when. PENDING (never connected) and REVOKED are not offline.
+CREATE OR REPLACE FUNCTION platform_offline_connectors()
+RETURNS TABLE("tenantId" text, id text, name text, "lastSeenAt" timestamptz)
+LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT c."tenantId", c.id, c.name, c."lastSeenAt"
+  FROM "Connector" c JOIN "Tenant" t ON t.id = c."tenantId"
+  WHERE c.status = 'OFFLINE' AND t.id NOT IN ('platform', 'default') AND t."deletedAt" IS NULL
+  ORDER BY c."lastSeenAt" ASC NULLS FIRST
+$$;
+
+-- Activity page and its CSV: newest first, optionally one tenant, optionally a
+-- case-insensitive text search. The search term is matched literally: % _ and \
+-- are escaped here, so an operator typing "50%" finds "50%" and not everything.
+-- The limit is clamped in SQL as well as in the route (the CSV asks for more
+-- than the page; neither can ask for an unbounded read).
+-- The older platform_recent_*_events functions stay for an image that still
+-- calls them during a rolling deploy.
+CREATE OR REPLACE FUNCTION platform_like_pattern(p_q text)
+RETURNS text LANGUAGE sql IMMUTABLE SET search_path = public AS $$
+  SELECT '%' || replace(replace(replace(p_q, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+$$;
+
+CREATE OR REPLACE FUNCTION platform_admin_events(p_limit int, p_tenant text, p_q text)
+RETURNS TABLE("tenantId" text, slug text, "tenantName" text, id text, "timestamp" timestamptz, "actorEmail" text, action text, "targetType" text, "targetId" text, summary text)
+LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT e."tenantId", t.slug, t.name, e.id, e."timestamp", e."actorEmail", e.action, e."targetType", e."targetId", e.summary
+  FROM "AdminAuditEvent" e JOIN "Tenant" t ON t.id = e."tenantId"
+  WHERE (p_tenant IS NULL OR e."tenantId" = p_tenant) AND t.id <> 'default'
+    AND (p_q IS NULL OR p_q = '' OR e."actorEmail" ILIKE platform_like_pattern(p_q) OR e.action ILIKE platform_like_pattern(p_q) OR e.summary ILIKE platform_like_pattern(p_q))
+  ORDER BY e."timestamp" DESC
+  LIMIT greatest(1, least(p_limit, 5000))
+$$;
+
+CREATE OR REPLACE FUNCTION platform_access_events(p_limit int, p_tenant text, p_q text)
+RETURNS TABLE("tenantId" text, slug text, "tenantName" text, id text, "timestamp" timestamptz, "userEmail" text, "siteName" text, host text, decision text, reason text)
+LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT a."tenantId", t.slug, t.name, a.id, a."timestamp", a."userEmail", a."siteName", a.host, a.decision::text, a.reason
+  FROM "AuditEvent" a JOIN "Tenant" t ON t.id = a."tenantId"
+  WHERE (p_tenant IS NULL OR a."tenantId" = p_tenant) AND t.id <> 'default'
+    AND (p_q IS NULL OR p_q = '' OR a."userEmail" ILIKE platform_like_pattern(p_q) OR a."siteName" ILIKE platform_like_pattern(p_q)
+         OR a.host ILIKE platform_like_pattern(p_q) OR a.reason ILIKE platform_like_pattern(p_q) OR a.decision::text ILIKE platform_like_pattern(p_q))
+  ORDER BY a."timestamp" DESC
+  LIMIT greatest(1, least(p_limit, 5000))
+$$;
+
 REVOKE ALL ON FUNCTION platform_tenant_stats() FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform_find_users(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform_recent_admin_events(int, text) FROM PUBLIC;
@@ -385,6 +452,10 @@ REVOKE ALL ON FUNCTION platform_restore_tenant(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform_purge_tenant(text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform_purge_candidates(int) FROM PUBLIC;
 REVOKE ALL ON FUNCTION platform_smtp_config() FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_sign_ins_hourly() FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_offline_connectors() FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_admin_events(int, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_access_events(int, text, text) FROM PUBLIC;
 
 SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') AS have_role \gset
 \if :have_role
@@ -399,4 +470,8 @@ GRANT EXECUTE ON FUNCTION platform_restore_tenant(text) TO app;
 GRANT EXECUTE ON FUNCTION platform_purge_tenant(text) TO app;
 GRANT EXECUTE ON FUNCTION platform_purge_candidates(int) TO app;
 GRANT EXECUTE ON FUNCTION platform_smtp_config() TO app;
+GRANT EXECUTE ON FUNCTION platform_sign_ins_hourly() TO app;
+GRANT EXECUTE ON FUNCTION platform_offline_connectors() TO app;
+GRANT EXECUTE ON FUNCTION platform_admin_events(int, text, text) TO app;
+GRANT EXECUTE ON FUNCTION platform_access_events(int, text, text) TO app;
 \endif

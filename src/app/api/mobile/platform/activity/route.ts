@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 
 /** The latest admin actions and access decisions across every workspace, newest first. */
 export const GET = mobileRoute("manage_tenants", async () => {
-  const { admin, access } = await recentActivity(30);
+  const { admin, access } = await recentActivity(30, 30);
   const events = [
     ...admin.map((e) => ({ id: `a-${e.id}`, kind: "admin" as const, at: new Date(e.timestamp).toISOString(), slug: e.slug, actor: e.actorEmail, text: e.summary })),
     ...access.map((e) => ({
