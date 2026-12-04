@@ -3,6 +3,7 @@ import { requirePlatformAdmin } from "@/lib/platform/auth";
 import { getPlatformConfig } from "@/lib/platform/config";
 import { db } from "@/lib/db";
 import { consoleDomain } from "@/lib/tenant/console-domain";
+import { PageHead } from "../../_shell/ui";
 import { PlatformConfigForm } from "./platform-config-form";
 
 export const dynamic = "force-dynamic";
@@ -15,13 +16,8 @@ export default async function SettingsPage() {
     return { config, platformSmtp: smtp ? { enabled: smtp.enabled, host: smtp.host } : null, domain: consoleDomain() };
   });
   return (
-    <section>
-      <div className="page-head">
-        <div>
-          <h1>Platform settings</h1>
-          <p>Platform-wide behavior: what new tenants start with, what every tenant console shows, and how the platform reaches you.</p>
-        </div>
-      </div>
+    <>
+      <PageHead page="settings" title="Platform settings" description="What new tenants start with, what every tenant console shows, and how the platform reaches you." />
       <PlatformConfigForm
         initial={{
           announcementText: config.announcementText ?? "", announcementLevel: config.announcementLevel, announcementUntil: config.announcementUntil?.toISOString() ?? "",
@@ -35,6 +31,6 @@ export default async function SettingsPage() {
         platformSmtp={platformSmtp}
         signupUrl={domain ? `https://platform.${domain}/signup` : null}
       />
-    </section>
+    </>
   );
 }

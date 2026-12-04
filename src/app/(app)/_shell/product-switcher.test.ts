@@ -55,7 +55,7 @@ describe("the switcher is wired into the console", () => {
 
 describe("the switcher sits in one place and stays in the tab", () => {
   const SHELL = ["app-header.tsx", "shell.tsx", "sidebar.tsx"].map((f) => read(f)).join("\n");
-  const PLATFORM = read("..", "..", "(platform)", "_shell", "platform-nav.tsx");
+  const PLATFORM = ["sidebar.tsx", "topbar.tsx", "platform-shell.tsx"].map((f) => read("..", "..", "(platform)", "_shell", f)).join("\n");
 
   it("appears exactly once, in the sidebar header", () => {
     expect(SHELL.match(/sb-pop-products/g)).toHaveLength(1);
