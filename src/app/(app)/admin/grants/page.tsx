@@ -10,6 +10,7 @@ import { workspaceView } from "@/lib/mobile/views";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
 import { DecisionButtons } from "./decision-buttons";
 import { GrantsView } from "./grants-view";
+import { orgMembersWithoutUser } from "@/lib/access/org-members";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { TicketChip } from "@/app/(app)/_shell/ticket-chip";
 import { checksTickets, loadTicketSystem, systemLabel } from "@/lib/ticketing/system";
@@ -40,6 +41,9 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
     db.site.findMany({ select: { id: true, ticketMode: true } }),
     db.site.findMany({ where: { passwordCheckout: true }, select: { id: true } }),
   ]);
+  // The organisation's people who have not signed in here yet, for the dialog
+  // (lib/access/org-members.ts). Only for someone who may grant; never fatal.
+  const orgPicks = canApprove ? await orgMembersWithoutUser(users.map((u) => u.email)).catch(() => []) : [];
   const tickets: GrantTickets = {
     modes: Object.fromEntries(ticketModes.map((s) => [s.id, effectiveMode(s.ticketMode, ticketSys)])),
     system: systemLabel(ticketSys),
@@ -85,7 +89,7 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
         head={head}
         pending={pendingCard || null}
         rows={rows}
-        users={users}
+        users={[...users, ...orgPicks]}
         sites={tiles}
         canApprove={canApprove}
         canConfigure={canConfigure}

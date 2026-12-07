@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
+import { emailOfPickId, ORG_MEMBER_PREFIX, provisionOrgMember } from "@/lib/access/org-members";
 import { db } from "@/lib/db";
 import { createGrant, listGrants, revokeGrant } from "@/lib/access/grants";
 import { validateSchedule, type Schedule } from "@/lib/access/schedule";
@@ -35,7 +36,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const userId = typeof body.userId === "string" ? body.userId.trim() : "";
+  let userId = typeof body.userId === "string" ? body.userId.trim() : "";
   // One grant per resource: `siteIds` from the grants dialog, `siteId` from older callers.
   const siteIds = [...new Set(
     (Array.isArray(body.siteIds) ? body.siteIds : [body.siteId])
@@ -70,6 +71,33 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     const v = validateSchedule(body.schedule);
     if (!v.ok) return NextResponse.json({ error: "invalid_schedule" }, { status: 400 });
     schedule = v.schedule;
+  }
+
+  // An organisation member who has not signed in here yet (lib/access/org-members.ts):
+  // the centre confirms them again and their user is created now, as their
+  // first sign-in would have. Checked after everything else in the request,
+  // so a refused grant leaves no user behind.
+  const pickedEmail = emailOfPickId(userId);
+  if (userId.startsWith(ORG_MEMBER_PREFIX)) {
+    if (!pickedEmail) return NextResponse.json({ error: "invalid_user" }, { status: 400 });
+    const known = await db.site.count({ where: { id: { in: siteIds } } });
+    if (known !== siteIds.length) return NextResponse.json({ error: "invalid_site" }, { status: 400 });
+    const p = await provisionOrgMember(pickedEmail);
+    if (!p.ok) {
+      const status = p.error === "centre_unavailable" ? 502 : p.error === "user_limit" ? 409 : 400;
+      return NextResponse.json({ error: p.error }, { status });
+    }
+    userId = p.userId;
+    if (p.created) {
+      await recordAdminAction({
+        actor: { id: admin.id, email: admin.email },
+        action: "user.provision",
+        targetType: "user", targetId: p.userId,
+        summary: `Set up ${pickedEmail} from the Captivo organisation to give a grant before their first sign-in`,
+        metadata: { email: pickedEmail, via: "grant" },
+        clientIp: clientIp(req.headers) ?? null,
+      });
+    }
   }
 
   const [user, sites] = await Promise.all([
@@ -136,7 +164,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
       clientIp: clientIp(req.headers) ?? null,
     });
   }
-  return NextResponse.json({ id: ids[0], ids, startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null, clamped: gate.clamped }, { status: 201 });
+  return NextResponse.json({ id: ids[0], ids, userId, startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null, clamped: gate.clamped }, { status: 201 });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });
 
 export const GET = withTenantRoute(async () => {

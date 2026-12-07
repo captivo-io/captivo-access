@@ -264,3 +264,46 @@ export async function fetchCenterPicture(
     return null;
   }
 }
+
+/** One of the organisation's people as the centre lists them (GET /api/org-members, Captivo ID 1.105.0). */
+export interface CenterOrgMember {
+  email: string;
+  name: string | null;
+  role: "OWNER" | "ADMIN" | "MEMBER";
+  /** `invited`: the invitation is still waiting at the centre. */
+  status: "member" | "invited";
+}
+
+/**
+ * The organisation's people who may use Access, from the centre: so a grant
+ * can be given before someone's first "Sign in with Captivo". Null when the
+ * centre is not configured or did not answer; the caller then offers only the
+ * users it already has.
+ */
+export async function fetchOrgMembers(
+  organizationId: string,
+  q = "",
+  env: ServiceEnv = process.env as ServiceEnv,
+): Promise<CenterOrgMember[] | null> {
+  const svc = service(env);
+  if (!svc) return null;
+  try {
+    const qs = new URLSearchParams({ org: organizationId, product: "ACCESS", ...(q ? { q } : {}) });
+    const res = await fetch(`${svc.issuer}/api/org-members?${qs}`, {
+      headers: { "X-Captivo-Service": svc.secret },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { members?: unknown };
+    if (!Array.isArray(body.members)) return null;
+    return body.members.flatMap((m): CenterOrgMember[] => {
+      const r = m as Record<string, unknown>;
+      const email = typeof r.email === "string" ? r.email.trim().toLowerCase() : "";
+      const role = r.role === "OWNER" || r.role === "ADMIN" || r.role === "MEMBER" ? r.role : null;
+      if (!email || !role) return [];
+      return [{ email, name: typeof r.name === "string" && r.name.trim() ? r.name.trim() : null, role, status: r.status === "invited" ? "invited" : "member" }];
+    });
+  } catch {
+    return null;
+  }
+}
