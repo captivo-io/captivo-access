@@ -51,6 +51,8 @@ function errorMessage(code: string | undefined): string {
   switch (code) {
     case "invalid_date": return "Start and end must be valid dates.";
     case "invalid_user": return "Pick a valid user.";
+    case "centre_unavailable": return "Captivo ID did not answer, so this person could not be set up. Try again shortly.";
+    case "user_limit": return "Your plan's user limit is reached, so this person cannot be added.";
     case "invalid_site": return "One of the resources no longer exists.";
     case "invalid_schedule": return "Pick at least one day, and an end time after the start.";
     case "grant_requires_end": return "Policy requires an end date: permanent grants aren't allowed here.";
@@ -176,7 +178,8 @@ export function GrantDialogBody({
       if (body?.error === "ticket_unverifiable") { setUnverifiable(body.message ?? "The ticket system did not answer."); return; }
       if (typeof body?.error === "string" && body.error.startsWith("ticket_") && body.message) { setError(body.message); return; }
       if (!res.ok || !Array.isArray(body?.ids)) { setError(errorMessage(body?.error)); return; }
-      onDone(body.ids.length, userId!);
+      // A Captivo member picked before their first sign-in now has a real user id.
+      onDone(body.ids.length, typeof body.userId === "string" ? body.userId : userId!);
     } catch {
       setError(errorMessage(undefined));
     } finally {
@@ -228,6 +231,8 @@ export function GrantDialogBody({
               <span className="gd-user-t">
                 <span className="gd-user-n">{u.name || u.email}<RoleChip role={u.role} /></span>
                 <span className="mono t-muted">{u.email}{u.company ? ` · ${u.company}` : ""}</span>
+                {u.status === "NOT_SIGNED_IN" && <span className="cell-sub">Captivo organisation member · not signed in here yet</span>}
+                {u.status === "INVITED" && <span className="cell-sub">Invited at Captivo ID · not signed in here yet</span>}
               </span>
             </button>
           ))}

@@ -21,6 +21,7 @@ const LABELS: Record<string, string> = {
   "user.update": "User updated",
   "user.delete": "User deleted",
   "user.passkeys_reset": "Passkeys reset",
+  "user.provision": "Organisation member set up before first sign-in",
   "user.directory_pin": "User's directory set",
   "invite.create": "Invite created",
   "invite.revoke": "Invite revoked",

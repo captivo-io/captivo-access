@@ -308,7 +308,7 @@ export function GrantsView({
       </Modal>
 
       <Modal open={check} onClose={() => setCheck(false)} title="Check access" size="sm">
-        {check && <TestAccessWidget users={users} sites={sites} />}
+        {check && <TestAccessWidget users={users.filter((u) => !u.id.startsWith("org:"))} sites={sites} />}
       </Modal>
 
       {toast && <div className="toast" role="status"><span className={toast.ok ? undefined : "t-bad"}>{toast.ok ? "✓" : "!"}</span>{toast.msg}</div>}
