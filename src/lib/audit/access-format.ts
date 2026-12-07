@@ -89,11 +89,15 @@ export function accessReasonLabel(reason: string | null): string | null {
   // (dataplane/rdpgw.go "native_rdp_no_grant", sshjump.go "native_ssh_expired").
   const native = /^(native_rdp|native_ssh|native_tcp)_(.+)$/.exec(reason.trim());
   if (native) {
-    const sftp = /^sftp_(\w+)_off$/.exec(native[2]);
-    const why = native[2] === "not_allowed" ? "Not allowed in the user's own app"
+    // The connector's own words may follow the code (rdpgw.go signInFailedReason).
+    const at = native[2].indexOf(": ");
+    const check = at >= 0 ? native[2].slice(0, at) : native[2];
+    const detail = at >= 0 ? native[2].slice(at + 2).trim() : "";
+    const sftp = /^sftp_(\w+)_off$/.exec(check);
+    const why = check === "not_allowed" ? "Not allowed in the user's own app"
       : sftp ? `SFTP ${sftp[1]} refused (file transfer rule)`
-      : REASONS[native[2]] ?? native[2];
-    return `${why} · ${REASON_DETAILS[native[1]]}`;
+      : REASONS[check] ?? check;
+    return `${why} · ${REASON_DETAILS[native[1]]}${detail ? ` (${detail})` : ""}`;
   }
   const [code, ...rest] = reason.trim().split(/\s+/);
   const label = REASONS[code];

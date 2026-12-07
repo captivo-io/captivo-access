@@ -72,4 +72,10 @@ describe("recorded native SSH reasons", () => {
     expect(accessReasonLabel("native_ssh_sftp_upload_off")).toBe("SFTP upload refused (file transfer rule) · own SSH app");
     expect(accessReasonLabel("native_ssh_host_key_changed")).toBe("The server's SSH host key changed · own SSH app");
   });
+
+  it("shows the connector's reason after a native RDP sign-in failure", () => {
+    expect(accessReasonLabel("native_rdp_sign_in_failed")).toBe("Signing in to the server failed · own RDP app");
+    expect(accessReasonLabel("native_rdp_sign_in_failed: NLA: remote error: tls: internal error; TLS without NLA: refused (code 5)"))
+      .toBe("Signing in to the server failed · own RDP app (NLA: remote error: tls: internal error; TLS without NLA: refused (code 5))");
+  });
 });
