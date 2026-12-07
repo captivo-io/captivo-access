@@ -3,7 +3,7 @@ import { jwtVerify, createRemoteJWKSet, customFetch } from "jose";
 import { tenantFetch } from "@/lib/net/guarded-fetch";
 import { db } from "@/lib/db";
 import { getOidcConfig, getOidcSecret } from "@/lib/auth/oidc-config";
-import { discover, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, centerSessionLimit, type IdClaims } from "@/lib/auth/oidc";
+import { discover, checkClaims, accessGrant, accessGrantFor, accessRoleForGrant, centerBrowserSession, centerSessionLimit, type IdClaims } from "@/lib/auth/oidc";
 import { centerRoleOf, reconcileCenterRole } from "@/lib/auth/center-role";
 import { readAmr, secondFactorGate } from "@/lib/auth/amr";
 import { getSessionPolicy } from "@/lib/policy/session-policy";
@@ -158,6 +158,8 @@ async function handler(req: NextRequest) {
     // follows its idle timeout. Only from Captivo ID; a workspace's own
     // provider has no say over it.
     limit: cfg.isPlatform ? centerSessionLimit(claims) : null,
+    // Captivo ID's session ends with the browser: so does this one's cookie.
+    browserOnly: cfg.isPlatform && centerBrowserSession(claims),
   };
 
   // Remaining claim checks (azp/nonce/email_verified) + email extraction.

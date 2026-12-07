@@ -48,6 +48,8 @@ export type IdClaims = {
     grants?: unknown;
     /** Captivo ID's session policy for product sessions; read through centerSessionLimit. */
     session?: unknown;
+    /** Captivo ID 1.108: the sign-in was made without "Remember me"; read through centerBrowserSession. */
+    browserSession?: unknown;
   };
 };
 
@@ -75,6 +77,17 @@ export function centerSessionLimit(claims: IdClaims): { expiresAt: Date; idleMin
   const idleMinutes = Math.floor(idleSeconds / 60);
   if (idleMinutes < CENTER_IDLE_MIN || idleMinutes > CENTER_IDLE_MAX) return null;
   return { expiresAt: new Date(expiresAt * 1000), idleMinutes };
+}
+
+/**
+ * Whether Captivo ID's session for this sign-in ends with the browser
+ * ("Remember me" unticked; the `captivo.browserSession` claim, Captivo ID
+ * 1.108). The console's cookie then ends with the browser too: otherwise
+ * Access stays signed in after a restart while Captivo ID says the person
+ * is signed out. Exactly `true` only; anything else keeps the cookie as before.
+ */
+export function centerBrowserSession(claims: IdClaims): boolean {
+  return claims?.captivo?.browserSession === true;
 }
 
 // Claim checks that do NOT need network I/O. Signature + exp/nbf are verified by

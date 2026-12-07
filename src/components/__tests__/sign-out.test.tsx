@@ -37,30 +37,23 @@ describe("sign-out button", () => {
     expect(form.querySelector('button[type="submit"]')).not.toBeNull();
   });
 
-  it("goes where the server says: Captivo ID's sign-out or /login", async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true, redirect: "https://id.example/session/end?x=1" }) }));
+  it("lets the browser submit the form itself: no fetch, no location.replace", async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     await mount(<SignOutButton>Sign out</SignOutButton>);
-    await submit();
-    expect((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).toEqual({ accept: "application/json" });
-    expect(replace).toHaveBeenCalledWith("https://id.example/session/end?x=1");
+    const ev = new Event("submit", { bubbles: true, cancelable: true });
+    await act(async () => { document.querySelector("form")!.dispatchEvent(ev); });
+    expect(ev.defaultPrevented).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
-  it("says so when the sign-out failed, instead of jumping to /login", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: "signout_failed" }) })));
+  it("a second click while the first is on its way is not sent", async () => {
     await mount(<SignOutButton>Sign out</SignOutButton>);
     await submit();
-    expect(replace).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Sign-out failed");
-    expect((document.querySelector("button") as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  it("a network error is a failure too", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
-    await mount(<SignOutButton>Sign out</SignOutButton>);
-    await submit();
-    expect(replace).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="alert"]')).not.toBeNull();
+    const again = new Event("submit", { bubbles: true, cancelable: true });
+    await act(async () => { document.querySelector("form")!.dispatchEvent(again); });
+    expect(again.defaultPrevented).toBe(true);
   });
 });
 

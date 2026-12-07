@@ -29,7 +29,7 @@ export async function syncSessionCookies(input: { cookieHeader: string | null; h
 
   const rows = await db.session.findMany({
     where: { tokenHash: { in: values.map(sha256) } },
-    select: { id: true, tokenHash: true, expiresAt: true, cookieDomain: true, mobile: true },
+    select: { id: true, tokenHash: true, expiresAt: true, cookieDomain: true, mobile: true, browserOnly: true },
   });
   const rowOf = (v: string) => rows.find((r) => r.tokenHash === sha256(v));
   const now = Date.now();
@@ -43,7 +43,7 @@ export async function syncSessionCookies(input: { cookieHeader: string | null; h
   if (live.length && !live.some((v) => rowOf(v)!.cookieDomain === marker)) {
     const v = live[0];
     const r = rowOf(v)!;
-    out.push(serializeCookie(SESSION_COOKIE, v, { domain: scope.domain, maxAge: (r.expiresAt.getTime() - now) / 1000, secure: input.secure }));
+    out.push(serializeCookie(SESSION_COOKIE, v, { domain: scope.domain, maxAge: r.browserOnly ? null : (r.expiresAt.getTime() - now) / 1000, secure: input.secure }));
     await db.session.update({ where: { id: r.id }, data: { cookieDomain: marker } });
   }
   if (!live.length) {
