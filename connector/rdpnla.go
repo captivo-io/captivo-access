@@ -171,21 +171,25 @@ func readTSRequest(r io.Reader) (tsRequest, error) {
 
 // nlaError names the NTSTATUS a server answers a failed sign-in with.
 func nlaError(code uint32) error {
+	return &finalSignInError{nlaErrorText(code)}
+}
+
+func nlaErrorText(code uint32) string {
 	switch code {
 	case 0xC000006D, 0xC000006A, 0xC0000064:
-		return errors.New("the server refused the saved account (wrong user name or password)")
+		return "the server refused the saved account (wrong user name or password)"
 	case 0xC0000071, 0xC0000224:
-		return errors.New("the saved account's password has expired or must be changed")
+		return "the saved account's password has expired or must be changed"
 	case 0xC0000234:
-		return errors.New("the saved account is locked out")
+		return "the saved account is locked out"
 	case 0xC0000072:
-		return errors.New("the saved account is disabled")
+		return "the saved account is disabled"
 	case 0xC000006E, 0xC000006F, 0xC0000070:
-		return errors.New("the saved account may not sign in now or from here (account restrictions)")
+		return "the saved account may not sign in now or from here (account restrictions)"
 	case 0xC0000413:
-		return errors.New("the saved account may not sign in to this server (authentication firewall)")
+		return "the saved account may not sign in to this server (authentication firewall)"
 	}
-	return fmt.Errorf("the server refused the sign-in (NTSTATUS %#x)", code)
+	return fmt.Sprintf("the server refused the sign-in (NTSTATUS %#x)", code)
 }
 
 // subjectPublicKey is the server certificate's public key as CredSSP binds to
@@ -221,13 +225,71 @@ type rdpSignedIn struct {
 	fingerprint string
 }
 
+// finalSignInError is a sign-in failure another way of connecting cannot fix:
+// the server refused the account (wrong password, locked, expired...), or it
+// could not prove it holds its certificate's key (someone in the middle).
+// Those are reported as they are; anything else may be the server not taking
+// this client's way of talking, and the next attempt is tried.
+type finalSignInError struct{ msg string }
+
+func (e *finalSignInError) Error() string { return e.msg }
+
+func isFinalSignIn(err error) bool {
+	var f *finalSignInError
+	return errors.As(err, &f)
+}
+
+// rdpAttempt is one way of signing in: which protocols the X.224 request
+// offers, and the highest TLS version.
+type rdpAttempt struct {
+	name      string
+	protocols uint32
+	maxTLS    uint16
+}
+
+// rdpAttempts, in order, negotiate the way mstsc and FreeRDP's "any" do, so
+// a server that takes one of them is reached without a per-resource setting:
+//   - NLA (CredSSP), any TLS version: what almost every server takes;
+//   - NLA over TLS 1.2: some Windows builds offer TLS 1.3 and then end
+//     CredSSP with a TLS alert ("tls: internal error") on it;
+//   - TLS without NLA, the password going in the client info (autologon)
+//     inside TLS, as guacd's "any" ends up doing. Only when the server allows
+//     it: a server that requires NLA answers the X.224 request with a
+//     failure and nothing is sent.
+var rdpAttempts = []rdpAttempt{
+	{name: "NLA", protocols: rdpProtoSSL | rdpProtoHybrid},
+	{name: "NLA over TLS 1.2", protocols: rdpProtoSSL | rdpProtoHybrid, maxTLS: tls.VersionTLS12},
+	{name: "TLS without NLA", protocols: rdpProtoSSL},
+}
+
 // rdpSignIn connects to the server, negotiates TLS (and NLA when the server
-// takes it), and signs in as account.
+// takes it), and signs in as account, trying rdpAttempts in turn.
 func rdpSignIn(addr, account, password string) (rdpSignedIn, error) {
+	var failures []string
+	for i, a := range rdpAttempts {
+		s, err := rdpSignInOnce(addr, account, password, a)
+		if err == nil {
+			if i > 0 {
+				logInfo("rdp-rec %s: signed in with %s after: %s", addr, a.name, strings.Join(failures, "; "))
+			}
+			return s, nil
+		}
+		// Not reachable, or the account itself refused: no other way helps.
+		if isFinalSignIn(err) || errors.Is(err, errRDPUnreachable) {
+			return s, err
+		}
+		failures = append(failures, a.name+": "+err.Error())
+	}
+	return rdpSignedIn{}, errors.New(strings.Join(failures, "; "))
+}
+
+var errRDPUnreachable = errors.New("the RDP server can't be reached from the connector")
+
+func rdpSignInOnce(addr, account, password string, a rdpAttempt) (rdpSignedIn, error) {
 	var s rdpSignedIn
 	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
 	if err != nil {
-		return s, errors.New("the RDP server can't be reached from the connector")
+		return s, errRDPUnreachable
 	}
 	_ = raw.SetDeadline(time.Now().Add(rdpSignInLimit))
 	user, domain := splitAccount(account)
@@ -235,7 +297,7 @@ func rdpSignIn(addr, account, password string) (rdpSignedIn, error) {
 	if len(cookie) > 9 {
 		cookie = cookie[:9] // what mstsc sends
 	}
-	if _, err := raw.Write(x224ConnectionRequest(cookie, rdpProtoSSL|rdpProtoHybrid)); err != nil {
+	if _, err := raw.Write(x224ConnectionRequest(cookie, a.protocols)); err != nil {
 		raw.Close()
 		return s, errors.New("the RDP server closed the connection")
 	}
@@ -251,10 +313,14 @@ func rdpSignIn(addr, account, password string) (rdpSignedIn, error) {
 	}
 	if selected != rdpProtoSSL && selected != rdpProtoHybrid {
 		raw.Close()
-		return s, errors.New("the RDP server offers only standard RDP security; turn on TLS (SSL) or NLA on it")
+		return s, &finalSignInError{"the RDP server offers only standard RDP security; turn on TLS (SSL) or NLA on it"}
 	}
 	// RDP servers present self-signed certificates; the fingerprint is reported.
-	tc := tls.Client(raw, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}) // #nosec G402
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // #nosec G402
+	if a.maxTLS != 0 {
+		cfg.MaxVersion = a.maxTLS
+	}
+	tc := tls.Client(raw, cfg)
 	if err := tc.Handshake(); err != nil {
 		raw.Close()
 		return s, fmt.Errorf("TLS to the RDP server failed: %v", err)
@@ -333,7 +399,7 @@ func credssp(rw io.ReadWriter, cert *x509.Certificate, user, domain, password st
 	}
 	got, err := n.unseal(ans.PubKeyAuth)
 	if err != nil {
-		return errors.New("the RDP server did not prove it holds its certificate's key")
+		return &finalSignInError{"the RDP server did not prove it holds its certificate's key"}
 	}
 	var want []byte
 	if version >= 5 {
@@ -347,7 +413,7 @@ func credssp(rw io.ReadWriter, cert *x509.Certificate, user, domain, password st
 		want[0]++
 	}
 	if subtle.ConstantTimeCompare(got, want) != 1 {
-		return errors.New("the RDP server did not prove it holds its certificate's key")
+		return &finalSignInError{"the RDP server did not prove it holds its certificate's key"}
 	}
 	creds, _ := asn1.Marshal(tsPasswordCreds{Domain: utf16le(domain), User: utf16le(user), Password: utf16le(password)})
 	ts, _ := asn1.Marshal(tsCredentials{CredType: 1, Credentials: creds})

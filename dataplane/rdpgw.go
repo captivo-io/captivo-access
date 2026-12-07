@@ -397,7 +397,9 @@ func (t *rdpgwTunnel) run() {
 			if err != nil {
 				log.Printf("rdpgw: site=%s dial %s:%s via connector %s failed: %v", t.ticket.SiteID, t.target.Host, t.target.Port, t.target.ConnectorID, err)
 				if t.target.Recorded {
-					t.auditDeny("native_rdp_sign_in_failed")
+					// The connector's own words go with it, so the console's activity log
+					// says why (wrong password, TLS refused...) without fetching its logs.
+					t.auditDeny(signInFailedReason(err))
 				}
 				_ = t.write(channelResponse(eProxyTSConnectFailed))
 				return
@@ -502,6 +504,20 @@ func (t *rdpgwTunnel) authorize(body []byte) uint32 {
 	}
 	t.target = target
 	return 0
+}
+
+// signInFailedReason is the audit reason for a native RDP sign-in the
+// connector could not make: the code, then the connector's error, bounded.
+func signInFailedReason(err error) string {
+	const max = 400
+	msg := strings.TrimSpace(err.Error())
+	if len(msg) > max {
+		msg = msg[:max] + "…"
+	}
+	if msg == "" {
+		return "native_rdp_sign_in_failed"
+	}
+	return "native_rdp_sign_in_failed: " + msg
 }
 
 func (t *rdpgwTunnel) auditDeny(reason string) {
