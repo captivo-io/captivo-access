@@ -90,7 +90,8 @@ export function cookieValues(header: string | null | undefined, name: string): s
 export interface CookieAttrs {
   domain?: string;
   path?: string;
-  maxAge: number;
+  /** Seconds; null = a browser-session cookie (no Max-Age, gone when the browser closes). */
+  maxAge: number | null;
   secure: boolean;
   httpOnly?: boolean;
 }
@@ -99,8 +100,10 @@ export interface CookieAttrs {
 export function serializeCookie(name: string, value: string, a: CookieAttrs): string {
   const parts = [`${name}=${encodeURIComponent(value)}`, `Path=${a.path ?? "/"}`];
   if (a.domain) parts.push(`Domain=${a.domain}`);
-  parts.push(`Max-Age=${Math.max(0, Math.floor(a.maxAge))}`);
-  if (a.maxAge <= 0) parts.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  if (a.maxAge !== null) {
+    parts.push(`Max-Age=${Math.max(0, Math.floor(a.maxAge))}`);
+    if (a.maxAge <= 0) parts.push("Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+  }
   if (a.httpOnly !== false) parts.push("HttpOnly");
   if (a.secure) parts.push("Secure");
   parts.push("SameSite=Lax");

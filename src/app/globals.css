@@ -89,7 +89,6 @@ a{color:inherit;}
 .nav-logout:hover{color:#dc2626;background:rgba(239,68,68,.1);}
 .nav-logout:disabled{opacity:.5;cursor:not-allowed;}
 .sign-out-form{display:contents;}
-.sign-out-error{display:block;max-width:18rem;padding:6px 12px;font-size:12.5px;line-height:1.4;color:var(--bad);}
 .content{padding:28px clamp(16px,2.6vw,32px) 56px;max-width:1360px;width:100%;margin:0 auto;}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem 1.5rem;flex-wrap:wrap;margin-bottom:22px;}
 .page-head h1{font-size:clamp(26px,2.6vw,34px);line-height:1.05;letter-spacing:-.04em;font-weight:600;}

@@ -63,7 +63,6 @@ async function handler(req: NextRequest): Promise<Response> {
     ? NextResponse.json({ ok: true, redirect: result.redirect })
     : new NextResponse(null, { status: 303, headers: { location: result.redirect } });
   for (const c of result.setCookies) res.headers.append("set-cookie", c);
-  res.headers.set("clear-site-data", '"cache"');
   res.headers.set("cache-control", "no-store");
   return res;
 }

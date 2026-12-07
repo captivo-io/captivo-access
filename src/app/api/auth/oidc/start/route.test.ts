@@ -33,3 +33,15 @@ describe("OIDC start: the requested scope", () => {
     expect(scope).toBe("openid email profile captivo");
   });
 });
+
+describe("OIDC start: already signed in here", () => {
+  it("a live console session goes straight in, without a round trip to Captivo ID", () => {
+    // Captivo ID's account page and the product switchers link to this door.
+    // Sending a signed-in person on to Captivo ID asked them to sign in there
+    // whenever Captivo ID's own session had ended first.
+    expect(SRC).toMatch(/if \(!stepUp && !reauth\) \{\s*const token = await currentSessionToken\(\);\s*if \(token && \(await getSessionUser\(token\)\)\) return NextResponse\.redirect\(new URL\(returnTo, base\)\);/);
+  });
+  it("the check comes after returnTo has been made safe", () => {
+    expect(SRC.indexOf("safeReturnTo(")).toBeLessThan(SRC.indexOf("currentSessionToken()"));
+  });
+});

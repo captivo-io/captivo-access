@@ -318,6 +318,10 @@ model Session {
   /// person's organisation applies to product sessions. The stricter of this
   /// and the workspace's own idle timeout counts. Null = the workspace's only.
   idleMinutes     Int?
+  /// The Captivo ID sign-in was made without "Remember me" (the
+  /// `captivo.browserSession` claim, Captivo ID 1.108): its cookie is set with
+  /// no expiry, so it ends with the browser, as Captivo ID's own does.
+  browserOnly     Boolean        @default(false)
   /// A support session (lib/support/session.ts): the platform operator's own
   /// console sign-in (a Session id in the platform workspace) that opened it.
   /// The support session is valid only while that sign-in is

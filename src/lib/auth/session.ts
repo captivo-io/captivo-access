@@ -32,6 +32,11 @@ export interface IdpSignIn {
    * workspace's idle timeout.
    */
   limit?: { expiresAt: Date; idleMinutes: number } | null;
+  /**
+   * Captivo ID's session ends with the browser ("Remember me" unticked; the
+   * `captivo.browserSession` claim): so does this one's cookie.
+   */
+  browserOnly?: boolean;
 }
 
 /** The cookie scope of the current request's console host (lib/auth/session-cookie.ts). */
@@ -40,10 +45,14 @@ export async function requestCookieScope(): Promise<CookieScope> {
   return sessionCookieScope(h.get("x-forwarded-host") ?? h.get("host"));
 }
 
-/** The options a ca_session cookie is set with on this request's host. */
-export async function sessionCookieSetOptions(maxAge: number) {
+/**
+ * The options a ca_session cookie is set with on this request's host.
+ * `maxAge` null: a browser-session cookie, for a Captivo ID sign-in made
+ * without "Remember me" (Session.browserOnly).
+ */
+export async function sessionCookieSetOptions(maxAge: number | null) {
   const scope = await requestCookieScope();
-  return { httpOnly: true, secure: await cookieSecure(), sameSite: "lax" as const, path: "/", maxAge, domain: scope.domain };
+  return { httpOnly: true, secure: await cookieSecure(), sameSite: "lax" as const, path: "/", ...(maxAge === null ? {} : { maxAge }), domain: scope.domain };
 }
 
 // envTtlHours is the fallback session lifetime (hours) when no policy
@@ -104,6 +113,7 @@ export async function createSession(
             idpIdToken: meta.idp.idToken ? encrypt(meta.idp.idToken) : null,
             reauthAt: meta.idp.reauthAt ?? null,
             idleMinutes: meta.idp.limit?.idleMinutes ?? null,
+            browserOnly: meta.idp.browserOnly === true,
           }
         : {}),
     },
@@ -241,7 +251,7 @@ export async function startSession(userId: string, req: NextRequest, amr: string
     idp,
   };
   const token = await createSession(userId, meta);
-  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(maxAge));
+  (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(idp?.browserOnly ? null : maxAge));
 }
 
 /** Every ca_session value this request carries (lib/auth/session-cookie.ts cookieValues). */

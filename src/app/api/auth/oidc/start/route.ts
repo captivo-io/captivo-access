@@ -5,6 +5,7 @@ import { setOidcState } from "@/lib/auth/oidc-state";
 import { safeReturnTo } from "@/lib/auth/return-to";
 import { managerBaseUrl } from "@/lib/url";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { currentSessionToken, getSessionUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,17 @@ async function handler(req: NextRequest) {
   // the provider authenticates again and states auth_time in the ID token.
   // Only towards Captivo ID; a workspace's own provider has no use for it.
   const reauth = req.nextUrl.searchParams.get("reauth") === "1" && cfg.isPlatform;
+  // Already signed in to this console: go straight in. This is the door
+  // Captivo ID's account page and the other products' switchers link to, and
+  // sending a signed-in person on to Captivo ID anyway asked them to sign in
+  // there whenever Captivo ID's own session had ended first -- while typing
+  // the console's address opened it at once. A step-up or a re-authentication
+  // is a request to sign in again, and always goes on.
+  if (!stepUp && !reauth) {
+    const token = await currentSessionToken();
+    if (token && (await getSessionUser(token))) return NextResponse.redirect(new URL(returnTo, base));
+  }
+
   const state = randomUrlSafe();
   const nonce = randomUrlSafe();
   const codeVerifier = randomUrlSafe(64);

@@ -81,7 +81,10 @@ describe("POST /api/auth/logout on a Cloud workspace", () => {
     expect(to.searchParams.get("post_logout_redirect_uri")).toBe("https://acme.cloud.captivo.io/login");
     expect(to.searchParams.get("id_token_hint")).toBe("idtok-tok-a");
     expect(h.destroyed).toEqual(["tok-a"]);
-    expect(r.headers.get("clear-site-data")).toBe('"cache"');
+    // No Clear-Site-Data: the console's pages are already no-store, and a
+    // browser clearing a large cache holds the answer -- the redirect to
+    // Captivo ID's sign-out -- until it is done.
+    expect(r.headers.get("clear-site-data")).toBeNull();
     expect(r.headers.get("cache-control")).toBe("no-store");
     expect(setCookies(r)).toEqual([
       DEL("ca_session"),
