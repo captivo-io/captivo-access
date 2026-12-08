@@ -1277,7 +1277,8 @@ organisation role the centre reported, at sign-in or through
 `/api/center/membership`) or `User.captivoSub` (the `sub` of their last Captivo
 ID sign-in, written at every one; `prisma/rls/captivo-sub.sql` back-fills it
 from live Captivo ID sessions at migrate). Vendors invited here who never used
-a Captivo account, self-hosted Access, a workspace on its own provider, and the
+a Captivo account, self-hosted Access (and, there, a workspace on its own
+provider; on the hosted service Captivo ID is the only one since 2.101.0), and the
 platform console (it belongs to no organisation; its operators are invited with
 passkeys and are the way in when Captivo ID itself is down) are not linked and
 are unchanged.

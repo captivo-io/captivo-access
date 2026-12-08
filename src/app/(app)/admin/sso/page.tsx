@@ -6,6 +6,9 @@ import { workspaceView } from "@/lib/mobile/views";
 import { SsoForm } from "./sso-form";
 import { staffSignIn } from "./providers";
 import { withRequestTenant } from "@/lib/tenant/request";
+import { captivoAccountUrl } from "@/lib/auth/captivo-id-client";
+import { managingOrganisation } from "@/lib/tenant/center-time-zone";
+import { CaptivoSso } from "./captivo-sso";
 import { managerBaseUrlFromHeaders } from "@/lib/url";
 
 export const dynamic = "force-dynamic";
@@ -13,8 +16,17 @@ export const metadata = { title: "Single sign-on" };
 
 async function AdminSsoPageImpl() {
   await requireCapability("configure");
-  // The tenant's own row only. Captivo ID's values are never put in the form:
-  // saving them created a secret-less "own" provider that replaced Captivo ID.
+  // Where Captivo ID is configured, single sign-on is set up there, not here
+  // (lib/auth/oidc-source.ts); the form below is the self-hosted console's.
+  const accountUrl = readPlatformOidc(process.env) ? captivoAccountUrl() : null;
+  if (accountUrl) {
+    const [ws, orgId] = await Promise.all([
+      workspaceView().catch(() => ({ name: "", slug: null as string | null })),
+      managingOrganisation().catch(() => null),
+    ]);
+    return <CaptivoSso accountUrl={accountUrl} orgId={orgId} slug={ws.slug} />;
+  }
+  // Self-hosted: the tenant's own provider row.
   const [own, ws] = await Promise.all([
     getOwnOidcConfig(),
     workspaceView().catch(() => ({ name: "", slug: null as string | null })),

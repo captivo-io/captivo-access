@@ -26,17 +26,19 @@ describe("SSO settings route", () => {
   beforeEach(() => {
     h.user = { id: "u1", email: "a@acme.test", role: "admin" };
     h.saved = []; h.removed = 0; h.audit = []; h.own = null;
+    // A self-hosted console: the only place a workspace's own provider is set up.
+    vi.stubEnv("CAPTIVO_DEPLOYMENT", "self-hosted");
+    vi.stubEnv("CAPTIVO_ID_ISSUER", "");
+  });
+
+  it("on Cloud nothing is saved: single sign-on is set up in Captivo ID (2.101.0)", async () => {
     vi.stubEnv("CAPTIVO_DEPLOYMENT", "saas");
     vi.stubEnv("CAPTIVO_ID_ISSUER", "https://id.captivo.io");
     vi.stubEnv("CAPTIVO_ID_CLIENT_ID", "captivo-access");
     vi.stubEnv("CAPTIVO_ID_CLIENT_SECRET", "s3cret");
-  });
-
-  it("refuses Captivo ID's own issuer as the tenant's provider", async () => {
-    // What the prefilled page used to save: Captivo ID's values, no secret.
-    const r = await post({ enabled: true, issuer: "https://id.captivo.io/", clientId: "captivo-access" });
-    expect(r.status).toBe(400);
-    expect(await r.json()).toEqual({ error: "captivo_id_issuer" });
+    const r = await post({ enabled: false, issuer: "https://acme.okta.com", clientId: "abc" });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "sso_at_captivo_id" });
     expect(h.saved).toEqual([]);
   });
 

@@ -113,7 +113,14 @@ describe("POST /api/auth/logout on a Cloud workspace", () => {
     expect(r.headers.get("location")).toBe("https://acme.cloud.captivo.io/login");
   });
 
-  it("a sign-in through the workspace's own provider goes to its end_session_endpoint", async () => {
+  it("on Cloud a workspace's own provider is never signed out at (single sign-on is Captivo ID's, 2.101.0)", async () => {
+    h.oidc = { enabled: true, issuer: "https://login.acme.test", clientId: "acme-client", signOutAtProvider: true };
+    h.rows = [row("tok-a", "oidc")];
+    expect((await POST(req("acme.cloud.captivo.io", "ca_session=tok-a"))).headers.get("location")).toBe("https://acme.cloud.captivo.io/login");
+  });
+
+  it("without Captivo ID, a sign-in through the workspace's own provider goes to its end_session_endpoint", async () => {
+    vi.stubEnv("CAPTIVO_ID_ISSUER", "");
     h.oidc = { enabled: true, issuer: "https://login.acme.test", clientId: "acme-client", signOutAtProvider: true };
     h.rows = [row("tok-a", "oidc")];
     const to = new URL((await POST(req("acme.cloud.captivo.io", "ca_session=tok-a"))).headers.get("location")!);
@@ -124,6 +131,7 @@ describe("POST /api/auth/logout on a Cloud workspace", () => {
   });
 
   it("stays local when the workspace turned that off, the provider names no sign-out, or the provider changed", async () => {
+    vi.stubEnv("CAPTIVO_ID_ISSUER", "");
     h.rows = [row("tok-a", "oidc")];
     h.oidc = { enabled: true, issuer: "https://login.acme.test", clientId: "acme-client", signOutAtProvider: false };
     expect((await POST(req("acme.cloud.captivo.io", "ca_session=tok-a"))).headers.get("location")).toBe("https://acme.cloud.captivo.io/login");

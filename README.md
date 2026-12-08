@@ -155,8 +155,12 @@ Shipped and working today:
   workspace's Captivo organisation join without a console invite, the
   organisation role sets the console role (owner/admin → `ADMIN`, member →
   `STAFF`; the console may narrow it, never raise it), and removal at the centre
-  disables the user here. A tenant's own provider, when configured, wins. Captivo
-  ID is never used on a self-hosted install. Vendors stay passkey-only.
+  disables the user here. On the hosted service Captivo ID is the only provider
+  (2.101.0): a customer's own Entra, Okta, Google or SAML provider is connected
+  to their organisation in Captivo ID (Enterprise sign-in), the console's
+  Single sign-on page links there, and a stored `OidcConfig` row is ignored.
+  Captivo ID is never used on a self-hosted install; there the workspace's own
+  provider is set up on that page, as before. Vendors stay passkey-only.
 - **AD / LDAP directories + group mapping** — connect one or more LDAP/Active
   Directory servers (each reached through its own connectors, with failover;
   bind tested from the console), then map each directory's groups by DN to a
