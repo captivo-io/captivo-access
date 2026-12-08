@@ -138,7 +138,8 @@ function jwks(uri: string, trusted: boolean): JWTVerifyGetKey {
  */
 export async function providerFor(iss: string | null): Promise<LogoutProvider | "none" | "unknown"> {
   const platform = readPlatformOidc(process.env);
-  const own = await db.oidcConfig.findUnique({
+  // A workspace's own provider exists only where Captivo ID does not (oidc-source.ts).
+  const own = platform ? null : await db.oidcConfig.findUnique({
     where: { tenantId: currentTenantId() },
     select: { enabled: true, issuer: true, clientId: true },
   }).catch(() => null);

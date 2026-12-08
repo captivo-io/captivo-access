@@ -5,13 +5,16 @@ import { clientIp } from "@/lib/request-ip";
 import { can } from "@/lib/auth/roles";
 import { saveOidcConfig, deleteOidcConfig, getOwnOidcConfig } from "@/lib/auth/oidc-config";
 import { enableError } from "./enable-rule";
-import { isPlatformIssuer, readPlatformOidc } from "@/lib/auth/oidc-source";
+import { isPlatformIssuer, ownProviderAllowed, readPlatformOidc } from "@/lib/auth/oidc-source";
 import { withTenantRoute } from "@/lib/tenant/request";
 
 export const POST = withTenantRoute(async (req: NextRequest) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!can(user.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Single sign-on is set up in Captivo ID where Captivo ID is configured
+  // (lib/auth/oidc-source.ts): no provider of the workspace's own is saved or tested.
+  if (!ownProviderAllowed(process.env)) return NextResponse.json({ error: "sso_at_captivo_id" }, { status: 409 });
 
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const issuer = typeof b.issuer === "string" ? b.issuer.trim() : "";

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ownProviderAllowed } from "@/lib/auth/oidc-source";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { getOwnOidcConfig } from "@/lib/auth/oidc-config";
@@ -18,6 +19,9 @@ export const POST = withTenantRoute(async () => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!can(user.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Single sign-on is set up in Captivo ID where Captivo ID is configured
+  // (lib/auth/oidc-source.ts): no provider of the workspace's own is saved or tested.
+  if (!ownProviderAllowed(process.env)) return NextResponse.json({ error: "sso_at_captivo_id" }, { status: 409 });
 
   const own = await getOwnOidcConfig();
   const cfg = own && !own.ignored ? own : null;

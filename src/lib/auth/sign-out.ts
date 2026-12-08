@@ -22,7 +22,7 @@ import { decrypt } from "@/lib/crypto";
 import { sha256 } from "./tokens";
 import { destroySession } from "./session";
 import { discover } from "./oidc";
-import { readPlatformOidc } from "./oidc-source";
+import { ownProviderAllowed, readPlatformOidc } from "./oidc-source";
 import { endSupportSessionByToken } from "@/lib/support/session";
 import { resolveTenantBySessionToken } from "@/lib/tenant/internal";
 import { currentTenantId } from "@/lib/tenant/context";
@@ -77,6 +77,8 @@ export function captivoIdSignOutUrl(base: string, idToken: string | null): strin
  * end_session_endpoint (or could not be read, which must not block a sign-out).
  */
 export async function ownProviderSignOutUrl(row: SignedInRow, base: string): Promise<string | null> {
+  // A workspace's own provider exists only where Captivo ID does not (oidc-source.ts).
+  if (!ownProviderAllowed(process.env)) return null;
   const cfg = await db.oidcConfig.findUnique({
     where: { tenantId: currentTenantId() },
     select: { enabled: true, issuer: true, clientId: true, signOutAtProvider: true },

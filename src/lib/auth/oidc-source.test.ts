@@ -51,22 +51,24 @@ describe("platform provider from the environment", () => {
 });
 
 describe("which provider applies", () => {
-  it("the tenant's OWN provider beats the platform one", () => {
-    // A customer who federated with their own identity provider must not be
-    // silently moved onto ours: their directory is where joiners and leavers
-    // are managed, and bypassing it is a security regression dressed as a
-    // feature.
-    expect(pickOidcSource(TENANT, PLATFORM)).toEqual({ kind: "tenant" });
+  it("with Captivo ID configured it is always Captivo ID: a tenant row is ignored (2.101.0)", () => {
+    // A customer's own provider is connected to their organisation in Captivo
+    // ID, where the organisation's rules apply to every product.
+    expect(pickOidcSource(TENANT, PLATFORM)).toEqual({ kind: "platform", config: PLATFORM });
+    expect(pickOidcSource({ ...TENANT, enabled: false }, PLATFORM)).toEqual({ kind: "platform", config: PLATFORM });
+  });
+
+  it("self-hosted (no Captivo ID): the tenant's own provider applies", () => {
+    expect(pickOidcSource(TENANT, null)).toEqual({ kind: "tenant" });
   });
 
   it("falls back to the platform provider when the tenant has none", () => {
     expect(pickOidcSource(null, PLATFORM)).toEqual({ kind: "platform", config: PLATFORM });
   });
 
-  it("a tenant who DISABLED their SSO does not fall back", () => {
-    // Disabling is a deliberate act meaning "no SSO", not "use the other one".
-    // Falling back here would turn a tenant's decision into its opposite.
-    expect(pickOidcSource({ ...TENANT, enabled: false }, PLATFORM)).toEqual({ kind: "none" });
+  it("self-hosted: a tenant who DISABLED their SSO has none", () => {
+    // Disabling is a deliberate act meaning "no SSO"; the passkey path remains.
+    expect(pickOidcSource({ ...TENANT, enabled: false }, null)).toEqual({ kind: "none" });
   });
 
   it("no tenant and no platform means no SSO -- passkey and password remain", () => {

@@ -1,21 +1,23 @@
 /**
  * Which OIDC provider this tenant signs in with.
  *
- * TWO DIFFERENT THINGS SHARE THIS SLOT, and keeping them apart is the point:
+ * TWO DIFFERENT THINGS SHARE THIS SLOT:
  *
- *   - A tenant's OWN provider (their Okta, their Entra). Per-tenant, configured
- *     by them, and the reason OidcConfig exists.
- *   - CAPTIVO ID, the platform's own provider. Not a tenant's anything -- it is
- *     how one Captivo account reaches both products.
+ *   - CAPTIVO ID, the platform's own provider: how one Captivo account
+ *     reaches both products. Configured once in the environment rather than
+ *     copied into every tenant's row (a secret duplicated per tenant is a
+ *     secret rotated per tenant).
+ *   - A tenant's OWN provider (their Okta, their Entra), the OidcConfig row.
  *
- * The tenant's own configuration WINS. A customer who has gone to the trouble
- * of federating with their identity provider must not silently be moved onto
- * ours; their directory is where their joiners and leavers are managed, and
- * quietly bypassing it would be a security regression dressed as a feature.
+ * WHERE CAPTIVO ID IS CONFIGURED (Cloud), IT IS THE ONLY ONE (2.101.0). A
+ * customer who wants their own provider connects it to their organisation in
+ * Captivo ID (Enterprise sign-in), which then applies to every product with
+ * the organisation's rules: second factor, session length, sign-out
+ * everywhere, removal. A tenant row here used to bypass all of that; it is
+ * no longer read, and the SSO page points to Captivo ID instead.
  *
- * Everyone else falls back to Captivo ID, configured once in the environment
- * rather than copied into every tenant's row -- a secret duplicated per tenant
- * is a secret rotated per tenant.
+ * A SELF-HOSTED CONSOLE never talks to Captivo ID (readPlatformOidc), so
+ * there the tenant's own provider is the only single sign-on, as before.
  */
 
 import { isSelfHosted } from "@/lib/deployment-mode";
@@ -63,22 +65,20 @@ export function readPlatformOidc(env: Record<string, string | undefined>): Platf
 /**
  * Decide which provider applies.
  *
- * A tenant row that exists but is DISABLED means the tenant turned their own
- * federation off. That is a deliberate act and must not be read as "fall back
- * to Captivo ID" -- it means "no SSO", and the passkey and password paths are
- * what remain.
+ * With Captivo ID configured it is always Captivo ID: a tenant row is ignored
+ * (see above). Without it (self-hosted), the tenant's own provider when there
+ * is one; a row that exists but is DISABLED means the tenant turned their own
+ * federation off -- "no SSO", and the passkey path is what remains.
  */
 export function pickOidcSource(tenant: TenantOidc | null, platform: PlatformOidc | null): OidcSource {
-  // A tenant row naming Captivo ID's own issuer is not a provider of the
-  // tenant's: it is what the SSO page used to save when it showed Captivo ID's
-  // values prefilled and an admin pressed Save -- with no secret, so the
-  // login button failed at the token exchange and Captivo ID was gone.
-  // Two Cloud tenants were left like that. Such a row is ignored.
-  if (tenant && platform && isPlatformIssuer(tenant.issuer, platform)) tenant = null;
-  if (tenant) {
-    return tenant.enabled ? { kind: "tenant" } : { kind: "none" };
-  }
-  return platform ? { kind: "platform", config: platform } : { kind: "none" };
+  if (platform) return { kind: "platform", config: platform };
+  if (tenant) return tenant.enabled ? { kind: "tenant" } : { kind: "none" };
+  return { kind: "none" };
+}
+
+/** Whether a workspace may sign in with a provider of its own: only where Captivo ID is not configured (self-hosted). */
+export function ownProviderAllowed(env: Record<string, string | undefined>): boolean {
+  return readPlatformOidc(env) === null;
 }
 
 /** Whether an issuer is Captivo ID's own (trailing slash and case ignored). */
