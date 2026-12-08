@@ -1,4 +1,5 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { ACTIVITY_HEADER } from "./auth/activity-request";
 import { redirect } from "next/navigation";
 import { currentSessionToken, getSessionUser } from "./auth/session";
 import { can, type Capability } from "./auth/roles";
@@ -6,18 +7,20 @@ import { SUPPORT_COOKIE } from "./support/session";
 
 export async function getCurrentUser() {
   const c = await cookies();
+  // Marked by the middleware: this request is the person doing something.
+  const activity = (await headers()).get(ACTIVITY_HEADER) === "1";
   // A live support session (host-only cookie set by the tenant-host handoff)
   // takes precedence over the shared-domain ca_session, which on a tenant host
   // would be the platform admin's own — invisible under this tenant's RLS anyway.
   const support = c.get(SUPPORT_COOKIE)?.value;
   if (support) {
-    const u = await getSessionUser(support);
+    const u = await getSessionUser(support, { activity });
     if (u) return u;
   }
   // Every ca_session value is considered, not just the last (see currentSessionToken).
   const token = await currentSessionToken();
   if (!token) return null;
-  return getSessionUser(token);
+  return getSessionUser(token, { activity });
 }
 export async function requireUser() {
   const u = await getCurrentUser();

@@ -21,7 +21,8 @@ async function handler(req: NextRequest) {
   if (!dataplaneAuthorized(req)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const token = typeof body.token === "string" ? body.token : "";
-  const user = token ? await getSessionUser(token) : null;
+  // An open remote connection is the person working: it counts as activity.
+  const user = token ? await getSessionUser(token, { activity: true }) : null;
   if (!user) return NextResponse.json({ error: "no_session" }, { status: 401 });
   return NextResponse.json({ userId: user.id, email: user.email });
 }

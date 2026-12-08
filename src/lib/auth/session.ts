@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { reportCenterActivity } from "./center-activity";
 import { reportLastProduct } from "@/lib/auth/captivo-id-client";
 import { clientIp } from "@/lib/request-ip";
 import { cookies, headers } from "next/headers";
@@ -165,7 +166,13 @@ export function effectiveIdleMinutes(workspace: number | null | undefined, signI
   return set.length ? Math.min(...set) : null;
 }
 
-export async function getSessionUser(token: string) {
+/**
+ * The person behind a console sign-in, or null. `activity`: this request is
+ * the person doing something (lib/auth/activity-request.ts, or an open remote
+ * connection's minute check), which Captivo ID hears of for a Captivo ID
+ * sign-in (lib/auth/center-activity.ts).
+ */
+export async function getSessionUser(token: string, opts: { activity?: boolean } = {}) {
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, include: { user: true } });
   if (!s || s.expiresAt < new Date()) return null;
@@ -206,6 +213,7 @@ export async function getSessionUser(token: string) {
   }
   // sliding: update last-seen (extending expiry is optional — MVP only updates lastSeenAt)
   await db.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
+  if (opts.activity && !s.emergency && !isSupportSession(s)) reportCenterActivity(s);
   return s.user;
 }
 

@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { reportCenterActivity } from "@/lib/auth/center-activity";
 import { generateToken, sha256 } from "@/lib/auth/tokens";
 import { pkceMatches } from "./handoff";
 
@@ -121,6 +122,9 @@ export async function mobileSessionFromRequest(req: Request) {
   // could not reach it, so it opens nothing and the app signs in again.
   if (!s.mobileVia || !reachableFrom(s)) return null;
   await db.session.update({ where: { id: s.id }, data: { lastSeenAt: new Date() } }).catch(() => {});
+  // Someone is using the app: Captivo ID hears of it, at most every five
+  // minutes (lib/auth/center-activity.ts). The app asks while it is open.
+  reportCenterActivity(s);
   return { sessionId: s.id, user: s.user };
 }
 
