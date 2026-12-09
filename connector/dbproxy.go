@@ -71,7 +71,7 @@ func handleDb(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	}
 	password, err := openSecret(vaultKey, req.Sealed, vaultTargetAAD(req.Host, req.Port, req.Username))
 	if err != nil {
-		writeDbErr(st, "the saved password does not open on this connector; enter it again", "")
+		writeDbErr(st, secretOpenMessage(err, "the saved password does not open on this connector; enter it again"), "")
 		return
 	}
 	if req.SessionRole != "" {

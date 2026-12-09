@@ -381,9 +381,12 @@ func handleGuacd(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		go func() { _, _ = io.Copy(st, upstream); done <- struct{}{} }() // guacd -> tunnel
 		go func() { _, _ = io.Copy(upstream, st); done <- struct{}{} }() // tunnel -> guacd
 	} else {
-		go func() { _ = sr.fromGuacd(st, upstream); done <- struct{}{} }()
+		// Both directions may write to the data plane's side (the vault's error), so one at a time.
+		back := &lockedWriter{w: st}
+		sr.back = back
+		go func() { _ = sr.fromGuacd(back, upstream); done <- struct{}{} }()
 		go func() {
-			if err := sr.toGuacd(upstream, st); err != nil && strings.HasPrefix(err.Error(), "vault") {
+			if err := sr.toGuacd(upstream, st); err != nil && (strings.HasPrefix(err.Error(), "vault") || strings.HasPrefix(err.Error(), "could not get the password")) {
 				logUpstreamErr("guacd", gr.Target, err.Error())
 			}
 			done <- struct{}{}

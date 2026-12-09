@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -9,7 +11,9 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"github.com/kurtserdar/captivo-access/tunnel"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -312,4 +316,34 @@ func selfSignedPair(t *testing.T) (certPEM, keyPEM string) {
 	}
 	kb, _ := x509.MarshalECPrivateKey(k)
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: kb}))
+}
+
+func TestVaultFetchErrorIsShownToTheSession(t *testing.T) {
+	err := &vaultFetchError{provider: "cyberark", err: errors.New("CyberArk refused the sign-in (401)")}
+	if got := secretOpenMessage(err, "fallback"); got != "could not get the password from CyberArk: CyberArk refused the sign-in (401)" {
+		t.Fatalf("got %q", got)
+	}
+	if got := secretOpenMessage(errors.New("sealed box"), "fallback"); got != "fallback" {
+		t.Fatalf("a sealing failure keeps the fixed text, got %q", got)
+	}
+}
+
+func TestSealedRelayReportsVaultFailureToTheDataPlane(t *testing.T) {
+	allowAll(t)
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := refPrefix + `{"provider":"cyberark","address":"http://127.0.0.1:1","appId":"a","safe":"s","object":"o"}`
+	var back bytes.Buffer
+	s := newSealedRelay(key, sealForTest(t, key.PublicKey(), ref, vaultTargetAAD("host", "22", "root")), "PH")
+	s.back = &back
+	s.args <- []string{"hostname", "port", "username", "password"}
+	close(s.args)
+	if err := s.toGuacd(io.Discard, strings.NewReader("7.connect,4.host,2.22,4.root,2.PH;")); err == nil {
+		t.Fatal("the connect went through")
+	}
+	if !strings.HasPrefix(back.String(), "5.error,") || !strings.Contains(back.String(), "could not get the password from CyberArk") || !strings.HasSuffix(back.String(), ",4.3841;") {
+		t.Fatalf("back %q", back.String())
+	}
 }

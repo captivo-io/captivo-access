@@ -319,7 +319,7 @@ func handleRdpRec(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) 
 	if req.Sealed != "" {
 		s, err := openSecret(vaultKey, req.Sealed, vaultTargetAAD(req.Host, req.Port, req.Username))
 		if err != nil {
-			writeRdpRecResp(st, tunnel.RdpRecResponse{Error: "the saved password does not open on this connector; enter it again"})
+			writeRdpRecResp(st, tunnel.RdpRecResponse{Error: secretOpenMessage(err, "the saved password does not open on this connector; enter it again")})
 			return
 		}
 		password = s

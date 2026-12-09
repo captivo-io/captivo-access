@@ -51,7 +51,7 @@ func handleSsh(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	if req.Sealed != "" {
 		s, err := openSecretOrCA(vaultKey, req.Sealed, vaultTargetAAD(req.Host, req.Port, req.Username))
 		if err != nil {
-			writeSshResp(st, tunnel.SshDialResponse{Error: "the saved password does not open on this connector; enter it again"})
+			writeSshResp(st, tunnel.SshDialResponse{Error: secretOpenMessage(err, "the saved password does not open on this connector; enter it again")})
 			return
 		}
 		secret = s

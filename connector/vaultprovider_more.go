@@ -76,7 +76,8 @@ func (r *secretRef) fromPVWA(ctx context.Context, c *http.Client) (string, error
 
 	id := r.AccountID
 	if id == "" {
-		q := url.Values{"search": {r.Object}, "filter": {"safeName eq " + r.Safe}}
+		// The search returns 50 accounts unless told otherwise; 1000 is PVWA's most, so a common word in a big safe still finds the exact name.
+		q := url.Values{"search": {r.Object}, "filter": {"safeName eq " + r.Safe}, "limit": {"1000"}}
 		out, code, err = r.do(ctx, c, http.MethodGet, base+"/Accounts?"+q.Encode(), nil, hdr)
 		if err != nil {
 			return "", err

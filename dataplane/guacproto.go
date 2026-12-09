@@ -231,3 +231,20 @@ func vendorMayForward(op string, inputAllowed bool) bool {
 func viewerMayForward(op string, hasControl bool) bool {
 	return viewerUpstreamAlways[op] || hasControl
 }
+
+// guacCredentialUnavailable is the status the connector sends when the
+// customer's vault did not hand out the password (connector/vault.go); the
+// browser words it (src/lib/gateway/connect-error.ts).
+const guacCredentialUnavailable = "3841"
+
+// connectRefusal: the instruction that came instead of "ready" is an error
+// with a message and a status, and the audit reason for it.
+func connectRefusal(op string, args []string, err error) (string, bool) {
+	if err != nil || op != "error" || len(args) < 2 {
+		return "", false
+	}
+	if args[1] == guacCredentialUnavailable {
+		return "vault_credential_unavailable", true
+	}
+	return "guac_connect_error", true
+}

@@ -394,5 +394,38 @@ func openSecretOrCA(k *ecdh.PrivateKey, sealed string, aad []byte) (string, erro
 	if ref.Provider == "sshca" {
 		return sshCAMarker, nil
 	}
-	return resolveSecretRef(context.Background(), ref)
+	s, err := resolveSecretRef(context.Background(), ref)
+	if err != nil {
+		return "", &vaultFetchError{provider: ref.Provider, err: err}
+	}
+	return s, nil
+}
+
+// vaultFetchError: the customer's own vault did not hand out the credential.
+// Its text names the vault and what it answered (never a secret), so it is
+// shown to the person starting the session instead of a vaguer "the saved
+// password does not open" or "the server can't be reached".
+type vaultFetchError struct {
+	provider string
+	err      error
+}
+
+func (e *vaultFetchError) Error() string {
+	name := map[string]string{"hashicorp": "HashiCorp Vault", "cyberark": "CyberArk", "azure": "Azure Key Vault", "aws": "AWS Secrets Manager"}[e.provider]
+	if name == "" {
+		name = "the vault"
+	}
+	return "could not get the password from " + name + ": " + e.err.Error()
+}
+
+func (e *vaultFetchError) Unwrap() error { return e.err }
+
+// secretOpenMessage words a failed openSecret for the session: the vault's own
+// answer when the vault failed, else the caller's fixed text.
+func secretOpenMessage(err error, fallback string) string {
+	var v *vaultFetchError
+	if errors.As(err, &v) {
+		return v.Error()
+	}
+	return fallback
 }

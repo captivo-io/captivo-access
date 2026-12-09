@@ -46,7 +46,7 @@ func handleKube(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	}
 	token, err := openSecret(vaultKey, req.Sealed, vaultTargetAAD(req.Host, req.Port, req.Username))
 	if err != nil {
-		writeKubeErr(st, "the saved token does not open on this connector; enter it again")
+		writeKubeErr(st, secretOpenMessage(err, "the saved token does not open on this connector; enter it again"))
 		return
 	}
 	tc, err := kubeTLS(req)
