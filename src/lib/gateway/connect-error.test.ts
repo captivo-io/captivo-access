@@ -13,6 +13,12 @@ describe("sessionFailure", () => {
     for (const code of [0x0203, 0x0207, 0x0208]) expect(sessionFailure({ code }).title).toBe("The computer could not be reached");
   });
 
+  it("says the password could not be fetched from the customer's vault, with the vault's answer", () => {
+    const f = sessionFailure({ code: 0x0f01, message: "could not get the password from CyberArk: CyberArk refused the sign-in (401)" });
+    expect(f.title).toBe("The password could not be fetched");
+    expect(f.detail).toContain("CyberArk refused the sign-in (401)");
+  });
+
   it("falls back to the generic message without a status", () => {
     expect(sessionFailure(undefined)).toEqual({
       title: "The session ended or could not start",

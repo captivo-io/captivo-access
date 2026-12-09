@@ -83,6 +83,9 @@ func TestCyberArkPasswordVaultWebAccess(t *testing.T) {
 			if r.URL.Query().Get("filter") != "safeName eq Servers" {
 				t.Errorf("filter %q", r.URL.Query().Get("filter"))
 			}
+			if r.URL.Query().Get("limit") != "1000" {
+				t.Errorf("limit %q", r.URL.Query().Get("limit"))
+			}
 			_, _ = w.Write([]byte(`{"value":[{"id":"12_3","name":"web01-admin-old","safeName":"Servers"},{"id":"12_4","name":"web01-admin","safeName":"Servers"}],"count":2}`))
 		case r.URL.Path == "/PasswordVault/API/Accounts/12_4/Password/Retrieve":
 			var b map[string]string

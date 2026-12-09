@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -223,7 +224,14 @@ type sealedRelay struct {
 	sealed      string
 	placeholder string
 	args        chan []string
+	// back is the data plane's side: a vault that did not answer is reported
+	// there as a Guacamole error instead of a silent close.
+	back io.Writer
 }
+
+// guacCredentialUnavailable is the Guacamole status a failed vault fetch is
+// reported with; the browser maps it (src/lib/gateway/connect-error.ts).
+const guacCredentialUnavailable = 0x0F01
 
 func newSealedRelay(key *ecdh.PrivateKey, sealed, placeholder string) *sealedRelay {
 	return &sealedRelay{key: key, sealed: sealed, placeholder: placeholder, args: make(chan []string, 1)}
@@ -259,6 +267,10 @@ func (s *sealedRelay) toGuacd(dst io.Writer, src io.Reader) error {
 		if len(elems) > 0 && elems[0] == "connect" {
 			out, err := s.fillConnect(elems)
 			if err != nil {
+				var v *vaultFetchError
+				if s.back != nil && errors.As(err, &v) {
+					_, _ = s.back.Write(encodeGuacInstruction([]string{"error", v.Error(), strconv.Itoa(guacCredentialUnavailable)}))
+				}
 				return err // nothing reaches guacd; the handshake fails closed
 			}
 			if _, err := dst.Write(encodeGuacInstruction(out)); err != nil {
@@ -310,4 +322,16 @@ func (s *sealedRelay) fillConnect(elems []string) ([]string, error) {
 		return nil, errors.New("vault: no placeholder in password or private-key")
 	}
 	return out, nil
+}
+
+// lockedWriter serialises writes from two goroutines onto one stream.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }

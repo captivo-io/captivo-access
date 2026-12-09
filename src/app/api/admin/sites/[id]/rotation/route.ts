@@ -172,7 +172,8 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
       summary: s.vaultSource === "sshca"
         ? `Checked the certificate sign-in of ${s.target.username}@${s.target.host}: ${ok ? "the server accepts the connector's certificate" : "failed"}`
         : `Checked the ${providerLabel(s.vaultSource) ?? "external vault"} credential of ${s.target.username}@${s.target.host}: ${ok ? "the vault hands it out" : "failed"}`,
-      metadata: { connectorId: pick.id, ok },
+      // What the vault answered, so a failed check can be read later (never a secret: connector/vaultprovider.go words it).
+      metadata: { connectorId: pick.id, ok, ...(ok ? {} : { detail: String(ans.detail ?? ans.error ?? "The vault did not answer.").slice(0, 400) }) },
       clientIp: clientIp(req.headers) ?? null,
     });
     return NextResponse.json({ ok, detail: ok ? null : ans.detail ?? ans.error ?? "The vault did not answer." });

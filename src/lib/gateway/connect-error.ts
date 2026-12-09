@@ -20,6 +20,8 @@ const CODE = {
   CLIENT_FORBIDDEN: 0x0303,
   CLIENT_TIMEOUT: 0x0308,
   CLIENT_TOO_MANY: 0x031d,
+  /** Captivo's own: the connector could not get the password from the customer's vault (connector/vault.go). */
+  CREDENTIAL_UNAVAILABLE: 0x0f01,
 } as const;
 
 const ASK_ADMIN = "Ask an administrator of this workspace to check the resource.";
@@ -30,6 +32,11 @@ export function sessionFailure(status: { code?: number; message?: string } | nul
   const detail = raw ? raw : null;
   const out = (title: string, hint: string): SessionFailure => ({ title, hint, detail });
   switch (code) {
+    case CODE.CREDENTIAL_UNAVAILABLE:
+      return out(
+        "The password could not be fetched",
+        "This resource's password is kept in your organisation's own vault, and the connector could not get it from there. The detail says what the vault answered. " + ASK_ADMIN,
+      );
     case CODE.CLIENT_UNAUTHORIZED:
       return out(
         "The computer rejected the sign-in",

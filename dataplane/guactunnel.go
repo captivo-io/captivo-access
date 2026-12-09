@@ -130,6 +130,19 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		return
 	}
 	op, readyArgs, err := parseInstruction(br)
+	if reason, refused := connectRefusal(op, readyArgs, err); refused {
+		// guacd, or the connector when the customer's vault did not hand out the
+		// password, says why: the browser gets that reason, not a bare 502.
+		log.Printf("guac-tunnel site=%s: connect refused: %q (%s)", siteID, readyArgs[0], readyArgs[1])
+		audit.Enqueue(auditEvent("DENY", reason, userID, siteID, conn.Hostname, r, http.StatusBadGateway, 0))
+		if c, aerr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true, Subprotocols: []string{"guacamole"}}); aerr == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = c.Write(ctx, websocket.MessageText, encodeInstruction("error", readyArgs[0], readyArgs[1]))
+			cancel()
+			_ = c.Close(websocket.StatusNormalClosure, "")
+		}
+		return
+	}
 	if err != nil || op != "ready" {
 		log.Printf("guac-tunnel site=%s: expected ready got op=%q args=%v err=%v", siteID, op, readyArgs, err)
 		http.Error(w, "not ready", http.StatusBadGateway)
