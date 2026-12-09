@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -76,38 +77,9 @@ func (r *secretRef) fromPVWA(ctx context.Context, c *http.Client) (string, error
 
 	id := r.AccountID
 	if id == "" {
-		// The search returns 50 accounts unless told otherwise; 1000 is PVWA's most, so a common word in a big safe still finds the exact name.
-		q := url.Values{"search": {r.Object}, "filter": {"safeName eq " + r.Safe}, "limit": {"1000"}}
-		out, code, err = r.do(ctx, c, http.MethodGet, base+"/Accounts?"+q.Encode(), nil, hdr)
+		id, err = r.pvwaAccountByName(ctx, c, base, hdr)
 		if err != nil {
 			return "", err
-		}
-		if code != http.StatusOK {
-			return "", fmt.Errorf("CyberArk's account search failed (%d)%s", code, pvwaError(out))
-		}
-		var list struct {
-			Value []struct {
-				ID       string `json:"id"`
-				Name     string `json:"name"`
-				SafeName string `json:"safeName"`
-			} `json:"value"`
-		}
-		if json.Unmarshal(out, &list) != nil {
-			return "", errors.New("CyberArk's account list is not JSON")
-		}
-		var hit []string
-		for _, a := range list.Value {
-			if a.Name == r.Object && (a.SafeName == "" || strings.EqualFold(a.SafeName, r.Safe)) {
-				hit = append(hit, a.ID)
-			}
-		}
-		switch len(hit) {
-		case 0:
-			return "", errors.New("CyberArk has no account with that name in that safe, or the user may not see it")
-		case 1:
-			id = hit[0]
-		default:
-			return "", errors.New("several CyberArk accounts have that name; give the account id")
 		}
 	}
 	reason := r.Reason
@@ -356,4 +328,117 @@ func (r *secretRef) fromAWS(ctx context.Context, c *http.Client) (string, error)
 		return "", fmt.Errorf("the secret has no text field %q", r.JSONKey)
 	}
 	return v, nil
+}
+
+// pvwaPageSize is PVWA's largest page; pvwaMaxPages bounds a lookup at 50,000 accounts.
+const (
+	pvwaPageSize = 1000
+	pvwaMaxPages = 50
+)
+
+// pvwaAccountByName finds the account named exactly r.Object in r.Safe. It lists
+// the safe page by page instead of using PVWA's keyword search, which splits on
+// spaces and does not reliably return a generated name such as
+// "Operating System-UnixSSH-10.0.0.5-root". A miss says how many accounts the
+// user sees in the safe and which names come closest, never a password.
+func (r *secretRef) pvwaAccountByName(ctx context.Context, c *http.Client, base string, hdr map[string]string) (string, error) {
+	var names []string
+	var hit []string
+	seen := 0
+	for page := 0; page < pvwaMaxPages; page++ {
+		q := url.Values{"filter": {"safeName eq " + r.Safe}, "limit": {strconv.Itoa(pvwaPageSize)}, "offset": {strconv.Itoa(seen)}}
+		out, code, err := r.do(ctx, c, http.MethodGet, base+"/Accounts?"+q.Encode(), nil, hdr)
+		if err != nil {
+			return "", err
+		}
+		if code != http.StatusOK {
+			return "", fmt.Errorf("CyberArk's account list failed (%d)%s", code, pvwaError(out))
+		}
+		var list struct {
+			Value []struct {
+				ID       string `json:"id"`
+				Name     string `json:"name"`
+				SafeName string `json:"safeName"`
+			} `json:"value"`
+			Count int `json:"count"`
+		}
+		if json.Unmarshal(out, &list) != nil {
+			return "", errors.New("CyberArk's account list is not JSON")
+		}
+		for _, a := range list.Value {
+			if a.SafeName != "" && !strings.EqualFold(a.SafeName, r.Safe) {
+				continue
+			}
+			names = append(names, a.Name)
+			if a.Name == r.Object {
+				hit = append(hit, a.ID)
+			}
+		}
+		seen += len(list.Value)
+		if len(list.Value) < pvwaPageSize || (list.Count > 0 && seen >= list.Count) {
+			break
+		}
+	}
+	switch len(hit) {
+	case 1:
+		return hit[0], nil
+	case 0:
+		return "", pvwaMiss(r.Safe, r.Object, names)
+	default:
+		return "", errors.New("several CyberArk accounts have that name; give the account id")
+	}
+}
+
+// pvwaMiss words a lookup that found no account: an empty safe means a wrong
+// safe name or no List accounts permission; otherwise the closest names.
+func pvwaMiss(safe, want string, names []string) error {
+	if len(names) == 0 {
+		return fmt.Errorf("CyberArk shows this user no accounts in the safe %q: check the safe name and that the user has the List accounts permission on it", safe)
+	}
+	for _, n := range names {
+		if strings.EqualFold(n, want) {
+			return fmt.Errorf("the safe %q has %q, which differs from the name given only in letter case; names must match exactly", safe, n)
+		}
+	}
+	type scored struct {
+		name string
+		d    int
+	}
+	near := make([]scored, 0, len(names))
+	for _, n := range names {
+		near = append(near, scored{n, editDistance(strings.ToLower(n), strings.ToLower(want))})
+	}
+	sort.SliceStable(near, func(i, j int) bool { return near[i].d < near[j].d })
+	var quoted []string
+	for i := 0; i < len(near) && i < 3; i++ {
+		quoted = append(quoted, strconv.Quote(near[i].name))
+	}
+	return fmt.Errorf("the safe %q has %d accounts this user can see, none named exactly %q; closest: %s", safe, len(names), want, strings.Join(quoted, ", "))
+}
+
+// editDistance is the Levenshtein distance, on bytes, capped at short names (account names are).
+func editDistance(a, b string) int {
+	if len(a) > 256 || len(b) > 256 {
+		if a == b {
+			return 0
+		}
+		return 1 << 20
+	}
+	prev := make([]int, len(b)+1)
+	cur := make([]int, len(b)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(a); i++ {
+		cur[0] = i
+		for j := 1; j <= len(b); j++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(b)]
 }
