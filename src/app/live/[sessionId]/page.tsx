@@ -46,7 +46,7 @@ async function LiveSessionPageImpl({ params }: { params: Promise<{ sessionId: st
   if (match?.native && match.watchable && (match.protocol === "ssh" || match.protocol === "kubectl")) return <TermLiveViewer sessionId={sessionId} canControl={nativeControl} />;
   if (match?.native && match.watchable) return <LiveViewer sessionId={sessionId} canControl={nativeControl} />;
   return match?.kind === "isolated"
-    ? <KasmLiveViewer sessionId={sessionId} canControl={canControl} label={match.host} />
+    ? <KasmLiveViewer sessionId={sessionId} canControl={canControl} />
     : <LiveViewer sessionId={sessionId} canControl={canControl} />;
 }
 

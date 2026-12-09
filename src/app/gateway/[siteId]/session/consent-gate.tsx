@@ -23,7 +23,7 @@ export function ConsentGate({ accessMode, siteId, siteName, recorded, clipboardM
     return accessMode === "ISOLATED"
       ? <IsolatedSession siteId={siteId} siteName={siteName} recorded={recorded} fileTransferMode={fileTransferMode} />
       : moderated
-        ? <ModerationGate siteId={siteId} siteName={siteName}><GatewaySession siteId={siteId} siteName={siteName} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} /></ModerationGate>
+        ? <ModerationGate siteId={siteId}><GatewaySession siteId={siteId} siteName={siteName} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} /></ModerationGate>
         : <GatewaySession siteId={siteId} siteName={siteName} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;
   }
 

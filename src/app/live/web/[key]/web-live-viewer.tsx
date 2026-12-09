@@ -17,7 +17,7 @@ import { ConnectSplash } from "@/app/gateway/[siteId]/session/connect-splash";
  * View only: the session runs in the vendor's own browser, so there is nothing
  * to take control of. End the session or revoke access from the live list.
  */
-export function WebLiveViewer({ liveKey, label }: { liveKey: string; label?: string }) {
+export function WebLiveViewer({ liveKey }: { liveKey: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -81,7 +81,7 @@ export function WebLiveViewer({ liveKey, label }: { liveKey: string; label?: str
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden" }}>
       <div ref={stageRef} style={{ position: "absolute", inset: 0 }} />
-      {!ready && !ended && <ConnectSplash siteName={label ?? "Web app"} />}
+      {!ready && !ended && <ConnectSplash />}
       {ended && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#cbd5e1", zIndex: 70 }}>
           <p>{ready ? "The vendor has left this page, or the session ended." : "This session is no longer active."}</p>
