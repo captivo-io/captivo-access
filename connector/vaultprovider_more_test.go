@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -80,13 +81,17 @@ func TestCyberArkPasswordVaultWebAccess(t *testing.T) {
 				w.WriteHeader(401)
 				return
 			}
-			if r.URL.Query().Get("filter") != "safeName eq Servers" {
+			if f := r.URL.Query().Get("filter"); f != "safeName eq Servers" && f != "safeName eq Empty" {
 				t.Errorf("filter %q", r.URL.Query().Get("filter"))
 			}
-			if r.URL.Query().Get("limit") != "1000" {
-				t.Errorf("limit %q", r.URL.Query().Get("limit"))
+			if r.URL.Query().Get("limit") != "1000" || r.URL.Query().Has("search") {
+				t.Errorf("limit %q search %q: the safe is listed, not keyword-searched", r.URL.Query().Get("limit"), r.URL.Query().Get("search"))
 			}
-			_, _ = w.Write([]byte(`{"value":[{"id":"12_3","name":"web01-admin-old","safeName":"Servers"},{"id":"12_4","name":"web01-admin","safeName":"Servers"}],"count":2}`))
+			if r.URL.Query().Get("filter") == "safeName eq Empty" {
+				_, _ = w.Write([]byte(`{"value":[],"count":0}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"value":[{"id":"12_3","name":"Operating System-UnixSSH-10.0.0.5-root","safeName":"Servers"},{"id":"12_4","name":"web01-admin","safeName":"Servers"}],"count":2}`))
 		case r.URL.Path == "/PasswordVault/API/Accounts/12_4/Password/Retrieve":
 			var b map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&b)
@@ -123,10 +128,62 @@ func TestCyberArkPasswordVaultWebAccess(t *testing.T) {
 	if _, err := resolveSecretRef(t.Context(), &bad); err == nil || !strings.Contains(err.Error(), "ITATS542I") {
 		t.Fatalf("%v", err)
 	}
+	// A generated name with spaces and dashes is found by exact match.
+	gen := r
+	gen.Object = "Operating System-UnixSSH-10.0.0.5-root"
+	calls = nil
+	if _, err := resolveSecretRef(t.Context(), &gen); !strings.Contains(strings.Join(calls, "|"), "/Accounts/12_3/Password/Retrieve") {
+		t.Fatalf("%v %v", err, calls)
+	}
 	none := r
-	none.Object = "nope"
-	if _, err := resolveSecretRef(t.Context(), &none); err == nil || !strings.Contains(err.Error(), "no account") {
+	none.Object = "web01-admim"
+	if _, err := resolveSecretRef(t.Context(), &none); err == nil || !strings.Contains(err.Error(), `has 2 accounts`) || !strings.Contains(err.Error(), `closest: "web01-admin"`) {
 		t.Fatalf("%v", err)
+	}
+	cased := r
+	cased.Object = "WEB01-admin"
+	if _, err := resolveSecretRef(t.Context(), &cased); err == nil || !strings.Contains(err.Error(), "letter case") {
+		t.Fatalf("%v", err)
+	}
+	empty := r
+	empty.Safe = "Empty"
+	if _, err := resolveSecretRef(t.Context(), &empty); err == nil || !strings.Contains(err.Error(), "List accounts permission") {
+		t.Fatalf("%v", err)
+	}
+}
+
+func TestPVWAListsEverySafePage(t *testing.T) {
+	allowAll(t)
+	var offsets []string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/PasswordVault/API/auth/CyberArk/Logon":
+			_, _ = w.Write([]byte(`"tok"`))
+		case "/PasswordVault/API/Accounts":
+			off := r.URL.Query().Get("offset")
+			offsets = append(offsets, off)
+			var v []map[string]string
+			if off == "0" {
+				for i := 0; i < 1000; i++ {
+					v = append(v, map[string]string{"id": fmt.Sprintf("1_%d", i), "name": fmt.Sprintf("acct-%d", i), "safeName": "Big"})
+				}
+			} else {
+				v = append(v, map[string]string{"id": "1_last", "name": "the-one", "safeName": "Big"})
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"value": v, "count": 1001})
+		case "/PasswordVault/API/Accounts/1_last/Password/Retrieve":
+			_, _ = w.Write([]byte(`"found"`))
+		default:
+			_, _ = io.Copy(io.Discard, r.Body)
+		}
+	}))
+	defer srv.Close()
+	r := secretRef{Provider: "cyberark", Mode: "pvwa", Address: srv.URL, Insecure: true, User: "u", Password: "p", Safe: "Big", Object: "the-one"}
+	if v, err := resolveSecretRef(t.Context(), &r); err != nil || v != "found" {
+		t.Fatalf("%q %v", v, err)
+	}
+	if strings.Join(offsets, ",") != "0,1000" {
+		t.Fatalf("offsets %v", offsets)
 	}
 }
 

@@ -161,7 +161,7 @@ export function CredentialSource({ source, onSource, saved, onRef, ssh, caKeys }
               <Field label="Account name"><input className="input mono" value={val("object")} onChange={set("object")} autoComplete="off" placeholder="web01-admin" /></Field>
               <Field label="Account id" opt="instead of safe and name"><input className="input mono" value={val("accountId")} onChange={set("accountId")} autoComplete="off" placeholder="12_3" /></Field>
               <Field label="Reason" opt="logged in CyberArk"><input className="input mono" value={val("reason")} onChange={set("reason")} autoComplete="off" placeholder="Captivo Access session" /></Field>
-              <p className="rf-hint rot-wide">The user needs the Retrieve accounts permission on the safe. An account that asks for a reason is given the one above; one that needs dual control or a ticket cannot be fetched unattended.</p>
+              <p className="rf-hint rot-wide">The user needs the List accounts and Retrieve accounts permissions on the safe. An account that asks for a reason is given the one above; one that needs dual control or a ticket cannot be fetched unattended.</p>
             </>
           )}
           {source === "cyberark" && (
