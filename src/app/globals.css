@@ -751,8 +751,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:16px;hei
 }
 .connect-splash-body { position: relative; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
 .connect-splash-brand { transform: scale(1.05); }
-.connect-splash-site { margin-top: 0.75rem; font-size: 1.15rem; font-weight: 600; color: #e8edf5; }
-.connect-splash-note { font-size: 0.9rem; color: #8ea0ba; }
+.connect-splash-note { margin-top: 0.5rem; font-size: 0.9rem; color: #8ea0ba; }
 /* The splash is committed-dark, so force the brand wordmark light regardless of the
    viewer's theme (in light theme .brand-word is var(--fg) = dark → unreadable here). */
 .connect-splash .brand-word { color: #e8edf5; }
@@ -766,9 +765,8 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:16px;hei
 .mod-gate .connect-splash-ring { position: static; width: 44px; height: 44px; border-width: 3px; }
 .mod-gate .connect-splash-body { max-width: 30rem; padding-inline: max(16px, env(safe-area-inset-left, 0px)); }
 .mod-gate-eyebrow { font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: #19c2bb; font-weight: 600; }
-.mod-gate .connect-splash-site { margin-top: 0.25rem; }
 .mod-gate-title { font-size: 1.4rem; font-weight: 650; color: #f3f6fb; text-wrap: balance; }
-.mod-gate-note { max-width: 26rem; line-height: 1.5; }
+.mod-gate-note { max-width: 26rem; line-height: 1.5; margin-top: 0; }
 .mod-gate-timer { font-size: 0.85rem; color: #b9c6d8; font-variant-numeric: tabular-nums; }
 .mod-gate-timer b { color: #e8edf5; }
 .mod-gate-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; justify-content: center; margin-top: 0.75rem; }

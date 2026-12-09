@@ -43,7 +43,7 @@ async function WebLivePageImpl({ params }: { params: Promise<{ key: string }> })
   } catch {
     /* best-effort */
   }
-  return <WebLiveViewer liveKey={liveKey} label={session.host} />;
+  return <WebLiveViewer liveKey={liveKey} />;
 }
 
 export default async function WebLivePage(...args: Parameters<typeof WebLivePageImpl>) {

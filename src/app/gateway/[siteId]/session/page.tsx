@@ -57,7 +57,7 @@ async function GatewaySessionPageImpl({ params }: { params: Promise<{ siteId: st
   const session = mode === "ISOLATED"
     ? <IsolatedSession siteId={siteId} siteName={site.name} recorded={recorded} fileTransferMode={fileTransferMode} />
     : <GatewaySession siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;
-  return moderated ? <ModerationGate siteId={siteId} siteName={site.name}>{session}</ModerationGate> : session;
+  return moderated ? <ModerationGate siteId={siteId}>{session}</ModerationGate> : session;
 }
 
 export default async function GatewaySessionPage(...args: Parameters<typeof GatewaySessionPageImpl>) {

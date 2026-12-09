@@ -452,7 +452,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden", cursor: isTouch ? "default" : "none" }} onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
-      {!ready && !error && <ConnectSplash siteName={siteName} />}
+      {!ready && !error && <ConnectSplash />}
       {/* Hidden input: on touch, focusing it raises the phone keyboard and its
           keystrokes flow to guacd via Guacamole.Keyboard.listenTo. */}
       <textarea ref={kbInputRef} className="gw-kbsink" aria-hidden="true" tabIndex={-1} autoCapitalize="none" autoCorrect="off" spellCheck={false} />

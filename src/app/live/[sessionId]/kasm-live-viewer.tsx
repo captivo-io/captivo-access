@@ -8,7 +8,7 @@ import { ConnectSplash } from "@/app/gateway/[siteId]/session/connect-splash";
 // server records controlOwner. A branded splash covers every (re)connect — initial,
 // take-control, and release — until the KasmVNC client actually connects, so its own
 // loading splash never shows through.
-export function KasmLiveViewer({ sessionId, canControl, label }: { sessionId: string; canControl: boolean; label?: string }) {
+export function KasmLiveViewer({ sessionId, canControl }: { sessionId: string; canControl: boolean }) {
   const [controlling, setControlling] = useState(false);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -56,7 +56,7 @@ export function KasmLiveViewer({ sessionId, canControl, label }: { sessionId: st
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden" }}>
       <iframe key={src} ref={frameRef} title="Live session" src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0 }} allow="clipboard-read; clipboard-write" />
-      {!ready && <ConnectSplash siteName={label ?? "Isolated session"} />}
+      {!ready && <ConnectSplash />}
       <div className="live-badge" style={{ zIndex: 60 }}>● LIVE{controlling ? " · CONTROLLING" : ""}</div>
       {canControl && (
         <button type="button" className="btn sm live-control" style={{ zIndex: 60 }} disabled={busy} onClick={toggleControl}>

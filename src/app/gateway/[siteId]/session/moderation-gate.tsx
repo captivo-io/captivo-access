@@ -13,7 +13,7 @@ const left = (until: string | null, now: number) => {
  * a moderator admits it. Until then the user waits here, on the same dark
  * screen the connection splash uses.
  */
-export function ModerationGate({ siteId, siteName, children }: { siteId: string; siteName: string; children: React.ReactNode }) {
+export function ModerationGate({ siteId, children }: { siteId: string; children: React.ReactNode }) {
   const req = useModerationRequest(siteId, "browser");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -48,7 +48,6 @@ export function ModerationGate({ siteId, siteName, children }: { siteId: string;
       {waiting && <div className="connect-splash-ring" aria-hidden="true" />}
       <div className="connect-splash-body">
         <span className="mod-gate-eyebrow">Four-eyes session</span>
-        <div className="connect-splash-site">{siteName}</div>
         <div className="mod-gate-title">{title}</div>
         <p className="connect-splash-note mod-gate-note">{note}</p>
         {req.status === "waiting" && req.expiresAt && <div className="mod-gate-timer">The request ends in <b>{left(req.expiresAt, now)}</b></div>}

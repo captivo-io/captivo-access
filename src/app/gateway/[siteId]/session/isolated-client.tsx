@@ -350,7 +350,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
           ))}
         </div>
       )}
-      {(!ready || !dims) && <ConnectSplash siteName={siteName} />}
+      {(!ready || !dims) && <ConnectSplash />}
     </>
   );
 }
