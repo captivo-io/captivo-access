@@ -1,10 +1,14 @@
 name: CI
 
+# Not on every push to main: the full suite is run on the server before each
+# push, and the organization's free Actions minutes would not cover a run per
+# push in four repositories. It runs on pull requests, weekly, and by hand.
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "0 5 * * 1" # Monday 05:00 UTC
+  workflow_dispatch:
 
 permissions:
   contents: read
