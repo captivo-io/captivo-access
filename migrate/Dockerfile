@@ -6,8 +6,13 @@
 # them. postgresql-client provides psql for the pre-push seed.
 FROM node:22-alpine
 WORKDIR /app
-RUN apk add --no-cache postgresql-client
-RUN npm init -y >/dev/null && npm install prisma@7 dotenv
+# Patched Alpine packages, and an npm whose own dependencies carry no fixed
+# critical CVE (Node 22 bundles 10.9, the release gate refuses it).
+RUN apk upgrade --no-cache && apk add --no-cache postgresql-client \
+ && npm install -g npm@11.21.3
+# effect (pulled in by Prisma's config loader) raised to a fixed release.
+RUN npm init -y >/dev/null && npm pkg set "overrides.effect=>=3.22.1 <4" \
+ && npm install prisma@7 dotenv
 COPY prisma ./prisma
 COPY prisma.config.ts ./prisma.config.ts
 COPY migrate/entrypoint.sh ./entrypoint.sh

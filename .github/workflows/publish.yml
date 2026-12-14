@@ -37,6 +37,21 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: connector/go.mod }
       - run: scripts/build-connector-binaries.sh "${GITHUB_REF_NAME#v}" dist
+      # SHA256SUMS signed with the release key (docs/RELEASE-SIGNING.md):
+      # verify with `cosign verify-blob --key cosign.pub --bundle
+      # SHA256SUMS.sigstore.json --insecure-ignore-tlog=true SHA256SUMS`.
+      - name: Sign SHA256SUMS
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          k="$RUNNER_TEMP/k"; mkdir -p "$k"; printf '%s\n' "$COSIGN_PRIVATE_KEY" > "$k/cosign.key"
+          printf '%s\n' '{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json","rekorTlogConfig":{},"tsaConfig":{}}' > "$k/sc.json"
+          docker run --rm --user "$(id -u):$(id -g)" -e COSIGN_PASSWORD -v "$k:/k:ro" -v "$PWD/dist:/w" -w /w \
+            ghcr.io/sigstore/cosign/cosign:v3.1.6@sha256:7d08ec40d6f6fd9ced81a498c367ee6d4dd90d73218f58a791f78661bdbef769 \
+            sign-blob --key /k/cosign.key --signing-config /k/sc.json --bundle SHA256SUMS.sigstore.json -y SHA256SUMS >/dev/null
+          cp docs/release-keys/cosign.pub dist/cosign.pub
+          rm -rf "$k"
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -100,16 +115,48 @@ jobs:
             type=semver,pattern={{version}}
             type=raw,value=latest
 
+      # Pushed under a build tag only. It gets its version tags (and latest)
+      # after the vulnerability gate passed and it is signed, so nothing
+      # unscanned or unsigned is ever offered under a release tag.
       - uses: docker/build-push-action@v6
+        id: build
         with:
           context: .
           file: ${{ matrix.dockerfile }}
           platforms: ${{ matrix.platforms }}
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: ghcr.io/${{ github.repository_owner }}/captivo-access-${{ matrix.image }}:build-${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ steps.meta.outputs.version }}
+
+      - name: Gate, sign and attest the SBOM
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          REF: ghcr.io/${{ github.repository_owner }}/captivo-access-${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          NAME: captivo-access-${{ matrix.image }}
+        run: |
+          k="$RUNNER_TEMP/cosign.key"; printf '%s\n' "$COSIGN_PRIVATE_KEY" > "$k"
+          scripts/release/sign-image.sh "$REF" "$NAME" "$RUNNER_TEMP/release" "$k"
+          rm -f "$k"
+          # One list per matrix job; the release job joins them.
+          mv "$RUNNER_TEMP/release/images.txt" "$RUNNER_TEMP/release/images-$NAME.txt"
+
+      - name: Tag the signed image
+        env:
+          REF: ghcr.io/${{ github.repository_owner }}/captivo-access-${{ matrix.image }}@${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          args=""
+          for t in $TAGS; do args="$args -t $t"; done
+          # shellcheck disable=SC2086
+          docker buildx imagetools create $args "$REF"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.image }}
+          path: ${{ runner.temp }}/release/
 
   # Publish a GitHub Release for the tag once the images are built, so the
   # in-app update check (which reads releases/latest) reflects the newest
@@ -122,6 +169,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
       - name: Create GitHub Release for the tag
         env:
           GH_TOKEN: ${{ github.token }}
@@ -134,3 +186,8 @@ jobs:
           else
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes-file "$NOTES" --verify-tag
           fi
+          # Signed images by digest, their SBOMs and scans, and the public key
+          # to verify them with (docs/RELEASE-SIGNING.md).
+          cat release/images-*.txt | sort -u > release/images.txt
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            release/images.txt release/*.cdx.json release/*.scan.txt docs/release-keys/cosign.pub
