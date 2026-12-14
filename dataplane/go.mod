@@ -1,14 +1,14 @@
 module github.com/kurtserdar/captivo-access/dataplane
 
-go 1.25.0
+go 1.26.0
 
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/go-ldap/ldap/v3 v3.4.14
 	github.com/hashicorp/yamux v0.1.2
 	github.com/kurtserdar/captivo-access/tunnel v0.0.0
-	github.com/moby/spdystream v0.5.0
-	golang.org/x/crypto v0.54.0
+	github.com/moby/spdystream v0.5.1
+	golang.org/x/crypto v0.56.0
 )
 
 require (

@@ -2,7 +2,7 @@
 # go 1.25: dataplane/go.mod requires >= 1.25.0 (the go-ldap dependency chain —
 # golang.org/x/crypto, golang.org/x/net — needs it). The connector/migrate
 # images stay on their own base since they don't pull that chain.
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 
 # NOTE on the go.work workspace: the repo root has a go.work file that lists all
@@ -22,7 +22,8 @@ COPY dataplane ./dataplane
 RUN cd dataplane && CGO_ENABLED=0 go build -o /out/dataplane .
 
 # ---- run ----
-FROM alpine:3.20
+FROM alpine:3.24
+RUN apk upgrade --no-cache
 # /data keeps the SSH jump host's key (sshjump.go); mount a volume there so
 # clients don't see a new host key after an update.
 RUN adduser -D -H -u 10001 dataplane && mkdir -p /data && chown dataplane /data

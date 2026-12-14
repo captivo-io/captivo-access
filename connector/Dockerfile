@@ -1,5 +1,5 @@
 # ---- build ----
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 ARG TARGETOS TARGETARCH
 ARG VERSION=dev
 WORKDIR /src
@@ -63,7 +63,8 @@ FROM alpine:3.24
 # repair an isolated-browser one whose session was cut off before it was closed.
 # freerdp-libs: rdpenc's decoder (no X11, no audio); libturbojpeg, zlib: its live
 # picture and pointer.
-RUN apk add --no-cache ffmpeg cairo libjpeg-turbo libpng libwebp libuuid freerdp-libs libturbojpeg zlib \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache ffmpeg cairo libjpeg-turbo libpng libwebp libuuid freerdp-libs libturbojpeg zlib \
  && mkdir -p /data && adduser -D -H -u 10001 connector && chown connector /data
 COPY --from=guacenc /opt/guacamole /opt/guacamole
 COPY --from=rdpenc /build/rdpenc /usr/local/bin/rdpenc
