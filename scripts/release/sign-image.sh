@@ -36,8 +36,12 @@ dcfg=${DOCKER_CONFIG:-$HOME/.docker}
 http=
 syfthttp=false
 [ "${ALLOW_HTTP_REGISTRY:-}" = 1 ] && http=--allow-http-registry && syfthttp=true
+# The tools run as the caller, whose uid has no writable home or /tmp in
+# those images: give them one (also keeps Grype's database between runs).
+mkdir -p "$work/home/tmp"
 run() {
   docker run --rm --network host --user "$(id -u):$(id -g)" -e DOCKER_CONFIG=/docker -v "$dcfg:/docker:ro" \
+    -v "$work/home:/h" -e HOME=/h -e TMPDIR=/h/tmp \
     -e SYFT_REGISTRY_INSECURE_USE_HTTP=$syfthttp -v "$work:/k:ro" -v "$out:/o" -e COSIGN_PASSWORD "$@"
 }
 
