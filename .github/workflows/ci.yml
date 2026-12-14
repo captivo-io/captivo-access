@@ -18,7 +18,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { version: 9.14.2 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       - run: pnpm lint
@@ -85,7 +85,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: { version: 9.14.2 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm db:generate
       - run: DATABASE_URL=$DB_URL npx prisma db push --schema=prisma/schema.prisma
