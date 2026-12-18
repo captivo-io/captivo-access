@@ -6,7 +6,7 @@ import { useId } from "react";
  * (Portal repository, public/brand). The switcher overlay builds the same marks
  * as a string -- see lib/products/switch-transition.ts -- from these paths.
  */
-export type SymbolProduct = "PORTAL" | "ACCESS" | "ID" | "ORBIT";
+export type SymbolProduct = "PORTAL" | "ACCESS" | "ID" | "TRUST" | "ORBIT";
 
 export const SYMBOL_ARC = "M77.98 67.49 A33 33 0 1 1 77.98 32.51";
 
@@ -20,6 +20,9 @@ export const SYMBOL_DOTS: Record<SymbolProduct, string> = {
     '<path fill-rule="evenodd" clip-rule="evenodd" d="M83 41.6 a8.4 8.4 0 1 1 0 16.8 a8.4 8.4 0 0 1 0 -16.8 Z M83 44.8 a3.1 3.1 0 0 0 -1.25 5.94 l -0.85 4.06 h 4.2 l -0.85 -4.06 A3.1 3.1 0 0 0 83 44.8 Z" fill="url(#{g})"/>',
   ID:
     '<path fill-rule="evenodd" clip-rule="evenodd" d="M83 41.6 a8.4 8.4 0 1 1 0 16.8 a8.4 8.4 0 0 1 0 -16.8 Z M83 44.6 a2.6 2.6 0 1 1 0 5.2 a2.6 2.6 0 0 1 0 -5.2 Z M78.4 55.4 a4.6 4.6 0 0 1 9.2 0 Z" fill="url(#{g})"/>',
+  // From the Trust repository's captivo-trust-symbol-gradient.svg (TrustMark).
+  TRUST:
+    '<path fill-rule="evenodd" clip-rule="evenodd" d="M83 41.6 a8.4 8.4 0 1 1 0 16.8 a8.4 8.4 0 0 1 0 -16.8 Z M77.54 50.74 L81.88 55.08 L88.48 47.11 L86.63 45.58 L81.72 51.52 L79.24 49.04 Z" fill="url(#{g})"/>',
 };
 
 /** The whole mark as SVG markup, for code that builds DOM without React. */

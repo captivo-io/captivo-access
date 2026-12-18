@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { productMenu, ACCESS_SSO_ENTRY, PORTAL_SSO_ENTRY } from "./product-menu";
+import { productMenu, ACCESS_SSO_ENTRY, PORTAL_SSO_ENTRY, TRUST_ORIGIN, TRUST_SSO_ENTRY } from "./product-menu";
 import type { CenterEntitlements } from "@/lib/auth/captivo-id-client";
 
 const NOW = new Date("2026-09-22T12:00:00Z");
@@ -168,5 +168,51 @@ describe("productMenu", () => {
     // Address and state are separate facts: no bridge still means SETUP.
     const menu = productMenu(data([ent("PORTAL"), ent("ACCESS")]), "PORTAL", HREFS, NOW);
     expect(menu[1].state).toBe("setup");
+  });
+
+  describe("Captivo Trust", () => {
+    const TRUST_HREF = "https://trust.captivo.io/api/auth/oidc/start";
+
+    it("lists Trust, open, at its SSO door when the organisation holds a live TRUST entitlement", () => {
+      const menu = productMenu(data([ent("ACCESS"), ent("TRUST")]), "ACCESS", HREFS, NOW);
+      expect(menu).toEqual([
+        { product: "ACCESS", state: "current", href: "" },
+        { product: "TRUST", state: "open", href: TRUST_HREF },
+      ]);
+      expect(TRUST_ORIGIN + TRUST_SSO_ENTRY).toBe(TRUST_HREF);
+    });
+
+    it("keeps Trust when its entitlement expires in the future", () => {
+      const menu = productMenu(data([ent("ACCESS"), ent("TRUST", "2027-01-01T00:00:00.000Z")]), "ACCESS", HREFS, NOW);
+      expect(menu.map((m) => m.product)).toEqual(["ACCESS", "TRUST"]);
+    });
+
+    it("leaves Trust out without an entitlement", () => {
+      const menu = productMenu(data([ent("ACCESS"), ent("PORTAL")]), "ACCESS", HREFS, NOW);
+      expect(menu.some((m) => m.product === "TRUST")).toBe(false);
+    });
+
+    it("leaves Trust out when its entitlement has expired or the expiry is unreadable", () => {
+      // PORTAL keeps the menu non-empty, so absence is about the expiry rule.
+      for (const expiresAt of ["2026-09-01T00:00:00.000Z", "not-a-date"]) {
+        const menu = productMenu(data([ent("ACCESS"), ent("PORTAL"), ent("TRUST", expiresAt)]), "ACCESS", HREFS, NOW);
+        expect(menu.map((m) => m.product)).toEqual(["PORTAL", "ACCESS"]);
+      }
+    });
+
+    it("is never setup, and ignores a bridge's console origin", () => {
+      // Trust creates the tenant at the first sign-in and has one host.
+      const none = productMenu(data([ent("ACCESS"), ent("TRUST")]), "ACCESS", HREFS, NOW);
+      const bridged = productMenu(
+        data([ent("ACCESS"), ent("TRUST")], [link("TRUST", "https://elsewhere.example.test")]), "ACCESS", HREFS, NOW,
+      );
+      expect(none[1]).toEqual({ product: "TRUST", state: "open", href: TRUST_HREF });
+      expect(bridged[1]).toEqual({ product: "TRUST", state: "open", href: TRUST_HREF });
+    });
+
+    it("orders Portal, Access, Trust whatever the centre returns", () => {
+      const menu = productMenu(data([ent("TRUST"), ent("ACCESS"), ent("PORTAL")]), "ACCESS", HREFS, NOW);
+      expect(menu.map((m) => m.product)).toEqual(["PORTAL", "ACCESS", "TRUST"]);
+    });
   });
 });

@@ -32,6 +32,7 @@ describe("switchOverlayText", () => {
   it("names the destination", () => {
     expect(switchOverlayText("PORTAL").title).toBe("Opening Captivo Portal…");
     expect(switchOverlayText("ID").title).toBe("Opening Captivo ID…");
+    expect(switchOverlayText("TRUST").title).toBe("Opening Captivo Trust…");
     expect(switchOverlayText("ACCESS").wait).toBe("Just a moment…");
   });
 });
