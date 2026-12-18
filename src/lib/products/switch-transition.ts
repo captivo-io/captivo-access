@@ -18,6 +18,7 @@ export const PRODUCT_TITLES: Record<SwitchProduct, string> = {
   PORTAL: "Captivo Portal",
   ACCESS: "Captivo Access",
   ID: "Captivo ID",
+  TRUST: "Captivo Trust",
 };
 
 /** After this long on the same page, the card offers a retry. */

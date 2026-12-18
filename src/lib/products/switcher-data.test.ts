@@ -57,4 +57,16 @@ describe("getProductMenu", () => {
     expect(portal?.href).toBe("https://acme.portal.example.test/sso/start");
     expect(portal?.state).toBe("open");
   });
+
+  it("sends Trust to trust.captivo.io's SSO door, open, whatever the bridge says", async () => {
+    vi.mocked(getCenterPicture).mockResolvedValue({
+      entitlements: [
+        { product: "ACCESS", plan: "free", limits: null, expiresAt: null },
+        { product: "TRUST", plan: "free", limits: null, expiresAt: null },
+      ],
+      links: [{ product: "TRUST", tenantId: "t_2", consoleOrigin: "https://other.example.test" }],
+    } as never);
+    const trust = (await getProductMenu()).find((m) => m.product === "TRUST");
+    expect(trust).toEqual({ product: "TRUST", state: "open", href: "https://trust.captivo.io/api/auth/oidc/start" });
+  });
 });

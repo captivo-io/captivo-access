@@ -4,6 +4,7 @@ import type { ProductMenuItem } from "./product-menu";
 
 const ID = "https://id.captivo.io/account";
 const portal = (state: "open" | "setup"): ProductMenuItem => ({ product: "PORTAL", state, href: "https://app.captivo.io/sso/start" });
+const trust: ProductMenuItem = { product: "TRUST", state: "open", href: "https://trust.captivo.io/api/auth/oidc/start" };
 const access: ProductMenuItem = { product: "ACCESS", state: "current", href: "" };
 
 describe("switcherItems", () => {
@@ -33,5 +34,25 @@ describe("switcherItems", () => {
 
   it("with no centre (self-hosted) only Access is listed", () => {
     expect(switcherItems([], null)).toEqual([{ product: "ACCESS", state: "current", href: "" }]);
+  });
+
+  it("lists Trust between Access and Captivo ID when the menu has it", () => {
+    const items = switcherItems([trust, access, portal("open")], ID);
+    expect(items.map((i) => i.product)).toEqual(["PORTAL", "ACCESS", "TRUST", "ID"]);
+    expect(items.map((i) => i.state)).toEqual(["open", "current", "open", "open"]);
+  });
+
+  it("links Trust straight to its SSO door, not through /go", () => {
+    // /go only records a Portal switch.
+    const t = switcherItems([access, trust], ID).find((i) => i.product === "TRUST");
+    expect(t).toEqual({ product: "TRUST", state: "open", href: "https://trust.captivo.io/api/auth/oidc/start" });
+  });
+
+  it("does not list Trust when the menu lacks it", () => {
+    expect(switcherItems([access, portal("open")], ID).map((i) => i.product)).toEqual(["PORTAL", "ACCESS", "ID"]);
+  });
+
+  it("lists Trust even when there is no account page to link", () => {
+    expect(switcherItems([access, trust], null).map((i) => i.product)).toEqual(["ACCESS", "TRUST"]);
   });
 });

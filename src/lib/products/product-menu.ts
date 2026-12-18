@@ -15,7 +15,7 @@ import type { CenterEntitlements } from "@/lib/auth/captivo-id-client";
  * the two copies remain comparable line for line.
  */
 
-export type ProductCode = "PORTAL" | "ACCESS";
+export type ProductCode = "PORTAL" | "ACCESS" | "TRUST";
 
 /**
  * `current` — the product you are on; not clickable.
@@ -32,7 +32,7 @@ export interface ProductMenuItem {
 }
 
 /** Fixed, so the menu does not reorder itself between page loads. */
-const ORDER: ProductCode[] = ["PORTAL", "ACCESS"];
+const ORDER: ProductCode[] = ["PORTAL", "ACCESS", "TRUST"];
 
 /**
  * Where a product's console picks up an existing Captivo ID session.
@@ -54,6 +54,15 @@ export const ACCESS_SSO_ENTRY = "/api/auth/oidc/start";
 /** Portal's own linkable SSO door -- see app/(auth)/sso/start/route.ts. */
 export const PORTAL_SSO_ENTRY = "/sso/start";
 
+/**
+ * Captivo Trust: one host for every organisation, and the tenant is created
+ * at the first sign-in there. So Trust is never "setup" and its address never
+ * comes from a bridge row -- a TRUST bridge, if the centre ever sends one, is
+ * ignored rather than allowed to redirect the link somewhere else.
+ */
+export const TRUST_ORIGIN = "https://trust.captivo.io";
+export const TRUST_SSO_ENTRY = "/api/auth/oidc/start";
+
 const SSO_ENTRY: Record<ProductCode, string> = {
   // Was "" until 2026-09-24: Portal had no entry a link could point at, because
   // Auth.js's own requires a POST with a CSRF token. The empty string meant the
@@ -62,6 +71,7 @@ const SSO_ENTRY: Record<ProductCode, string> = {
   // press a button to use the session they already had.
   PORTAL: PORTAL_SSO_ENTRY,
   ACCESS: ACCESS_SSO_ENTRY,
+  TRUST: TRUST_SSO_ENTRY,
 };
 
 function isLive(expiresAt: string | null | undefined, now: Date): boolean {
@@ -105,6 +115,8 @@ function isLive(expiresAt: string | null | undefined, now: Date): boolean {
  * has one -- see SSO_ENTRY. `state` is unaffected: whether a product is set
  * up is a fact about the bridge, not about which URL we send the person to.
  *
+ * TRUST IS ALWAYS OPEN, at its one fixed address -- see TRUST_ORIGIN.
+ *
  * THIS FUNCTION IS DUPLICATED ACROSS THE TWO CAPTIVO REPOSITORIES, Portal and
  * Access. The two copies must give the same answer, and the two suites must
  * cover the same CASES -- not the same text: the Access repository is
@@ -126,6 +138,11 @@ export function productMenu(
 
     if (product === current) {
       items.push({ product, state: "current", href: "" });
+      continue;
+    }
+
+    if (product === "TRUST") {
+      items.push({ product, state: "open", href: TRUST_ORIGIN + TRUST_SSO_ENTRY });
       continue;
     }
 
