@@ -55,13 +55,12 @@ export const ACCESS_SSO_ENTRY = "/api/auth/oidc/start";
 export const PORTAL_SSO_ENTRY = "/sso/start";
 
 /**
- * Captivo Trust's single host. Unlike Portal and Access it takes no address
- * from the caller or the bridge: one host serves every Trust organisation, so
- * a bridge `consoleOrigin` for TRUST, should one ever arrive, is ignored.
+ * Captivo Trust: one host for every organisation, and the tenant is created
+ * at the first sign-in there. So Trust is never "setup" and its address never
+ * comes from a bridge row -- a TRUST bridge, if the centre ever sends one, is
+ * ignored rather than allowed to redirect the link somewhere else.
  */
 export const TRUST_ORIGIN = "https://trust.captivo.io";
-
-/** Trust's SSO door: it starts the Captivo ID sign-in. */
 export const TRUST_SSO_ENTRY = "/api/auth/oidc/start";
 
 const SSO_ENTRY: Record<ProductCode, string> = {
@@ -116,8 +115,7 @@ function isLive(expiresAt: string | null | undefined, now: Date): boolean {
  * has one -- see SSO_ENTRY. `state` is unaffected: whether a product is set
  * up is a fact about the bridge, not about which URL we send the person to.
  *
- * TRUST IS ALWAYS OPEN, at TRUST_ORIGIN: see the comment on TRUST_ORIGIN and
- * the branch in the loop.
+ * TRUST IS ALWAYS OPEN, at its one fixed address -- see TRUST_ORIGIN.
  *
  * THIS FUNCTION IS DUPLICATED ACROSS THE TWO CAPTIVO REPOSITORIES, Portal and
  * Access. The two copies must give the same answer, and the two suites must
@@ -143,11 +141,8 @@ export function productMenu(
       continue;
     }
 
-    // Trust is never "setup": it creates the organisation's tenant at the
-    // first sign-in, so an entitlement alone means there is a console to open.
-    // It has one host, so neither a bridge nor the caller's hrefs move it.
     if (product === "TRUST") {
-      items.push({ product, state: "open", href: TRUST_ORIGIN + SSO_ENTRY.TRUST });
+      items.push({ product, state: "open", href: TRUST_ORIGIN + TRUST_SSO_ENTRY });
       continue;
     }
 
