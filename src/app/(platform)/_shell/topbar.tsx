@@ -7,7 +7,7 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 import { PfIcon, type PfIconName } from "./ui";
 import { NAV, PAGE_TITLES } from "./sidebar";
 import { usePlatform, type TenantLite } from "./client";
-import { ConsolesSwitcher } from "./consoles-switcher";
+import { HelpMenu } from "@/components/help-menu";
 
 export interface JumpOption { kind: "page" | "tenant"; key: string; label: string; sub?: string; icon: PfIconName; href?: string; slug?: string }
 
@@ -29,8 +29,18 @@ export function jumpOptions(q: string, tenants: TenantLite[]): JumpOption[] {
   return [...pageHits, ...tenantHits];
 }
 
-/** `idBase`: Captivo ID's base URL for the platform consoles switcher; null hides it. */
-export function PlatformTopbar({ idBase }: { idBase: string | null }) {
+/**
+ * Where the platform console's "?" leads: the operator guide for this console
+ * (docs/platform-console.md in the public repository). No support entry: the
+ * operators are Captivo's own.
+ */
+export const PLATFORM_DOCS_URL = "https://github.com/captivo-io/captivo-access/blob/main/docs/platform-console.md";
+
+/**
+ * The top bar: breadcrumb, the jump box, then the right-hand order every
+ * Captivo console shares: the "?" help menu, the theme toggle, the alerts bell.
+ */
+export function PlatformTopbar() {
   const pathname = usePathname();
   const router = useRouter();
   const { tenants, alerts, openTenant } = usePlatform();
@@ -127,12 +137,12 @@ export function PlatformTopbar({ idBase }: { idBase: string | null }) {
             ))}
           </div>
         </div>
-        <ConsolesSwitcher idBase={idBase} />
+        <HelpMenu docsUrl={PLATFORM_DOCS_URL} />
+        <ThemeSwitcher />
         <Link href="/platform#alerts" className="icon-btn" aria-label={alerts ? `Alerts: ${alerts} open` : "Alerts: none open"} title={alerts ? `${alerts} open alert${alerts === 1 ? "" : "s"}` : "No open alerts"}>
           <PfIcon name="bell" />
           {alerts ? <span className="pc-alerts-dot" aria-hidden="true" /> : null}
         </Link>
-        <ThemeSwitcher />
       </div>
     </header>
   );

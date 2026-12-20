@@ -1,6 +1,6 @@
 import { requireUser } from "@/lib/current-user";
 import { captivoAccountUrl } from "@/lib/auth/captivo-id-client";
-import { can } from "@/lib/auth/roles";
+import { can, isConsoleUser } from "@/lib/auth/roles";
 import { getSearchRecords } from "@/lib/search";
 import { buildNavModel } from "@/lib/nav/model";
 import { getShellData } from "@/lib/nav/shell-data";
@@ -13,6 +13,7 @@ import { withRequestTenant } from "@/lib/tenant/request";
 import { currentSignIn } from "@/lib/auth/session";
 import { EmergencyBanner } from "@/app/(app)/_shell/emergency-banner";
 import { loadPlanBadge } from "@/lib/platform/plan-summary-data";
+import { supportUrl } from "@/lib/products/platform-consoles";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,8 @@ async function PortalLayoutImpl({ children }: { children: React.ReactNode }) {
         workspace={workspace}
         user={{ name: user.name, email: user.email }}
         accountUrl={captivoAccountUrl()}
+        // The header's help menu: the same support entry as in the console, for the same people.
+        supportUrl={isConsoleUser(user.role) ? supportUrl(process.env, "ACCESS") : null}
         account={account}
         planBadge={planBadge}
         banners={signIn?.emergency ? <EmergencyBanner expiresAt={signIn.expiresAt.toISOString()} /> : undefined}

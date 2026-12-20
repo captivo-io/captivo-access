@@ -1026,6 +1026,15 @@ button.ss-ended-back { border: 0; font: inherit; font-weight: 600; cursor: point
 .ah-crumb b{color:var(--fg);font-weight:600;overflow:hidden;text-overflow:ellipsis;}
 .ah-sep{opacity:.5;}
 .ah-right{margin-left:auto;display:flex;align-items:center;gap:10px;}
+/* The header's "?" menu (components/help-menu.tsx): the sidebar popover's look, anchored under the button. */
+.ah-help{position:relative;flex:none;}
+.ah-help-btn[aria-expanded="true"]{background:rgba(var(--p-rgb),.1);border-color:rgba(var(--p-rgb),.45);color:var(--p);}
+.ah-help-btn:focus-visible{outline:2px solid var(--p);outline-offset:2px;}
+.ah-help-panel{right:0;top:calc(100% + 8px);width:250px;max-width:calc(100vw - 32px);}
+.ah-help-panel[hidden]{display:none;}
+.ah-help-panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+.ah-help-panel .sb-pop-item svg{color:var(--muted);flex:none;}
+.ah-help-panel .sb-pop-item:focus-visible{outline:2px solid var(--p);outline-offset:-2px;}
 .icon-btn{width:38px;height:38px;flex:none;border-radius:10px;border:1px solid var(--line-strong);background:transparent;color:var(--fg);display:grid;place-items:center;cursor:pointer;position:relative;padding:0;}
 .icon-btn:hover{background:rgba(var(--ink-rgb),.05);}
 .icon-btn svg{width:18px;height:18px;}

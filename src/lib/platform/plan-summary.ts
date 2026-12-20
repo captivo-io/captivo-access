@@ -1,4 +1,4 @@
-import { isPlan, LIMIT_KEYS, type LimitKey, type Plan, type TenantLimits } from "@/lib/platform/tenant-shape";
+import { isPlan, LIMIT_KEYS, PLAN_NAMES, type LimitKey, type Plan, type TenantLimits } from "@/lib/platform/tenant-shape";
 
 /**
  * The plan badge in the sidebar and the "Your plan" page (/admin/plan): the
@@ -12,7 +12,8 @@ import { isPlan, LIMIT_KEYS, type LimitKey, type Plan, type TenantLimits } from 
  * plan-summary-data.ts answer null before reading anything.
  */
 
-export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", enterprise: "Enterprise" };
+/** Re-exported from tenant-shape.ts, the one copy of the plan names. */
+export { PLAN_NAMES };
 
 /** Counted allowances, in the order the page lists them. Retention is not a count. */
 export const COUNTED_KEYS = ["maxConnectors", "maxSites", "maxUsers", "maxDirectories"] as const satisfies readonly LimitKey[];

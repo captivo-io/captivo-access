@@ -7,20 +7,20 @@ describe("Platform consoles switcher entries", () => {
   it("lists the four products in order with their console labels", () => {
     const items = platformConsoleItems("https://id.example.test");
     expect(items.map((i) => [i.title, i.label])).toEqual([
-      ["Captivo ID", "Operator console"],
       ["Captivo Portal", "Admin console"],
       ["Captivo Access", "Platform console"],
       ["Captivo Trust", "Platform console"],
+      ["Captivo ID", "Operator console"],
     ]);
   });
 
   it("links every other product through Captivo ID's operator redirect", () => {
     const items = platformConsoleItems("https://id.example.test/");
     expect(items.map((i) => i.href)).toEqual([
-      "https://id.example.test/platform/go/id",
       "https://id.example.test/platform/go/portal",
       ACCESS_PLATFORM_HOME,
       "https://id.example.test/platform/go/trust",
+      "https://id.example.test/platform/go/id",
     ]);
   });
 
@@ -51,13 +51,13 @@ describe("Platform consoles base URL", () => {
 });
 
 describe("Support desk URL", () => {
-  it("is Captivo ID's support page with Access preselected", () => {
-    expect(supportUrl(SAAS)).toBe("https://id.example.test/account/support?product=ACCESS");
-    expect(supportUrl(SAAS, "ACCESS")).toBe("https://id.example.test/account/support?product=ACCESS");
+  it("is Captivo ID's new support request form with Access preselected", () => {
+    expect(supportUrl(SAAS)).toBe("https://id.example.test/account/support/new?product=ACCESS");
+    expect(supportUrl(SAAS, "ACCESS")).toBe("https://id.example.test/account/support/new?product=ACCESS");
   });
 
   it("names the product it is asked for", () => {
-    expect(supportUrl(SAAS, "TRUST")).toBe("https://id.example.test/account/support?product=TRUST");
+    expect(supportUrl(SAAS, "TRUST")).toBe("https://id.example.test/account/support/new?product=TRUST");
   });
 
   it("is null where Captivo ID is not configured, so callers keep the e-mail address", () => {

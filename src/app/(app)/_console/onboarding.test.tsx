@@ -8,7 +8,7 @@ import { Onboarding } from "./onboarding";
 import type { OnboardingView } from "@/lib/console/onboarding";
 
 const view: OnboardingView = { show: true, done: [false, false, false], count: 0, current: 0, complete: false };
-const URL = "https://id.example.test/account/support?product=ACCESS";
+const URL = "https://id.example.test/account/support/new?product=ACCESS";
 
 describe("setup footer support link", () => {
   it("leads to the support desk when Captivo ID is configured", () => {

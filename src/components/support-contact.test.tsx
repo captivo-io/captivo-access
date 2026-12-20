@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SupportContact } from "./support-contact";
 
-const URL = "https://id.example.test/account/support?product=ACCESS";
+const URL = "https://id.example.test/account/support/new?product=ACCESS";
 
 describe("SupportContact", () => {
   it("offers the support desk first and keeps the e-mail address beside it", () => {

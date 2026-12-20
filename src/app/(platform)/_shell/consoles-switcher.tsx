@@ -3,18 +3,44 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { BrandMark } from "@/components/brand";
 import { ProductSymbol } from "@/components/product-symbols";
 import { switchProductOnClick } from "@/lib/products/switch-transition";
 import { platformConsoleItems } from "@/lib/products/platform-consoles";
 
+/** The "Captivo / Platform" lockup, shared by the static header and the switcher button. */
+function Lockup() {
+  return (
+    <>
+      <BrandMark size={32} />
+      <span className="sb-product-name">
+        <span className="sb-wordmark">Captivo</span>
+        <span className="sb-product-code pc-platform">Platform</span>
+      </span>
+    </>
+  );
+}
+
+const CHEV = (
+  <span className="sb-chev" aria-hidden="true">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M8 10l4 4 4-4" /></svg>
+  </span>
+);
+
 /**
- * The platform consoles switcher (top bar, so it is there on narrow screens
- * too, where the sidebar gives way to the pill row). A disclosure: a button
- * with aria-expanded that shows a list of links. Tab moves through the links,
- * the arrow keys do too, Esc closes it and returns focus to the button, a click
- * outside or a navigation closes it. Renders nothing without a Captivo ID base.
+ * The platform consoles switcher: the "Captivo Platform" lockup at the top of
+ * the operator's sidebar IS the switcher, built and styled like the tenant
+ * console's product switcher (.sb-product button, .sb-pop popover, the same
+ * rows). Heading "Platform consoles"; entries Portal, Access (current), Trust,
+ * ID, every other product through Captivo ID's /platform/go route.
+ *
+ * A disclosure: the button carries aria-expanded and the popover is a list of
+ * links. Tab and the arrow keys move through the links, Esc closes it and
+ * returns focus to the button, a click outside, focus leaving or a navigation
+ * closes it. Without a Captivo ID base (self-hosted) the lockup is a plain,
+ * non-interactive header, as it was before the switcher existed.
  */
-export function ConsolesSwitcher({ idBase }: { idBase: string | null }) {
+export function PlatformConsolesSwitcher({ idBase }: { idBase: string | null }) {
   const items = platformConsoleItems(idBase);
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -28,18 +54,22 @@ export function ConsolesSwitcher({ idBase }: { idBase: string | null }) {
   useEffect(() => { setOpen(false); }, [pathname]);
   useEffect(() => {
     if (!open) return;
-    const onDoc = (e: MouseEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
+    const outside = (t: EventTarget | null) => !!wrapRef.current && !wrapRef.current.contains(t as Node);
+    const onDoc = (e: MouseEvent) => { if (outside(e.target)) setOpen(false); };
+    const onFocus = (e: FocusEvent) => { if (outside(e.target)) setOpen(false); };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       setOpen(false);
       btnRef.current?.focus();
     };
-    // Focus leaving the switcher (Tab past the last link) closes it.
-    const onFocus = (e: FocusEvent) => { if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", onDoc);
-    document.addEventListener("keydown", onKey);
     document.addEventListener("focusin", onFocus);
-    return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); document.removeEventListener("focusin", onFocus); };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
   useEffect(() => {
     if (!open || !focusFirst.current) return;
@@ -47,7 +77,9 @@ export function ConsolesSwitcher({ idBase }: { idBase: string | null }) {
     listRef.current?.querySelector<HTMLElement>("a")?.focus();
   }, [open]);
 
-  if (items.length === 0) return null;
+  if (items.length === 0) {
+    return <div className="sb-product pc-product"><Lockup /></div>;
+  }
 
   function onListKey(e: React.KeyboardEvent) {
     const links = Array.from(listRef.current?.querySelectorAll<HTMLElement>("a") ?? []);
@@ -63,30 +95,29 @@ export function ConsolesSwitcher({ idBase }: { idBase: string | null }) {
   }
 
   return (
-    <div className="pc-consoles" ref={wrapRef}>
+    <div className="pc-switch" ref={wrapRef}>
       <button
         type="button"
         ref={btnRef}
-        className="icon-btn pc-consoles-btn"
+        className="sb-product pc-switch-btn"
         aria-expanded={open}
         aria-controls={panelId}
-        aria-label="Platform consoles"
-        title="Platform consoles"
+        aria-label="Captivo Platform: switch platform console"
         onClick={() => setOpen((v) => !v)}
         onKeyDown={(e) => {
-          // ArrowDown opens the list with focus on its first link.
-          if (e.key !== "ArrowDown") return;
+          // Enter, Space or ArrowDown opens the list with focus on its first
+          // link; a pointer click opens it and leaves focus where it is.
+          if (e.key !== "Enter" && e.key !== " " && e.key !== "ArrowDown") return;
           e.preventDefault();
           focusFirst.current = true;
           setOpen(true);
           if (open) listRef.current?.querySelector<HTMLElement>("a")?.focus();
         }}
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <rect x="4" y="4" width="6" height="6" rx="1.5" /><rect x="14" y="4" width="6" height="6" rx="1.5" /><rect x="4" y="14" width="6" height="6" rx="1.5" /><rect x="14" y="14" width="6" height="6" rx="1.5" />
-        </svg>
+        <Lockup />
+        {CHEV}
       </button>
-      <div className="sb-pop pc-consoles-panel" id={panelId} hidden={!open}>
+      <div className="sb-pop sb-pop-consoles" id={panelId} hidden={!open}>
         <p className="sb-pop-h" id={headId}>Platform consoles</p>
         <ul ref={listRef} aria-labelledby={headId} onKeyDown={onListKey}>
           {items.map((it) => (

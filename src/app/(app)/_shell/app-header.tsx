@@ -10,10 +10,12 @@ import { NotificationBell } from "./notification-bell";
 import { LivePill } from "./live-pill";
 import { NavIcon } from "./nav-icons";
 import { ACCESS_DOCS_URL } from "@/lib/docs-url";
+import { HelpMenu } from "@/components/help-menu";
 
 /**
  * The sticky header: menu button (drawer below 1000px), breadcrumb, search,
- * the live pill, notifications, the help link and the theme toggle.
+ * the live pill, then the same right-hand order as every Captivo console:
+ * the "?" help menu, the theme toggle, the notification bell.
  */
 // The drawer is open while <html data-nav-open="1">: the header's button and the
 // sidebar (which closes it on navigation) both write it, so it is read from there.
@@ -24,8 +26,10 @@ function subscribeNav(cb: () => void) {
 }
 const navOpen = () => document.documentElement.dataset.navOpen === "1";
 
-export function AppHeader({ model, records, role, workspace }: {
+export function AppHeader({ model, records, role, workspace, supportUrl = null }: {
   model: NavModel; records: SearchRecord[]; role: Role; workspace: string;
+  /** Captivo ID's new support request form for Access, or null (self-hosted, or a role that asks its own administrator). */
+  supportUrl?: string | null;
 }) {
   const pathname = usePathname();
   const [bell, setBell] = useState(false);
@@ -69,21 +73,12 @@ export function AppHeader({ model, records, role, workspace }: {
       <div className="ah-right">
         {model.showSearch && <CommandPalette records={records} role={role} />}
         {model.showSearch && <LivePill />}
+        {/* Every signed-in user gets the help menu, whatever the role or the model's flags. */}
+        <HelpMenu docsUrl={ACCESS_DOCS_URL} supportUrl={supportUrl} />
+        <ThemeSwitcher />
         {model.showNotifications && (
           <NotificationBell badge={model.notificationsBadge} open={bell} onToggle={() => setBell((v) => !v)} />
         )}
-        {/* Every signed-in user gets the documentation, whatever the role or the model's flags. */}
-        <a
-          className="icon-btn"
-          href={ACCESS_DOCS_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Documentation (opens in a new tab)"
-          title="Documentation"
-        >
-          <NavIcon name="help" />
-        </a>
-        <ThemeSwitcher />
       </div>
     </header>
   );

@@ -40,12 +40,11 @@ export function Shell(props: {
         workspace={props.workspace}
         user={props.user}
         accountUrl={props.accountUrl}
-        supportUrl={props.supportUrl}
         account={props.account}
         planBadge={props.planBadge}
       />
       <div className="shell-main">
-        <AppHeader model={props.model} records={props.records} role={props.role} workspace={props.workspace.name} />
+        <AppHeader model={props.model} records={props.records} role={props.role} workspace={props.workspace.name} supportUrl={props.supportUrl} />
         <PlatformAnnouncement />
         {props.banners}
         <main className="content">{props.children}</main>

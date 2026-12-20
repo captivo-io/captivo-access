@@ -16,7 +16,8 @@ export const LIVE_POLL_MS = 20_000;
  * with the operator's sidebar, the top bar with the jump box, the pill row on
  * narrow screens, and the overlays every page shares: the tenant drawer
  * (?drawer=slug), the New tenant dialog (?new=1) and the toast. `idBase` is
- * Captivo ID's base URL for the platform consoles switcher (null: none).
+ * Captivo ID's base URL for the platform consoles switcher in the sidebar's
+ * lockup (null: a plain header).
  */
 export function PlatformShell({ user, host, domain, tenants, alerts: initialAlerts, healthTone, idBase, children }: { user: { name: string; email: string }; host: string; idBase: string | null; domain: string | null; tenants: TenantLite[]; alerts: number; healthTone: "ok" | "warn" | "bad"; children: React.ReactNode }) {
   const router = useRouter();
@@ -75,9 +76,9 @@ export function PlatformShell({ user, host, domain, tenants, alerts: initialAler
   return (
     <PlatformContext.Provider value={ctx}>
       <div className="shell pc-shell">
-        <Suspense fallback={null}><PlatformSidebar user={user} host={host} healthTone={healthTone} /></Suspense>
+        <Suspense fallback={null}><PlatformSidebar user={user} host={host} healthTone={healthTone} idBase={idBase} /></Suspense>
         <div className="shell-main">
-          <PlatformTopbar idBase={idBase} />
+          <PlatformTopbar />
           <PlatformPills />
           <main className="content pc-content" id="main">{children}</main>
         </div>

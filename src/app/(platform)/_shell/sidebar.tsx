@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { BrandMark } from "@/components/brand";
 import { SignOutButton } from "@/components/sign-out-button";
 import { PfIcon, type PfIconName } from "./ui";
 import { usePlatform, type TenantLite } from "./client";
+import { PlatformConsolesSwitcher } from "./consoles-switcher";
+import { planName } from "@/lib/platform/tenant-shape";
 
 export interface NavItem { href: string; label: string; icon: PfIconName; exact?: boolean; badge?: "alerts" | "tenants" }
 export const NAV: { group: string; items: NavItem[] }[] = [
@@ -47,12 +48,13 @@ export function tenantDot(t: TenantLite, now: number): { tone: "ok" | "warn"; li
 
 /**
  * The Access console's sidebar (.sb, dark in both themes) for the operator: the
- * product header carries the amber PLATFORM tag instead of the product switcher
- * and plan badge, the host box names the platform host, and below the pages
- * sit shortcuts to the most recently active tenants. No view switch: an
- * operator has one view.
+ * "Captivo Platform" lockup with the amber PLATFORM tag is the platform
+ * consoles switcher (`idBase`: Captivo ID's base URL; null keeps it a plain
+ * header), the host box names the platform host, and below the pages sit
+ * shortcuts to the most recently active tenants. No view switch: an operator
+ * has one view.
  */
-export function PlatformSidebar({ user, host, healthTone }: { user: { name: string; email: string }; host: string; healthTone: "ok" | "warn" | "bad" }) {
+export function PlatformSidebar({ user, host, healthTone, idBase }: { user: { name: string; email: string }; host: string; healthTone: "ok" | "warn" | "bad"; idBase: string | null }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const { tenants, alerts, openTenant } = usePlatform();
@@ -78,13 +80,7 @@ export function PlatformSidebar({ user, host, healthTone }: { user: { name: stri
   return (
     <aside className="sb" aria-label="Platform">
       <div className="sb-top">
-        <div className="sb-product pc-product">
-          <BrandMark size={32} />
-          <span className="sb-product-name">
-            <span className="sb-wordmark">Captivo</span>
-            <span className="sb-product-code pc-platform">Platform</span>
-          </span>
-        </div>
+        <PlatformConsolesSwitcher idBase={idBase} />
         <div className="sb-ws pc-host" title={host}>
           <span className="sb-ws-tile" aria-hidden="true">P<span className={`pc-host-dot ${healthTone}`} /></span>
           <span className="sb-ws-text">
@@ -123,7 +119,7 @@ export function PlatformSidebar({ user, host, healthTone }: { user: { name: stri
                 <button key={t.id} type="button" className={`pc-tlink${openSlug === t.slug ? " on" : ""}`} onClick={() => openTenant(t.slug)} aria-label={`${t.name}, ${state}`}>
                   <span className={`pc-dot ${d.tone}${d.live ? " live" : ""}`} aria-hidden="true" />
                   <span className="pc-tname">{t.name}</span>
-                  {t.plan !== "free" ? <span className="pc-tplan" aria-hidden="true">{t.plan === "enterprise" ? "ENT" : "PRO"}</span> : null}
+                  {t.plan !== "free" ? <span className="pc-tplan" aria-hidden="true">{planName(t.plan)}</span> : null}
                 </button>
               );
             })}

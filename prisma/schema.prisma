@@ -25,7 +25,7 @@ model Tenant {
   // Default "free" on purpose: an unclassified tenant should not be labelled as
   // something someone paid for. The plan is a LABEL here -- caps live in
   // `limits` -- so this restricts nothing on its own.
-  trialEndsAt           DateTime? // plan=trial: auto-suspended by the platform-ops cron after this
+  trialEndsAt           DateTime? // unused: there is no trial plan any more (the free tier is the trial); kept so no data-loss migration is needed
   deletedAt             DateTime? // soft-deleted (hidden from resolvers); purged 30 days later
   limits                Json? // { maxUsers?, maxSites?, maxConnectors?, maxRecordingRetentionDays?, maxDirectories? } — null/absent = unlimited
   capabilities          Json? // { recording?, isolated?, gateway?, vault? } booleans — absent = deployment default

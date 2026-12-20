@@ -5,6 +5,7 @@ import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { timeAgo } from "@/lib/format";
 import { Empty, HealthPair, Monogram, PfIcon, PLAN_TONE, StatusTag, Tag, Td } from "../../_shell/ui";
 import { isoDate, usePlatform } from "../../_shell/client";
+import { planName } from "@/lib/platform/tenant-shape";
 
 export interface TenantRowJSON {
   id: string; slug: string; name: string; status: string; plan: string; deletedAt: string | null; createdAt: string;
@@ -96,7 +97,7 @@ export function TenantsTable({ rows, initial }: { rows: TenantRowJSON[]; initial
                   </div>
                 </div>
               </Td>
-              <Td label="Plan" style={COLS.plan}><Tag tone={PLAN_TONE[r.plan] ?? "muted"}>{r.plan}</Tag></Td>
+              <Td label="Plan" style={COLS.plan}><Tag tone={PLAN_TONE[r.plan] ?? "muted"}>{planName(r.plan)}</Tag></Td>
               <Td label="Status" style={COLS.status}><StatusTag status={r.status} deleted={!!r.deletedAt} /></Td>
               <Td label="Users" style={COLS.users}>{r.users}<span className="pc-sub">{r.admins} admin{r.admins === 1 ? "" : "s"}</span></Td>
               <Td label="Resources" style={COLS.res}>{r.sites}{r.requestsPending ? <span className="pc-sub">{r.requestsPending} pending</span> : null}</Td>

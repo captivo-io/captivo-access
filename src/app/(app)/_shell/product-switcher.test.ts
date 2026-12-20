@@ -61,9 +61,12 @@ describe("the switcher sits in one place and stays in the tab", () => {
     expect(SHELL.match(/sb-pop-products/g)).toHaveLength(1);
     expect(SHELL.match(/className="sb-product"/g)).toHaveLength(1);
     expect(read("app-header.tsx")).not.toMatch(/switchProductOnClick|Switch product|\/go"/);
-    // The platform shell has the operators' consoles switcher (2.103.0,
-    // consoles-switcher.tsx), never the tenant product switcher.
-    expect(PLATFORM).not.toMatch(/sb-pop-products|Switch product|className="sb-product"/);
+    // The platform shell's lockup is the operators' consoles switcher
+    // (consoles-switcher.tsx), styled like this one but never this one: no
+    // tenant product menu, no tenant product links.
+    const PLATFORM_ALL = PLATFORM + "\n" + read("..", "..", "(platform)", "_shell", "consoles-switcher.tsx");
+    expect(PLATFORM_ALL).not.toMatch(/sb-pop-products|Switch product|switcherItems|getProductMenu|PRODUCT_LINES/);
+    expect(PLATFORM_ALL).toContain(">Platform consoles<");
   });
 
   it("the header is a menu button and the popover is headed Switch product", () => {

@@ -7,8 +7,7 @@ import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { Monogram, PfIcon, PLAN_TONE, StatusTag, Tag } from "./ui";
 import { agoText, clock, errorText, isoDate, pfFetch, useFocusTrap, usePlatform } from "./client";
 import { useConfirmAction } from "./confirm";
-
-const PLAN_NAMES: Record<string, string> = { free: "Free", pro: "Pro", enterprise: "Enterprise" };
+import { PLAN_NAMES, PLANS, planName } from "@/lib/platform/tenant-shape";
 
 /**
  * The tenant drawer (README §5.3): opens over any page from the table, the
@@ -55,7 +54,7 @@ export function TenantDrawer({ idOrSlug, onClose }: { idOrSlug: string; onClose:
 
   async function changePlan(plan: string) {
     if (!data || plan === data.plan) return;
-    if (!(await confirm({ title: `Move to ${PLAN_NAMES[plan]}`, message: `Move ${data.name} from ${PLAN_NAMES[data.plan] ?? data.plan} to ${PLAN_NAMES[plan]}? Its plan limits change at once.`, confirmLabel: `Move to ${PLAN_NAMES[plan]}`, danger: false }))) return;
+    if (!(await confirm({ title: `Move to ${planName(plan)}`, message: `Move ${data.name} from ${planName(data.plan)} to ${planName(plan)}? Its plan limits change at once.`, confirmLabel: `Move to ${planName(plan)}`, danger: false }))) return;
     await act("plan", "plan", { plan }, "Plan changed");
   }
   async function suspend() {
@@ -87,7 +86,7 @@ export function TenantDrawer({ idOrSlug, onClose }: { idOrSlug: string; onClose:
             <h2 id="pc-drawer-title">{name}</h2>
             <div className="pc-dmeta">
               {data ? (<>
-                <Tag tone={PLAN_TONE[data.plan] ?? "muted"}>{data.plan}</Tag>
+                <Tag tone={PLAN_TONE[data.plan] ?? "muted"}>{planName(data.plan)}</Tag>
                 <StatusTag status={data.status} deleted={!!data.deletedAt} />
                 <span>created {isoDate(data.createdAt, tz)}</span>
               </>) : <span className="pc-skel" style={{ width: 180, height: 18 }} />}
@@ -163,9 +162,9 @@ export function TenantDrawer({ idOrSlug, onClose }: { idOrSlug: string; onClose:
                   </div>
                 ) : (<>
                   <div className="pc-arow">
-                    <div><b>Plan</b><span>On the {PLAN_NAMES[data.plan] ?? data.plan} plan.</span></div>
+                    <div><b>Plan</b><span>On the {planName(data.plan)} plan.</span></div>
                     <div className="pc-seg" role="radiogroup" aria-label="Plan" style={{ flex: "none" }}>
-                      {Object.keys(PLAN_NAMES).map((p) => (
+                      {PLANS.map((p) => (
                         <button key={p} type="button" role="radio" aria-checked={data.plan === p} className="pc-seg-opt" disabled={!!busy} onClick={() => void changePlan(p)}>{PLAN_NAMES[p]}</button>
                       ))}
                     </div>

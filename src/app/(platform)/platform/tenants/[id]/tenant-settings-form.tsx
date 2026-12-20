@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { PLANS, LIMIT_KEYS, LIMIT_LABELS, CAPABILITY_KEYS, CAPABILITY_LABELS, type TenantLimits, type TenantCapabilities } from "@/lib/platform/tenant-shape";
+import { PLANS, PLAN_NAMES, LIMIT_KEYS, LIMIT_LABELS, CAPABILITY_KEYS, CAPABILITY_LABELS, type TenantLimits, type TenantCapabilities } from "@/lib/platform/tenant-shape";
 import { TimezoneHint } from "@/app/(app)/_shell/effective-timezone";
 
 type T = { id: string; name: string; plan: string; trialEndsAt: string; limits: TenantLimits; capabilities: TenantCapabilities; notes: string };
@@ -41,7 +41,7 @@ export function TenantSettingsForm({ tenant }: { tenant: T }) {
       <div className="settings">
         <div className="setting"><div className="setting-main"><span className="setting-label">Display name</span><div className="setting-hint">Shown in the platform console and in the tenant&apos;s own console header.</div></div><div className="setting-ctl"><input className="input" style={{ minWidth: 260 }} value={name} maxLength={120} required onChange={(e) => setName(e.target.value)} /></div></div>
         <div className="setting"><div className="setting-main"><span className="setting-label">Plan</span><div className="setting-hint">Trial tenants are suspended automatically when the trial ends (platform-ops cron).</div></div><div className="setting-ctl">
-          <select className="select" value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANS.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+          <select className="select" value={plan} onChange={(e) => setPlan(e.target.value)}>{PLANS.map((p) => <option key={p} value={p}>{PLAN_NAMES[p]}</option>)}</select>
         </div></div>
         {LIMIT_KEYS.map((k) => (
           <div className="setting" key={k}><div className="setting-main"><span className="setting-label">{LIMIT_LABELS[k]}</span><div className="setting-hint">{k === "maxRecordingRetentionDays" ? "Caps the tenant's own recording-retention policy." : "Empty = unlimited. Enforced when the tenant tries to add one more."}</div></div><div className="setting-ctl"><input className="input" type="number" min={1} placeholder="∞" value={limits[k]} onChange={(e) => setLimits((s) => ({ ...s, [k]: e.target.value }))} /></div></div>

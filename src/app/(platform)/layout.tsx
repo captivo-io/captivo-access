@@ -35,8 +35,9 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   const alerts = snap?.alerts ?? [];
   const healthTone = !snap ? "warn" : alerts.some((a) => a.level === "danger") ? "bad" : alerts.some((a) => a.kind !== "deleted") ? "warn" : "ok";
   const domain = consoleDomain();
-  // The platform consoles switcher links through Captivo ID; without Captivo ID
-  // sign-in configured (self-hosted) there is no switcher.
+  // The platform consoles switcher (the sidebar's lockup) links through Captivo
+  // ID; without Captivo ID sign-in configured (self-hosted) the lockup is a
+  // plain header.
   const idBase = platformConsolesBase(process.env);
   return (
     <TimezoneProvider tz={tz}>

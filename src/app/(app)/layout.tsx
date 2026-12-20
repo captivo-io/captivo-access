@@ -67,7 +67,8 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
         workspace={workspace}
         user={{ name: user.name, email: user.email }}
         accountUrl={captivoAccountUrl()}
-        // Support is for the customer's console people; vendors and plain users ask their own administrator.
+        // The header's help menu offers a support request to the customer's console people;
+        // vendors and plain users ask their own administrator.
         supportUrl={isConsoleUser(user.role) ? supportUrl(process.env, "ACCESS") : null}
         account={account}
         planBadge={planBadge}

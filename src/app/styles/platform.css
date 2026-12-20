@@ -18,6 +18,14 @@
 .pc-product{cursor:default;}
 .pc-product:hover{background:transparent;}
 .pc-shell .sb-product-code.pc-platform{color:var(--pc-amber);letter-spacing:.16em;}
+/* The lockup as the platform consoles switcher (consoles-switcher.tsx): the
+   tenant product switcher's button and popover. display:contents keeps the
+   popover positioned against .sb-top, exactly where the tenant one opens. */
+.pc-switch{display:contents;}
+.sb-pop-consoles{left:14px;right:14px;top:62px;}
+.sb-pop-consoles[hidden]{display:none;}
+.sb-pop-consoles ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+.sb-pop-consoles .sb-prod.current{cursor:pointer;}
 .pc-host .sb-ws-tile{position:relative;background:#fff;color:#0b0f1c;}
 .pc-host .pc-host-dot{position:absolute;right:-3px;bottom:-3px;width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--side);}
 .pc-host .pc-host-dot.warn{background:var(--warn);}
@@ -28,7 +36,7 @@
 .pc-tlink:hover{background:rgba(var(--ink-rgb),.05);color:var(--fg);}
 .pc-tlink.on{background:rgba(var(--p-rgb),.12);color:var(--fg);}
 .pc-tlink .pc-tname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.pc-tlink .pc-tplan{font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--muted);}
+.pc-tlink .pc-tplan{flex:none;font-family:var(--mono);font-size:10px;letter-spacing:.06em;color:var(--muted);}
 .pc-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none;}
 .pc-dot.warn{background:var(--warn);}
 .pc-dot.bad{background:var(--bad);}
@@ -59,14 +67,6 @@
 .pc-jump-opt .pc-jgroup{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted);}
 .pc-jump-empty{padding:14px 10px;color:var(--muted);font-size:13.5px;}
 .pc-alerts-dot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--bg);}
-/* platform consoles switcher (top bar) */
-.pc-consoles{position:relative;flex:none;}
-.pc-consoles-btn[aria-expanded="true"]{background:rgba(var(--p-rgb),.1);border-color:rgba(var(--p-rgb),.45);color:var(--p);}
-.pc-consoles-btn:focus-visible{outline:2px solid var(--p);outline-offset:2px;}
-.pc-consoles-panel{right:0;top:calc(100% + 8px);width:290px;max-width:calc(100vw - 32px);}
-.pc-consoles-panel[hidden]{display:none;}
-.pc-consoles-panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
-.pc-consoles-panel .sb-prod.current{cursor:pointer;}
 @media (max-width:1179px){.pc-jump{width:220px;}}
 @media (max-width:640px){.pc-jump{width:auto;flex:1;}.pc-jump-box kbd{display:none;}}
 

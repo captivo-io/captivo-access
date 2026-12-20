@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { TenantHealth } from "@/lib/platform/health";
+import { planName } from "@/lib/platform/tenant-shape";
 
 // The full tenant page's own pieces (stat cards, pills, section heads). The
 // rest of the platform console uses _shell/ui.tsx.
@@ -22,7 +23,7 @@ export function StatusPill({ status, deletedAt }: { status: string; deletedAt?: 
 
 export function PlanPill({ plan }: { plan: string }) {
   const cls = plan === "enterprise" ? "ok" : "neutral";
-  return <span className={`pill ${cls}`}>{plan[0].toUpperCase() + plan.slice(1)}</span>;
+  return <span className={`pill ${cls}`}>{planName(plan)}</span>;
 }
 
 export function HealthChips({ h }: { h: TenantHealth | null }) {

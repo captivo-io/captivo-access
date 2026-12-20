@@ -12,6 +12,19 @@
 export const PLANS = ["free", "pro", "enterprise"] as const;
 export type Plan = (typeof PLANS)[number];
 
+/**
+ * The plans' display names, the one copy every screen uses (the tenant's plan
+ * badge and page, the platform console's tags, drawer and sidebar): Free, Pro,
+ * Enterprise, as in Captivo Portal, Captivo ID and Captivo Trust. Never
+ * "Professional".
+ */
+export const PLAN_NAMES: Record<Plan, string> = { free: "Free", pro: "Pro", enterprise: "Enterprise" };
+
+/** The display name of a stored plan value; an unknown value is shown as stored. Pure. */
+export function planName(plan: string): string {
+  return isPlan(plan) ? PLAN_NAMES[plan] : plan;
+}
+
 export const LIMIT_KEYS = ["maxUsers", "maxSites", "maxConnectors", "maxRecordingRetentionDays", "maxDirectories"] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type TenantLimits = Partial<Record<LimitKey, number>>;

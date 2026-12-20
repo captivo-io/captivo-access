@@ -38,9 +38,9 @@ describe("email templates", () => {
 describe("workspaceClosedEmail support contact", () => {
   const base = { workspace: "Acme", closedBy: "admin@acme.example", restorableUntil: "18 Jan 2027", support: "support@captivo.io" };
   it("names the support desk and keeps the address when there is one", () => {
-    const m = workspaceClosedEmail({ ...base, supportUrl: "https://id.example.test/account/support?product=ACCESS" });
-    expect(m.html).toContain('<a href="https://id.example.test/account/support?product=ACCESS">');
-    expect(m.text).toContain("open a support request at https://id.example.test/account/support?product=ACCESS or write to support@captivo.io");
+    const m = workspaceClosedEmail({ ...base, supportUrl: "https://id.example.test/account/support/new?product=ACCESS" });
+    expect(m.html).toContain('<a href="https://id.example.test/account/support/new?product=ACCESS">');
+    expect(m.text).toContain("open a support request at https://id.example.test/account/support/new?product=ACCESS or write to support@captivo.io");
   });
   it("names the address alone without one", () => {
     const m = workspaceClosedEmail(base);
