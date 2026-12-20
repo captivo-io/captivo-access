@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AuthShell } from "@/components/auth-shell";
 import { ACCESS_DOCS_URL } from "@/lib/docs-url";
 
-export const metadata = { title: "Page not found · Captivo Access" };
+export const metadata = { title: "Page not found" };
 
 /**
  * Every unknown address outside the console shell (the console's own pages
