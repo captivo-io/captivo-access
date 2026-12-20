@@ -1,6 +1,6 @@
 import type { ErasureWait } from "./erasure";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 
 /**
  * The line under "Erasure pending" on a recording: who it waits for, and

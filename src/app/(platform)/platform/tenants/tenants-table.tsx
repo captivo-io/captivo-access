@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { timeAgo } from "@/lib/format";
 import { Empty, HealthPair, Monogram, PfIcon, PLAN_TONE, StatusTag, Tag, Td } from "../../_shell/ui";
-import { isoDate, usePlatform } from "../../_shell/client";
+import { displayDate, usePlatform } from "../../_shell/client";
 import { planName } from "@/lib/platform/tenant-shape";
 
 export interface TenantRowJSON {
@@ -103,7 +103,7 @@ export function TenantsTable({ rows, initial }: { rows: TenantRowJSON[]; initial
               <Td label="Resources" style={COLS.res}>{r.sites}{r.requestsPending ? <span className="pc-sub">{r.requestsPending} pending</span> : null}</Td>
               <Td label="Connectors" style={COLS.conn}>{r.connectors === 0 ? <span className="pc-muted">—</span> : <Tag tone={r.connectorsOnline === r.connectors ? "ok" : r.connectorsOnline === 0 ? "bad" : "warn"}>{r.connectorsOnline}/{r.connectors} online</Tag>}</Td>
               <Td label="Health" style={COLS.health}>{r.deletedAt || r.status !== "ACTIVE" ? <span className="pc-muted">—</span> : <HealthPair dns={r.dns} cert={r.cert} />}{r.cronStale && !r.deletedAt ? <span className="pc-sub" style={{ color: "var(--warn)" }}>jobs stale</span> : null}</Td>
-              <Td label="Last activity" style={COLS.last}>{r.lastActivity ? <span title={r.lastActivity}>{timeAgo(new Date(r.lastActivity))}</span> : <span className="pc-muted">never</span>}<span className="pc-sub mono">created {isoDate(r.createdAt, tz)}</span></Td>
+              <Td label="Last activity" style={COLS.last}>{r.lastActivity ? <span title={r.lastActivity}>{timeAgo(new Date(r.lastActivity))}</span> : <span className="pc-muted">never</span>}<span className="pc-sub mono">created {displayDate(r.createdAt, tz)}</span></Td>
               <Td style={COLS.open}><button type="button" className="pc-btn sm" onClick={() => openTenant(r.slug)} aria-label={`Open ${r.name}`}>Open</button></Td>
             </div>
           ))}

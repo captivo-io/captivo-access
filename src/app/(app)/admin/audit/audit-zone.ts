@@ -22,11 +22,11 @@ export function fmt(iso: string | number, zone: string, opts: Intl.DateTimeForma
 export const clock = (iso: string | number, zone: string) => fmt(iso, zone, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 export const hm = (iso: string | number, zone: string) => fmt(iso, zone, { hour: "2-digit", minute: "2-digit", hour12: false });
 
-/** "WED · NOV 18, 2026" */
+/** "WED · 18 NOV 2026" */
 export function dayLabel(iso: string, zone: string): string {
   const d = new Date(iso);
   const wd = new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(d);
-  const md = new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", year: "numeric" }).format(d);
+  const md = new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", year: "numeric" }).format(d);
   return `${wd} · ${md}`.toUpperCase();
 }
 

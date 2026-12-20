@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { CopyButton } from "@/app/(app)/_shell/copy-button";
 import { openSealedSecret, revealKeyPair } from "@/lib/vault/seal";
+import { formatDisplay } from "@/lib/time/display";
 
 type State = {
   block: string | null;
@@ -25,7 +26,7 @@ const ERRORS: Record<string, string> = {
 };
 
 function hm(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return formatDisplay(iso, "time");
 }
 
 /**

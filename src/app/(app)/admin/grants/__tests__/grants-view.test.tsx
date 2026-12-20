@@ -52,7 +52,7 @@ describe("grants view", () => {
     expect(text()).toContain("5 of 6 grants are permanent.");
     expect(text()).toContain("2h 10m left");
     expect(text()).toContain("Ticket #4821");
-    expect(text()).toMatch(/Revoked Nov 16/);
+    expect(text()).toMatch(/Revoked 16 Nov/);
     expect(document.querySelector(".gr-role.vendor")?.textContent).toBe("VENDOR");
   });
 

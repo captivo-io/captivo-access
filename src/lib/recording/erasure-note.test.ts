@@ -4,7 +4,7 @@ import { erasureNote } from "./erasure-note";
 describe("erasure note", () => {
   it("names an offline connector and when it was last seen", () => {
     expect(erasureNote({ connectors: [{ name: "LAB Connector", online: false, lastSeenAt: "2026-11-28T20:19:49Z" }], removed: 0 }))
-      .toBe("Waiting for LAB Connector (offline since Nov 28). Erased when it reconnects.");
+      .toBe("Waiting for LAB Connector (offline since 28 Nov). Erased when it reconnects.");
   });
   it("says the offline ones first when some are online", () => {
     expect(erasureNote({ connectors: [{ name: "Home", online: true, lastSeenAt: null }, { name: "A", online: false, lastSeenAt: null }, { name: "B", online: false, lastSeenAt: null }], removed: 0 }))

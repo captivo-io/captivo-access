@@ -43,7 +43,7 @@ function when(iso: string, zone: string, now: number): string {
 }
 function date(iso: string, zone: string, now: number): string {
   const sameYear = fmt(iso, zone, { year: "numeric" }) === fmt(now, zone, { year: "numeric" });
-  return new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(new Date(iso));
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(new Date(iso));
 }
 
 export function PeopleView({

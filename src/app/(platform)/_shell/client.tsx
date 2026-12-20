@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ActivityRow } from "@/lib/platform/activity-filter";
+import { DISPLAY_LOCALE, formatDisplay } from "@/lib/time/display";
 
 /** A tenant as the shell knows it: enough for the sidebar, the jump box and links. */
 export interface TenantLite {
@@ -115,16 +116,16 @@ export function Ago({ iso, tick = 1000 }: { iso: string | null; tick?: number })
 
 /** Time of day in the operator's zone, "16:05". */
 export function clock(iso: string, tz: string | null): string {
-  return new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) });
+  return formatDisplay(iso, "time", tz);
 }
-/** "Dec 4 · 16:05". */
+/** "4 Dec · 16:05" (day first, as lib/time/display.ts prints it). */
 export function dayClock(iso: string, tz: string | null): string {
-  const d = new Date(iso);
-  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) });
+  const day = new Date(iso).toLocaleDateString(DISPLAY_LOCALE, { day: "numeric", month: "short", ...(tz ? { timeZone: tz } : {}) });
   return `${day} · ${clock(iso, tz)}`;
 }
-export function isoDate(iso: string, tz: string | null): string {
-  return new Date(iso).toLocaleDateString("en-CA", tz ? { timeZone: tz } : undefined);
+/** A calendar day in the operator's zone, "4 Dec 2026". */
+export function displayDate(iso: string, tz: string | null): string {
+  return formatDisplay(iso, "date", tz);
 }
 
 /**

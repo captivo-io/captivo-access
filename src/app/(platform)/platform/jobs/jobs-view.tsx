@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { CardHead, Empty, HealthPair, PfIcon, Tag, Td } from "../../_shell/ui";
-import { agoText, errorText, isoDate, pfFetch, useNow, usePlatform } from "../../_shell/client";
+import { agoText, errorText, displayDate, pfFetch, useNow, usePlatform } from "../../_shell/client";
 
 export interface NamespaceJSON { id: string; slug: string; name: string; host: string | null; addresses: string[]; dns: string | null; cert: string | null; certExpiresAt: string | null; certDaysLeft: number | null; certLifeLeft: number | null; problems: string[] }
 export interface JobRowJSON { id: string; slug: string; name: string; suspended: boolean; siteHealth: string | null; daily: (string | null)[] }
@@ -99,7 +99,7 @@ export function JobsView({ heartbeatAt, opsAt, version, namespaces, jobs, domain
                 <Td label="Certificate" style={NS.cert}>
                   {n.certExpiresAt ? (
                     <div className="pc-cert">
-                      <div className="pc-cert-top"><span className="pc-mono" style={{ color: "var(--fg)" }}>{isoDate(n.certExpiresAt, tz)}</span><span style={tone !== "ok" ? { color: tone === "bad" ? "var(--bad)" : "var(--warn)" } : undefined}>{n.certDaysLeft} days left</span></div>
+                      <div className="pc-cert-top"><span className="pc-mono" style={{ color: "var(--fg)" }}>{displayDate(n.certExpiresAt, tz)}</span><span style={tone !== "ok" ? { color: tone === "bad" ? "var(--bad)" : "var(--warn)" } : undefined}>{n.certDaysLeft} days left</span></div>
                       <div className="pc-certbar" role="meter" aria-label="Certificate lifetime left" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((n.certLifeLeft ?? 0) * 100)}>
                         <i className={tone === "ok" ? undefined : tone} style={{ width: `${Math.max(2, Math.round((n.certLifeLeft ?? 0) * 100))}%` }} />
                       </div>

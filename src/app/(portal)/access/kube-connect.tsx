@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { CopyButton } from "@/app/(app)/_shell/copy-button";
+import { formatDisplay } from "@/lib/time/display";
 
 type Kubeconfig = {
   kubeconfig: string; fileName: string; context: string; server: string; expiresAt: string;
@@ -77,7 +78,7 @@ function KubeConnectModal({ href, siteName, onClose }: { href: string; siteName:
   }
 
   const expired = !!k && Date.parse(k.expiresAt) <= now;
-  const until = k ? new Date(k.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const until = k ? formatDisplay(k.expiresAt, "time") : "";
   const use = !k ? "" : os === "windows"
     ? `$env:KUBECONFIG = "$HOME\\Downloads\\${k.fileName}"\nkubectl get pods`
     : `export KUBECONFIG=~/Downloads/${k.fileName}\nkubectl get pods`;
