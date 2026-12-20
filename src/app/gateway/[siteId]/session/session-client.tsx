@@ -12,6 +12,7 @@ import { RecordingNotice, MonitorNotice, ModerationNotice, type SessionModeratio
 import { sessionEndMessage } from "@/lib/session/end-reason";
 import { sessionFailure, type SessionFailure } from "@/lib/gateway/connect-error";
 import { SessionWatermark } from "./shell/watermark";
+import { InputGate } from "./shell/input-gate";
 
 // Fullscreen HTML5 session: embeds guacamole-common-js and points it at the
 // data-plane guac-tunnel (same origin, fronted by nginx). The server drives the
@@ -35,8 +36,9 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   const fsRef = useRef<any>(null);
   const clientRef = useRef<any>(null);
   const clipRef = useRef<ClipboardBridge | null>(null);
-  const keyboardRef = useRef<any>(null);
-  const keyHandlersRef = useRef<{ kd: (k: number) => void; ku: (k: number) => void } | null>(null);
+  // Keyboard and mouse to the remote: paused while an overlay needs them,
+  // stopped once the session failed or ended (shell/input-gate.ts).
+  const [gate] = useState(() => new InputGate());
   const clipboardOpenRef = useRef(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [clipboardOpen, setClipboardOpen] = useState(false);
@@ -53,6 +55,12 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   useEffect(() => {
     if (endedMessage) clientRef.current?.disconnect();
   }, [endedMessage]);
+  // A failed or ended session leaves a dialog over the screen. The remote
+  // display used to keep the input: the page hid the system pointer (the remote
+  // draws its own, frozen under the dialog once the session stopped) and the
+  // guac keyboard swallowed Tab/Enter, so the dialog's buttons could not be
+  // found or pressed. Now the display lets go: no input, no drawn pointer.
+  const live = !error && !endedMessage;
   const [isFs, setIsFs] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const touchRef = useRef<TouchController | null>(null);
@@ -107,20 +115,6 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     return () => clearTimeout(t);
   }, [toastState]);
 
-  // While the clipboard panel is open the guac keyboard is suspended so keys go
-  // to the textarea instead of the remote; reset() first releases Ctrl/Alt/Shift
-  // already sent to the remote so no modifier sticks.
-  const suspendKeyboard = () => {
-    const kb = keyboardRef.current;
-    if (!kb) return;
-    kb.reset();
-    kb.onkeydown = null;
-    kb.onkeyup = null;
-  };
-  const resumeKeyboard = () => {
-    const kb = keyboardRef.current, h = keyHandlersRef.current;
-    if (kb && h) { kb.onkeydown = h.kd; kb.onkeyup = h.ku; }
-  };
   // The only ways to open/close the clipboard panel: the ref is what the
   // document paste listener and the Esc key check, so opening by state alone
   // (as the Controls panel did) sent a paste into the panel to the session.
@@ -132,8 +126,23 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   };
 
   useEffect(() => {
+    if (live) return;
+    gate.stop();
+    clipboardOpenRef.current = false;
+    setClipboardOpen(false);
+    setDropState("idle");
+    dragDepth.current = 0;
+    try { clientRef.current?.getDisplay?.()?.showCursor?.(false); } catch { /* no display yet */ }
+    touchRef.current?.destroy();
+    touchRef.current = null;
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  }, [live, gate]);
+
+  // While the clipboard panel is open the guac keyboard is suspended so keys go
+  // to the textarea instead of the remote.
+  useEffect(() => {
     if (clipboardOpen) {
-      suspendKeyboard();
+      gate.hold("clipboard");
       const ta = taRef.current;
       if (ta) {
         ta.value = caps.allowCopyOut ? (clipRef.current?.getRemoteText() ?? "") : "";
@@ -142,7 +151,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         ta.select();
       }
     } else {
-      resumeKeyboard();
+      gate.free("clipboard");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clipboardOpen]);
@@ -151,6 +160,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   // phase so it preempts the guac keyboard; Esc closes while open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (gate.isStopped) return;
       if (e.ctrlKey && e.altKey && e.shiftKey && !e.repeat) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -172,7 +182,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
 
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const onDragEnter = (e: React.DragEvent) => {
-    if (!hasFiles(e)) return;
+    if (!hasFiles(e) || gate.isStopped) return;
     e.preventDefault();
     dragDepth.current += 1;
     setDropState(fsRef.current ? "over" : "blocked");
@@ -187,7 +197,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     dragDepth.current = 0;
     setDropState("idle");
     const fs = fsRef.current, G = guacRef.current;
-    if (!e.dataTransfer?.files?.length || !G) return;
+    if (!e.dataTransfer?.files?.length || !G || gate.isStopped) return;
     if (!fs) {
       // guacd only exposes a filesystem when file transfer is enabled for the
       // resource (SFTP for SSH, a mapped drive for RDP) — never fail silently.
@@ -220,7 +230,6 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
 
   useEffect(() => {
     let client: any;
-    let keyboard: any;
     let onResize: (() => void) | null = null;
     let onFocus: (() => void) | null = null;
     let onPaste: ((e: ClipboardEvent) => void) | null = null;
@@ -314,7 +323,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
 
       client.connect(`site=${encodeURIComponent(siteId)}&w=${vw()}&h=${vh()}&dpi=${dpi}`);
 
-      keyboard = new Guacamole.Keyboard(document);
+      const keyboard = new Guacamole.Keyboard(document);
       // On touch devices, also listen to a hidden input; focusing it raises the
       // phone's own keyboard and its keystrokes (incl. IME) reach guacd.
       if (isTouch && kbInputRef.current) keyboard.listenTo(kbInputRef.current);
@@ -340,10 +349,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         client.sendKeyEvent(0, k);
         return false;
       };
-      keyboard.onkeydown = kd;
-      keyboard.onkeyup = ku;
-      keyboardRef.current = keyboard;
-      keyHandlersRef.current = { kd, ku };
+      gate.attachKeyboard(keyboard, kd, ku);
 
       // First user gesture unlocks audio playback (autoplay policy); respect mute.
       const unlock = () => { const ctx = audioCtx(); if (ctx && soundOnRef.current) ctx.resume?.().catch(() => {}); };
@@ -351,13 +357,13 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       const send = (state: any) => client.sendMouseState(state);
       let mouse: any = null;
       if (isTouch) {
-        touchRef.current = setupGatewayTouch(Guacamole, client, stage, el);
-        touchRef.current.onZoomChange((z) => { if (!disposed) setZoomed(z); });
+        if (!gate.isStopped) {
+          touchRef.current = setupGatewayTouch(Guacamole, client, stage, el);
+          touchRef.current.onZoomChange((z) => { if (!disposed) setZoomed(z); });
+        }
       } else {
         mouse = new Guacamole.Mouse(el);
-        mouse.onmousedown = send;
-        mouse.onmouseup = send;
-        mouse.onmousemove = send;
+        gate.attachMouse(mouse, send);
       }
 
       // On window resize, ask the remote to match the new viewport, then refit.
@@ -378,7 +384,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       // The paste gesture (Ctrl+V / Shift+Insert / Edit → Paste): the browser hands
       // us the clipboard text directly. Ignored while the panel's textarea has it.
       onPaste = (e: ClipboardEvent) => {
-        if (clipboardOpenRef.current) return;
+        if (clipboardOpenRef.current || gate.isStopped) return;
         const text = e.clipboardData?.getData("text/plain") ?? "";
         e.preventDefault();
         // Shift+Insert was forwarded to the remote as-is (a desktop pastes on it
@@ -406,16 +412,14 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         if (onFocus) window.removeEventListener("focus", onFocus);
         if (onPaste) document.removeEventListener("paste", onPaste);
         touchRef.current?.destroy();
-        if (keyboard) {
-          keyboard.onkeydown = null;
-          keyboard.onkeyup = null;
-        }
+        touchRef.current = null;
+        gate.detach();
         client?.disconnect();
       } catch {
         /* ignore */
       }
     };
-  }, [siteId]);
+  }, [siteId, gate]);
 
   useEffect(() => {
     let stop = false;
@@ -451,14 +455,16 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   }, [siteId]);
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden", cursor: isTouch ? "default" : "none" }} onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
+    <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden" }} onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {!ready && !error && <ConnectSplash />}
       {/* Hidden input: on touch, focusing it raises the phone keyboard and its
           keystrokes flow to guacd via Guacamole.Keyboard.listenTo. */}
       <textarea ref={kbInputRef} className="gw-kbsink" aria-hidden="true" tabIndex={-1} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
       {/* Dedicated display target: the guac client clears this via innerHTML, so the
           overlays below must NOT live inside it (they'd be wiped on connect). */}
-      <div ref={ref} style={{ position: "absolute", inset: 0 }} />
+      {/* The system pointer is hidden only over the live display (the remote
+          draws its own there); overlays and a stopped session get it back. */}
+      <div ref={ref} data-testid="gw-display" aria-hidden={live ? undefined : true} style={{ position: "absolute", inset: 0, cursor: live && !isTouch ? "none" : "default", pointerEvents: live ? "auto" : "none" }} />
       {ready && (
         <>
           <SessionPanel
@@ -487,6 +493,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
               ] },
             ]}
             leave={{ label: "Leave session", sub: "Disconnect and return to My access", onClick: () => clientRef.current?.disconnect() }}
+            onOpenChange={(open) => (open ? gate.hold("panel") : gate.free("panel"))}
           />
           <OnScreenKeyboard sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)} />
           <FirstTips siteId={siteId} tips={[...(canUpload ? ["Drag files onto the screen to upload"] : []), "Ctrl+V pastes your clipboard", "Controls: the tab on the left edge (drag to move it)"]} />

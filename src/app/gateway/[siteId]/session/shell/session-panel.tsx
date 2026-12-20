@@ -22,12 +22,18 @@ function elapsed(from: number, now: number): string {
 // isolated-browser session. Header = Captivo Access mark + resource name + mode;
 // a row of quick toggles; grouped list items with icon, label and live status;
 // footer = session timer + leave.
-export function SessionPanel({ siteName, mode, connectedAt, quick, sections, leave }: {
+export function SessionPanel({ siteName, mode, connectedAt, quick, sections, leave, onOpenChange }: {
   siteName: string; mode: string; connectedAt: number | null;
   quick: PanelQuick[]; sections: { title: string; items: PanelItem[] }[];
   leave: { label: string; sub: string; onClick: () => void };
+  /** Told when the panel opens or closes, so the session can pause keyboard input to the remote meanwhile. */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    onOpenChange?.(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
   const { attach: handleRef, style: handleStyle, handlers: handleEvents } = useEdgeDrag("captivo.session.controls-top");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

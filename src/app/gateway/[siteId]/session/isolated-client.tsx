@@ -51,9 +51,11 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
   const [quality, setQuality] = useState<Quality>("auto");
   const [clipOpen, setClipOpen] = useState(false);
   const clipRef = useRef<HTMLTextAreaElement>(null);
+  const stoppedRef = useRef(false);
   // Ctrl+Alt+Shift toggles the manual clipboard panel (same chord as gateway sessions).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (stoppedRef.current) return;
       if (e.ctrlKey && e.altKey && e.shiftKey && !e.repeat) { e.preventDefault(); setClipOpen((v) => !v); }
       else if (e.key === "Escape") setClipOpen(false);
     };
@@ -96,6 +98,23 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
   const endedMessage = connectedAt !== null && endReason ? sessionEndMessage(endReason) : null;
   const frameRef = useRef<HTMLIFrameElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Once the session was ended the remote browser must let go of the page: its
+  // iframe kept keyboard focus (and could hold the pointer), so the "session
+  // ended" dialog over it was not reachable by keyboard. The iframe goes inert
+  // and the dialog takes focus.
+  const stopped = endedMessage !== null;
+  useEffect(() => {
+    if (!stopped) return;
+    stoppedRef.current = true;
+    setClipOpen(false);
+    setDropState("idle");
+    dragDepth.current = 0;
+    try {
+      const doc = frameRef.current?.contentDocument;
+      if (doc?.pointerLockElement) doc.exitPointerLock?.();
+    } catch { /* cross-origin or gone */ }
+    if (document.pointerLockElement) document.exitPointerLock?.();
+  }, [stopped]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToastState(null), 3500);
@@ -143,7 +162,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
   // canvas, so a transparent catcher sits above it only while files are dragged).
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
   const onDragEnter = (e: React.DragEvent) => {
-    if (!hasFiles(e)) return;
+    if (!hasFiles(e) || stoppedRef.current) return;
     e.preventDefault();
     dragDepth.current += 1;
     setDropState(canUpload ? "over" : "blocked");
@@ -284,7 +303,9 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
           title="Isolated browser"
           key={gen}
           src={`/kasm-tunnel/?site=${siteId}&w=${dims.w}&h=${dims.h}&${KASM_PARAMS}${QUALITY_PARAMS[quality]}`}
-          style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0 }}
+          style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, pointerEvents: stopped ? "none" : undefined }}
+          inert={stopped}
+          tabIndex={stopped ? -1 : undefined}
           allow="clipboard-read; clipboard-write"
         />
       )}
