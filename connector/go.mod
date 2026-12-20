@@ -26,7 +26,7 @@ require (
 	github.com/jfjallid/mstypes v0.0.2 // indirect
 	github.com/jfjallid/ndr v0.2.0 // indirect
 	golang.org/x/net v0.60.0 // indirect
-	software.sslmate.com/src/go-pkcs12 v0.7.0 // indirect
+	software.sslmate.com/src/go-pkcs12 v0.7.2 // indirect
 )
 
 replace github.com/kurtserdar/captivo-access/tunnel => ../tunnel
