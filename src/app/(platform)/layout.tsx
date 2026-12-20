@@ -6,6 +6,7 @@ import { resolvedDisplayTimezone } from "@/lib/settings/timezone";
 import { activeTenantSlugs, platformSnapshot } from "@/lib/platform/overview";
 import { tenantsHealth } from "@/lib/platform/health";
 import { consoleDomain } from "@/lib/tenant/console-domain";
+import { platformConsolesBase } from "@/lib/products/platform-consoles";
 import { TimezoneProvider } from "@/app/(app)/_shell/timezone-context";
 import { PlatformShell } from "./_shell/platform-shell";
 import type { TenantLite } from "./_shell/client";
@@ -34,9 +35,12 @@ export default async function PlatformLayout({ children }: { children: React.Rea
   const alerts = snap?.alerts ?? [];
   const healthTone = !snap ? "warn" : alerts.some((a) => a.level === "danger") ? "bad" : alerts.some((a) => a.kind !== "deleted") ? "warn" : "ok";
   const domain = consoleDomain();
+  // The platform consoles switcher links through Captivo ID; without Captivo ID
+  // sign-in configured (self-hosted) there is no switcher.
+  const idBase = platformConsolesBase(process.env);
   return (
     <TimezoneProvider tz={tz}>
-      <PlatformShell user={{ name: user.name, email: user.email }} host={domain ? `platform.${domain}` : "platform"} domain={domain} tenants={tenants} alerts={alerts.length} healthTone={healthTone}>
+      <PlatformShell user={{ name: user.name, email: user.email }} host={domain ? `platform.${domain}` : "platform"} domain={domain} tenants={tenants} alerts={alerts.length} healthTone={healthTone} idBase={idBase}>
         {children}
       </PlatformShell>
     </TimezoneProvider>

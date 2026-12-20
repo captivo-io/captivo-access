@@ -59,6 +59,14 @@
 .pc-jump-opt .pc-jgroup{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--muted);}
 .pc-jump-empty{padding:14px 10px;color:var(--muted);font-size:13.5px;}
 .pc-alerts-dot{position:absolute;top:7px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--bg);}
+/* platform consoles switcher (top bar) */
+.pc-consoles{position:relative;flex:none;}
+.pc-consoles-btn[aria-expanded="true"]{background:rgba(var(--p-rgb),.1);border-color:rgba(var(--p-rgb),.45);color:var(--p);}
+.pc-consoles-btn:focus-visible{outline:2px solid var(--p);outline-offset:2px;}
+.pc-consoles-panel{right:0;top:calc(100% + 8px);width:290px;max-width:calc(100vw - 32px);}
+.pc-consoles-panel[hidden]{display:none;}
+.pc-consoles-panel ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;}
+.pc-consoles-panel .sb-prod.current{cursor:pointer;}
 @media (max-width:1179px){.pc-jump{width:220px;}}
 @media (max-width:640px){.pc-jump{width:auto;flex:1;}.pc-jump-box kbd{display:none;}}
 
