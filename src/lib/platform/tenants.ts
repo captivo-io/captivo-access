@@ -1,4 +1,4 @@
-import { base } from "@/lib/db";
+import { base, db } from "@/lib/db";
 import { withTenant } from "@/lib/tenant/scope";
 import { createInvite } from "@/lib/auth/invite";
 import { isValidTenantSlug } from "@/lib/tenant/constants";
@@ -8,6 +8,7 @@ import { updateTenantRow, softDeleteTenantRow, restoreTenantRow, purgeTenantRow,
 import { savePlatformSettings, getPlatformSettings } from "@/lib/settings/platform";
 import { pushToPlatform } from "@/lib/mobile/push";
 import { getPlatformConfig, newTenantDefaultsFrom } from "@/lib/platform/config";
+import { planReportsEnabled, reportPlanToCaptivoId } from "@/lib/platform/report-plan";
 
 export class PlatformError extends Error {
   code: string;
@@ -102,6 +103,32 @@ export async function updateTenant(id: string, input: UpdateTenantInput): Promis
     capabilities: Object.keys(v.capabilities).length ? v.capabilities : null,
     notes: v.notes,
   });
+}
+
+/**
+ * The Captivo ID organisation a workspace belongs to, or null (a tenant an
+ * operator created by hand). Read under the workspace's own scope: the
+ * platform operator's scope cannot see another tenant's row (RLS).
+ */
+export async function tenantCaptivoOrgId(id: string): Promise<string | null> {
+  const t = await withTenant(id, () => db.tenant.findUnique({ where: { id }, select: { captivoOrgId: true } }));
+  return t?.captivoOrgId ?? null;
+}
+
+/**
+ * After a plan (or cap) change: tell Captivo ID, without waiting for it and
+ * without ever failing the caller (report-plan.ts). Nothing is read or sent
+ * where reports are off (self-hosted, Captivo ID not configured).
+ */
+export function announcePlanChange(id: string, plan: Plan, limits: TenantLimits): void {
+  if (!planReportsEnabled()) return;
+  void (async () => {
+    try {
+      await reportPlanToCaptivoId({ organizationId: await tenantCaptivoOrgId(id), plan, limits });
+    } catch (e) {
+      console.warn(`plan report to Captivo ID failed: ${e instanceof Error ? e.message : String(e)} (tenant ${id}); sent again with the next change`);
+    }
+  })();
 }
 
 // Soft delete: hidden from resolvers + fan-out, sessions dropped, restorable

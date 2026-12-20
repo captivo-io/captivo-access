@@ -15,7 +15,7 @@ vi.mock("@/lib/platform/auth", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/platform/audit", () => ({ recordPlatformAction: vi.fn() }));
 vi.mock("@/lib/platform/tenants", async () => {
   const actual = await vi.importActual<typeof import("@/lib/platform/tenants")>("@/lib/platform/tenants");
-  return { ...actual, getTenant: vi.fn(), listTenants: vi.fn(), setTenantStatus: vi.fn(), deleteTenant: vi.fn(), updateTenant: vi.fn(), createTenant: vi.fn() };
+  return { ...actual, getTenant: vi.fn(), listTenants: vi.fn(), setTenantStatus: vi.fn(), deleteTenant: vi.fn(), updateTenant: vi.fn(), createTenant: vi.fn(), announcePlanChange: vi.fn() };
 });
 vi.mock("@/lib/platform/tenant-admin", () => ({ forceLogoutTenant: vi.fn(async () => 3) }));
 vi.mock("@/lib/platform/admins", () => ({ endPlatformAdminSessions: vi.fn(async () => 2), revokePlatformInvite: vi.fn(), reissuePlatformInvite: vi.fn(), invitePlatformAdmin: vi.fn(), removePlatformAdmin: vi.fn() }));
@@ -28,7 +28,7 @@ vi.mock("@/lib/tenant/scope", () => ({ withTenant: (_t: unknown, fn: () => unkno
 
 import { requirePlatformAdmin } from "@/lib/platform/auth";
 import { recordPlatformAction } from "@/lib/platform/audit";
-import { getTenant, listTenants, setTenantStatus, deleteTenant, updateTenant, createTenant } from "@/lib/platform/tenants";
+import { getTenant, listTenants, setTenantStatus, deleteTenant, updateTenant, createTenant, announcePlanChange } from "@/lib/platform/tenants";
 import { forceLogoutTenant } from "@/lib/platform/tenant-admin";
 import { endPlatformAdminSessions, revokePlatformInvite } from "@/lib/platform/admins";
 import { findUsers, adminEvents } from "@/lib/platform/sql";
@@ -37,6 +37,7 @@ import { POST as statusPOST } from "./tenants/[id]/status/route";
 import { POST as logoutPOST } from "./tenants/[id]/logout/route";
 import { POST as deletePOST } from "./tenants/[id]/delete/route";
 import { POST as planPOST } from "./tenants/[id]/plan/route";
+import { PATCH as tenantPATCH } from "./tenants/[id]/route";
 import { POST as createPOST } from "./tenants/route";
 import { POST as adminLogoutPOST } from "./admins/[id]/logout/route";
 import { DELETE as inviteDELETE } from "./admins/invites/[id]/route";
@@ -154,9 +155,29 @@ describe("plan and create", () => {
   it("refuses an unknown plan and audits a change", async () => {
     expect((await planPOST(req("/p", { body: { plan: "gold" } }), params({ id: "t1" })) as Response).status).toBe(400);
     expect(updateTenant).not.toHaveBeenCalled();
+    expect(announcePlanChange).not.toHaveBeenCalled();
     expect((await planPOST(req("/p", { body: { plan: "enterprise" } }), params({ id: "t1" })) as Response).status).toBe(200);
     expect(updateTenant).toHaveBeenCalledWith("t1", expect.objectContaining({ plan: "enterprise", name: "Acme" }));
     expect(recordPlatformAction).toHaveBeenCalledWith(expect.objectContaining({ action: "platform.tenant.plan", metadata: { from: "free", to: "enterprise" } }));
+  });
+
+  it("reports a plan change to Captivo ID after the local change, and not for a no-op", async () => {
+    const order: string[] = [];
+    mock(updateTenant).mockImplementation(async () => { order.push("update"); });
+    mock(announcePlanChange).mockImplementation(() => { order.push("announce"); });
+    expect((await planPOST(req("/p", { body: { plan: "pro" } }), params({ id: "t1" })) as Response).status).toBe(200);
+    expect(announcePlanChange).toHaveBeenCalledWith("t1", "pro", {});
+    expect(order).toEqual(["update", "announce"]);
+    vi.clearAllMocks();
+    mock(getTenant).mockResolvedValue(TENANT);
+    expect((await planPOST(req("/p", { body: { plan: "free" } }), params({ id: "t1" })) as Response).status).toBe(200);
+    expect(announcePlanChange).not.toHaveBeenCalled();
+  });
+
+  it("saving the tenant settings reports the plan and the caps as stored", async () => {
+    const res = await tenantPATCH(req("/t", { method: "PATCH", body: { name: "Acme", plan: "pro", limits: { maxUsers: 50, maxSites: "x", junk: 3 } } }), params({ id: "t1" })) as Response;
+    expect(res.status).toBe(200);
+    expect(announcePlanChange).toHaveBeenCalledWith("t1", "pro", { maxUsers: 50 });
   });
 
   it("creating a tenant e-mails the invite and lands in the audit log", async () => {
