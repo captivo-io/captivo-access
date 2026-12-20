@@ -57,6 +57,25 @@ The top bar's right-hand side has the same order as every Captivo console: the
 **?** help menu (Documentation, which opens this guide; there is no support
 entry here), the theme toggle, then the alerts bell.
 
+Every page ends with the line every Captivo console shares:
+`© <year> Captivo Technologies Ltd · Privacy · Terms` (captivo.io's English
+pages). An address under `/platform` that has no page, or a tenant that does
+not exist, shows **Page not found** inside the console (status 404) with a way
+back to `/platform` and a link to this guide; an unexpected error shows
+**Something went wrong** with **Try again**, never the error itself (that is
+in the manager log). Signed out, or signed in as anyone but an operator, every
+`/platform` address is the plain 404 described above. Dates and times read
+like `3 Dec 2026, 10:06 GMT+3` (en-GB, 24-hour, with the zone's offset), in
+the operator's display timezone (**Preferences**), or the browser's when none
+is set.
+
+Every page of the manager, this console and its sign-in page included, is
+served with a Content-Security-Policy that carries a fresh script nonce per
+response (`src/lib/security/csp.ts`, set in `src/middleware.ts`): scripts
+only from the manager's own origin or with that nonce, no plugins, no framing
+except the live viewer by the console itself. The manager does not send
+`X-Powered-By`.
+
 ## Plans and Captivo ID
 
 Plans are named Free, Pro and Enterprise everywhere in the console (tags,
