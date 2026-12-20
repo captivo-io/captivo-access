@@ -1,6 +1,6 @@
 "use client";
 
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { useState } from "react";
 
 const MESSAGES: Record<string, string> = {
@@ -49,7 +49,7 @@ export function WorkspaceForm({ defaultSlug, domain, timeZone = "UTC" }: { defau
     }
     setBusy(false);
     if (body.error === "workspace_closed") {
-      const until = body.restorableUntil ? formatDisplay(body.restorableUntil, "datetime", timeZone) : null;
+      const until = body.restorableUntil ? formatWorkspaceTime(body.restorableUntil, "datetime", timeZone) : null;
       setError(`Your organisation's workspace${body.workspace ? ` ${body.workspace}` : ""} was closed.${until ? ` It can be restored until ${until} by writing to ${body.support ?? "support"};` : ""} after that a new one can be set up here.`);
       return;
     }

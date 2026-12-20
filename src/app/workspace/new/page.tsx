@@ -1,4 +1,4 @@
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { isValidTimeZone } from "@/lib/time/datetime-local";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -37,7 +37,7 @@ async function NewWorkspacePageImpl() {
   const existing = await tenantByOrg(claim.org).catch(() => null);
   if (existing?.deletedAt) {
     // In the organisation's zone when its grant names one; labelled UTC otherwise.
-    const until = formatDisplay(restorableUntil(existing.deletedAt, PURGE_AFTER_DAYS), "datetime", claimZone(claim));
+    const until = formatWorkspaceTime(restorableUntil(existing.deletedAt, PURGE_AFTER_DAYS), "datetime", claimZone(claim));
     return (
       <AuthShell>
         <BrandMark size={38} className="auth-mark" />

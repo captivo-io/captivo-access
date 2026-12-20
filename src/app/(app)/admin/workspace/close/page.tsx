@@ -8,7 +8,7 @@ import { closeRefusal, restorableUntil, FRESH_AUTH_MS } from "@/lib/workspace/cl
 import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { workspaceTimeZone } from "@/lib/settings/timezone";
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { CloseWorkspaceView } from "./close-view";
 import { supportUrl } from "@/lib/products/platform-consoles";
 
@@ -30,7 +30,7 @@ async function CloseWorkspacePageImpl() {
   ]);
   // A moment, in the workspace's zone (labelled UTC when it has none), so it reads the same in the mail.
   const zone = (await workspaceTimeZone()) ?? "UTC";
-  const until = formatDisplay(restorableUntil(facts.now, PURGE_AFTER_DAYS), "datetime", zone);
+  const until = formatWorkspaceTime(restorableUntil(facts.now, PURGE_AFTER_DAYS), "datetime", zone);
 
   return (
     <main className="wc">

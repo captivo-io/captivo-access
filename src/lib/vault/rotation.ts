@@ -1,6 +1,6 @@
 import { providerLabel } from "@/lib/vault/providers";
 import { workspaceTimeZone } from "@/lib/settings/timezone";
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { dbEngineOf, MSSQL_MIN_CONNECTOR, parseDbParams } from "@/lib/database/params";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
@@ -355,7 +355,7 @@ export async function planRotations(now: Date, opts: { siteId?: string; force?: 
   const zone = out.size ? ((await workspaceTimeZone().catch(() => null)) ?? "UTC") : "UTC";
   for (const r of rows) {
     if (out.has(r.site.id)) {
-      skipped.push({ siteId: r.site.id, siteName: r.site.name, reason: `The password is checked out until ${formatDisplay(out.get(r.site.id)!, "datetime", zone)}; it is changed when that ends.` });
+      skipped.push({ siteId: r.site.id, siteName: r.site.name, reason: `The password is checked out until ${formatWorkspaceTime(out.get(r.site.id)!, "datetime", zone)}; it is changed when that ends.` });
       continue;
     }
     const j = planJob(r, dirs, now, { force: opts.force });

@@ -6,7 +6,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { CommandBlock } from "@/app/(app)/_shell/command-block";
 import { buildConnectorCleanupCommand } from "@/lib/connector/repair";
 import { SupportContact } from "@/components/support-contact";
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 
 type Counts = { users: number; resources: number; connectors: number; recordings: number };
 type State = "ready" | "reauth" | "support";
@@ -78,7 +78,7 @@ export function CloseWorkspaceView({ slug, counts, until, timeZone = "UTC", supp
     const body = (await res?.json().catch(() => ({}))) as { ok?: boolean; error?: string; restorableUntil?: string };
     setBusy(false);
     if (res?.ok && body?.ok) {
-      setClosedUntil(body.restorableUntil ? formatDisplay(body.restorableUntil, "datetime", timeZone) : until);
+      setClosedUntil(body.restorableUntil ? formatWorkspaceTime(body.restorableUntil, "datetime", timeZone) : until);
       return;
     }
     if (body?.error === "reauth_required") { setState("reauth"); return; }

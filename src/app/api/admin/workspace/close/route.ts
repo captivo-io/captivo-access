@@ -15,7 +15,7 @@ import { withTenant, SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { supportUrl } from "@/lib/products/platform-consoles";
 import { workspaceTimeZone } from "@/lib/settings/timezone";
-import { formatDisplay } from "@/lib/time/display";
+import { formatWorkspaceTime } from "@/lib/time/display";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -64,7 +64,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   // Best-effort and after the close itself: a mail that fails must not keep the
   // workspace open, and one sent for a close that then failed would mislead.
   if (recipients.length) {
-    const fmt = formatDisplay(until, "datetime", zone);
+    const fmt = formatWorkspaceTime(until, "datetime", zone);
     await sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS, supportUrl: supportUrl(process.env, "ACCESS") }) });
   }
   return NextResponse.json({ ok: true, restorableUntil: until.toISOString() });

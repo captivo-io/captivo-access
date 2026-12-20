@@ -58,3 +58,12 @@ export function formatClock(at: Date | string | number, timeZone?: string | null
   if (Number.isNaN(d.getTime())) return "";
   return `${formatDisplay(d, "time", timeZone)} ${offsetName(timeZone, d)}`;
 }
+
+/**
+ * A workspace-owned moment for mail and stored text: in the workspace's zone
+ * with its offset, or, without a zone, in UTC labelled "UTC" (not "GMT+0").
+ */
+export function formatWorkspaceTime(at: Date | string | number, mode: DisplayMode, timeZone: string | null | undefined): string {
+  if (timeZone && timeZone !== "UTC") return formatDisplay(at, mode, timeZone);
+  return formatDisplay(at, mode, "UTC").replace(/GMT(?:\+0)?$/, "UTC");
+}
