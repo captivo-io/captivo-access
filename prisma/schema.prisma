@@ -34,6 +34,21 @@ model Tenant {
   /// one organisation can never hold two free-tier workspaces; null on every
   /// tenant an operator created by hand.
   captivoOrgId          String?                @unique
+  // --- Plan report to Captivo ID (lib/platform/plan-reports.ts) ---
+  /// Raised by a database trigger whenever plan, limits or captivoOrgId change
+  /// on a linked workspace (prisma/rls/bootstrap.sql §9). A send records
+  /// success only for the generation it read.
+  planReportGeneration     Int       @default(0)
+  /// Generation of the last report Captivo ID accepted.
+  planReportSentGeneration Int?
+  /// null (never queued) | queued | sent | failed
+  planReportState          String?
+  /// Failed attempts since the last success; drives the backoff.
+  planReportAttempts       Int       @default(0)
+  planReportNextAt         DateTime?
+  planReportSentAt         DateTime?
+  /// "http-<status>" or "unreachable"; never a response body or the secret.
+  planReportError          String?
   updatedAt             DateTime               @default(now()) @updatedAt
   supportHandoffs       SupportHandoff[]
   connectorDays         ConnectorDay[]

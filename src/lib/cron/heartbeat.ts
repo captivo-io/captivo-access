@@ -4,7 +4,7 @@ import { getPlatformSettings } from "@/lib/settings/platform";
 
 export type CronJob = "site-health" | "audit-retention" | "recording-retention" | "audit-anchor" | "access-reviews" | "tickets";
 // Platform-level (Cloud) maintenance job; recorded under the platform tenant only.
-export type PlatformJob = "platform-ops";
+export type PlatformJob = "platform-ops" | "plan-reports";
 
 // recordCronRun stamps a heartbeat for a cron endpoint. Called on every
 // authorized hit (even a no-op run) so "the cron is scheduled" is provable.

@@ -475,3 +475,107 @@ GRANT EXECUTE ON FUNCTION platform_offline_connectors() TO app;
 GRANT EXECUTE ON FUNCTION platform_admin_events(int, text, text) TO app;
 GRANT EXECUTE ON FUNCTION platform_access_events(int, text, text) TO app;
 \endif
+
+-- 9. Plan reports to Captivo ID (lib/platform/plan-reports.ts). A report made
+-- only at the moment of a change is lost when it fails, and never happens for
+-- a workspace whose plan was set before reports existed; these let the
+-- plan-reports cron re-send every linked workspace whose report is missing,
+-- failed, or older than a day.
+--
+-- Queued by a trigger, so every write path is covered without changing it:
+-- creation with an organisation (the link), platform_update_tenant, and any
+-- later change of the organisation. Only real changes queue (IS DISTINCT
+-- FROM), so saving a tenant unchanged does not raise the generation.
+CREATE OR REPLACE FUNCTION tenant_plan_report_queue()
+RETURNS trigger LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF NEW."captivoOrgId" IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.plan IS NOT DISTINCT FROM OLD.plan
+       AND NEW.limits IS NOT DISTINCT FROM OLD.limits
+       AND NEW."captivoOrgId" IS NOT DISTINCT FROM OLD."captivoOrgId" THEN
+      RETURN NEW;
+    END IF;
+    NEW."planReportGeneration" := OLD."planReportGeneration" + 1;
+  ELSE
+    NEW."planReportGeneration" := 1;
+  END IF;
+  NEW."planReportState" := 'queued';
+  NEW."planReportAttempts" := 0;
+  NEW."planReportNextAt" := now();
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_tenant_plan_report_queue ON "Tenant";
+CREATE TRIGGER trg_tenant_plan_report_queue
+  BEFORE INSERT OR UPDATE OF plan, limits, "captivoOrgId" ON "Tenant"
+  FOR EACH ROW EXECUTE FUNCTION tenant_plan_report_queue();
+
+-- Linked, live workspaces whose report is due, at most p_limit (capped at
+-- 1000): never queued first, then queued or failed whose wait is over, then
+-- sent more than 24 hours ago (oldest first). A soft-deleted workspace is
+-- skipped: it is on its way to being purged. Plan, limits and generation come
+-- from the same row read, so the generation a send records is the one whose
+-- plan it sent.
+CREATE OR REPLACE FUNCTION platform_plan_report_due(p_limit int, p_id text DEFAULT NULL)
+RETURNS TABLE(id text, "captivoOrgId" text, plan text, limits jsonb, generation int, attempts int)
+LANGUAGE sql SECURITY DEFINER STABLE SET search_path = public AS $$
+  SELECT t.id, t."captivoOrgId", t.plan, t.limits, t."planReportGeneration", t."planReportAttempts"
+  FROM "Tenant" t
+  WHERE t."captivoOrgId" IS NOT NULL AND t."deletedAt" IS NULL AND t.id NOT IN ('platform', 'default')
+    AND (
+      (p_id IS NOT NULL AND t.id = p_id)
+      OR (p_id IS NULL AND (
+        t."planReportState" IS NULL
+        OR (t."planReportState" IN ('queued', 'failed') AND (t."planReportNextAt" IS NULL OR t."planReportNextAt" <= now()))
+        OR (t."planReportState" = 'sent' AND (t."planReportSentAt" IS NULL OR t."planReportSentAt" < now() - interval '24 hours'))
+      ))
+    )
+  ORDER BY CASE WHEN t."planReportState" IS NULL THEN 0 WHEN t."planReportState" <> 'sent' THEN 1 ELSE 2 END,
+           CASE WHEN t."planReportState" = 'sent' THEN t."planReportSentAt" ELSE t."planReportNextAt" END ASC NULLS FIRST,
+           t."createdAt" ASC
+  LIMIT greatest(1, least(p_limit, 1000))
+$$;
+
+-- Captivo ID accepted generation p_generation. When a newer change raised the
+-- generation meanwhile, that change's own send may have landed first and been
+-- overwritten by this one, so the row is queued again instead (generation
+-- unchanged). Returns whether the success was recorded.
+CREATE OR REPLACE FUNCTION platform_plan_report_sent(p_id text, p_generation int)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE "Tenant" SET "planReportState" = 'sent', "planReportSentGeneration" = p_generation, "planReportAttempts" = 0,
+                      "planReportNextAt" = NULL, "planReportSentAt" = now(), "planReportError" = NULL
+  WHERE id = p_id AND "planReportGeneration" = p_generation;
+  IF FOUND THEN
+    RETURN true;
+  END IF;
+  UPDATE "Tenant" SET "planReportState" = 'queued', "planReportNextAt" = now()
+  WHERE id = p_id AND "planReportGeneration" <> p_generation;
+  RETURN false;
+END $$;
+
+-- The send of p_generation failed: back off 5 minutes doubling, capped at one
+-- day, and never give up. Ignored when a newer change has queued the row.
+-- p_error is a short code ("http-503", "unreachable"), clipped to 64 chars.
+CREATE OR REPLACE FUNCTION platform_plan_report_failed(p_id text, p_generation int, p_error text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  UPDATE "Tenant" SET "planReportState" = 'failed',
+                      "planReportAttempts" = "planReportAttempts" + 1,
+                      "planReportNextAt" = now() + make_interval(mins => least(5 * power(2, least("planReportAttempts", 16))::int, 1440)),
+                      "planReportError" = left(p_error, 64)
+  WHERE id = p_id AND "planReportGeneration" = p_generation;
+END $$;
+
+REVOKE ALL ON FUNCTION platform_plan_report_due(int, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_plan_report_sent(text, int) FROM PUBLIC;
+REVOKE ALL ON FUNCTION platform_plan_report_failed(text, int, text) FROM PUBLIC;
+
+SELECT EXISTS (SELECT FROM pg_roles WHERE rolname = 'app') AS have_role \gset
+\if :have_role
+GRANT EXECUTE ON FUNCTION platform_plan_report_due(int, text) TO app;
+GRANT EXECUTE ON FUNCTION platform_plan_report_sent(text, int) TO app;
+GRANT EXECUTE ON FUNCTION platform_plan_report_failed(text, int, text) TO app;
+\endif
