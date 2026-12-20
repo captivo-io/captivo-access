@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { Icon } from "./icons";
 import type { SessionFailure } from "@/lib/gateway/connect-error";
@@ -166,37 +166,65 @@ export function FirstTips({ siteId, tips, ms = 9000 }: { siteId: string; tips: s
   );
 }
 
-// Shown when the periodic access recheck closed the session: why, and the way out.
-export function SessionEnded({ message }: { message: string | null }) {
-  if (!message) return null;
+// The dialog left over a stopped session (failed or ended). It is the only
+// thing the user can act on, so it behaves as a modal: the primary action has
+// focus when it appears (Enter presses it), Tab and Shift+Tab stay on its
+// actions, and Esc brings focus back to the primary action. There is nothing to
+// dismiss back to (the session is gone), so Esc never navigates on its own.
+function StopDialog({ label, title, hint, children }: { label: string; title: string; hint: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const actions = () => Array.from(box.current?.querySelectorAll<HTMLElement>("button:not([disabled]), a[href]") ?? []);
+  useEffect(() => {
+    const first = box.current?.querySelector<HTMLElement>("[data-primary]") ?? actions()[0];
+    first?.focus();
+  }, []);
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = actions();
+    if (items.length === 0) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      (box.current?.querySelector<HTMLElement>("[data-primary]") ?? items[0]).focus();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    e.preventDefault();
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.shiftKey ? (at <= 0 ? items.length - 1 : at - 1) : (at === -1 || at === items.length - 1 ? 0 : at + 1);
+    items[next].focus();
+  };
   return (
-    <div className="ss-drop blocked ss-ended" role="alertdialog" aria-label="Session ended">
+    <div ref={box} className="ss-drop blocked ss-ended" role="alertdialog" aria-modal="true" aria-label={label} onKeyDown={onKeyDown}>
       <div className="ss-drop-box">
         {Icon.block(34)}
-        <div className="ss-drop-title">Your session was ended</div>
-        <div className="ss-drop-sub">{message}</div>
-        <a className="ss-ended-back" href="/access">Back to My access</a>
+        <div className="ss-drop-title">{title}</div>
+        <div className="ss-drop-sub">{hint}</div>
+        {children}
       </div>
     </div>
   );
 }
 
+// Shown when the periodic access recheck closed the session: why, and the way out.
+export function SessionEnded({ message }: { message: string | null }) {
+  if (!message) return null;
+  return (
+    <StopDialog label="Session ended" title="Your session was ended" hint={message}>
+      <a className="ss-ended-back" href="/access" data-primary>Back to My access</a>
+    </StopDialog>
+  );
+}
+
 // Shown when guacd or the tunnel stopped the session: what went wrong, in words
 // a vendor can pass on, with guacd's own text underneath.
-export function SessionFailed({ failure }: { failure: SessionFailure | null }) {
+export function SessionFailed({ failure, onRetry = () => window.location.reload() }: { failure: SessionFailure | null; onRetry?: () => void }) {
   if (!failure) return null;
   return (
-    <div className="ss-drop blocked ss-ended" role="alertdialog" aria-label={failure.title}>
-      <div className="ss-drop-box">
-        {Icon.block(34)}
-        <div className="ss-drop-title">{failure.title}</div>
-        <div className="ss-drop-sub">{failure.hint}</div>
-        {failure.detail && <div className="ss-failed-detail">Details: {failure.detail}</div>}
-        <div className="ss-failed-acts">
-          <button type="button" className="ss-ended-back" onClick={() => window.location.reload()}>Try again</button>
-          <a className="ss-ended-back" href="/access">Back to My access</a>
-        </div>
+    <StopDialog label={failure.title} title={failure.title} hint={failure.hint}>
+      {failure.detail && <div className="ss-failed-detail">Details: {failure.detail}</div>}
+      <div className="ss-failed-acts">
+        <button type="button" className="ss-ended-back" onClick={onRetry} data-primary>Try again</button>
+        <a className="ss-ended-back" href="/access">Back to My access</a>
       </div>
-    </div>
+    </StopDialog>
   );
 }
