@@ -80,6 +80,8 @@
   .pc-pill[aria-current="page"]{background:rgba(var(--p-rgb),.12);border-color:rgba(var(--p-rgb),.45);color:var(--p);font-weight:600;}
   .pc-pill .sb-badge{min-width:18px;height:18px;font-size:10.5px;}
   .pc-crumb-host{display:none;}
+  .pc-pill-sep{flex:none;width:1px;margin:6px 4px;background:var(--line-strong);}
+  .pc-pill-console .cx-sym{opacity:.9;}
 }
 @media (max-width:560px){.pc-shell .ah-crumb{display:none;}}
 

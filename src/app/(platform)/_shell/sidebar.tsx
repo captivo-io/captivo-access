@@ -8,6 +8,9 @@ import { PfIcon, type PfIconName } from "./ui";
 import { usePlatform, type TenantLite } from "./client";
 import { PlatformConsolesSwitcher } from "./consoles-switcher";
 import { planName } from "@/lib/platform/tenant-shape";
+import { ProductSymbol } from "@/components/product-symbols";
+import { switchProductOnClick } from "@/lib/products/switch-transition";
+import { platformConsoleItems } from "@/lib/products/platform-consoles";
 
 export interface NavItem { href: string; label: string; icon: PfIconName; exact?: boolean; badge?: "alerts" | "tenants" }
 export const NAV: { group: string; items: NavItem[] }[] = [
@@ -149,10 +152,16 @@ export function PlatformSidebar({ user, host, healthTone, idBase }: { user: { na
   );
 }
 
-/** Below 1040px the sidebar gives way to this row of page pills (README §3.3). */
-export function PlatformPills() {
+/**
+ * Below 1040px the sidebar gives way to this row of page pills (README §3.3).
+ * The sidebar's lockup is also the platform consoles switcher, so the other
+ * consoles follow the page pills here; without them a narrow window had no way
+ * to reach Portal, Trust or ID.
+ */
+export function PlatformPills({ idBase }: { idBase: string | null }) {
   const pathname = usePathname();
   const { alerts } = usePlatform();
+  const consoles = platformConsoleItems(idBase).filter((it) => !it.current);
   return (
     <nav className="pc-pills" aria-label="Platform pages">
       {NAV.flatMap((g) => g.items).map((it) => {
@@ -164,6 +173,19 @@ export function PlatformPills() {
           </Link>
         );
       })}
+      {consoles.length > 0 ? <span className="pc-pill-sep" aria-hidden="true" /> : null}
+      {consoles.map((it) => (
+        <a
+          key={it.product}
+          href={it.href}
+          className="pc-pill pc-pill-console"
+          aria-label={`Switch to the ${it.title} platform console`}
+          onClick={(e) => { switchProductOnClick(e, { product: it.symbol, href: it.href }); }}
+        >
+          <ProductSymbol product={it.symbol} size={16} />
+          {it.title}
+        </a>
+      ))}
     </nav>
   );
 }

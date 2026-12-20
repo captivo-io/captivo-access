@@ -47,6 +47,9 @@ describe("a gateway session that fails", () => {
     root = createRoot(document.getElementById("root")!);
     await act(async () => root.render(<GatewaySession siteId="site-1" siteName="Test server" recorded={false} clipboardMode="both" />));
     await act(async () => { await vi.dynamicImportSettled(); });
+    // Under a loaded machine the session's async start can take longer than
+    // one tick; wait until it has wired the client and the mouse, not a fixed tick.
+    await vi.waitFor(() => { expect(h.clients).toHaveLength(1); expect(h.mice).toHaveLength(1); }, { timeout: 10_000, interval: 10 });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   });
   afterEach(async () => {

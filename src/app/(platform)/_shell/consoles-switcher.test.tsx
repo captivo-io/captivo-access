@@ -46,3 +46,17 @@ describe("PlatformConsolesSwitcher (the sidebar's Captivo Platform lockup)", () 
     expect(read("topbar.tsx")).not.toMatch(/ConsolesSwitcher|Platform consoles/);
   });
 });
+
+describe("the consoles stay reachable below 1040px", () => {
+  it("the page pills carry the other consoles, since the sidebar (and its lockup) is hidden there", () => {
+    const sidebar = read("sidebar.tsx");
+    const pills = sidebar.slice(sidebar.indexOf("export function PlatformPills"));
+    expect(pills).toContain("platformConsoleItems(idBase).filter((it) => !it.current)");
+    expect(pills).toContain('className="pc-pill pc-pill-console"');
+    expect(pills).toContain("switchProductOnClick(e");
+    expect(read("platform-shell.tsx")).toContain("<PlatformPills idBase={idBase} />");
+    const css = readFileSync(path.join(__dirname, "../../styles/platform.css"), "utf-8");
+    const narrow = css.slice(css.indexOf("@media (max-width:1039px)"));
+    expect(narrow).toContain(".pc-pill-sep{");
+  });
+});
