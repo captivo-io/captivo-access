@@ -13,6 +13,7 @@ import { CleanupHostButton } from "./cleanup-host";
 import type { DayState, EventLevel } from "@/lib/connector/history";
 import type { HostActionStatus } from "@/lib/connector/telemetry";
 import type { RemoteControl, StoredHostAction } from "@/lib/connector/host-action";
+import { formatDisplay } from "@/lib/time/display";
 
 export interface ConnectorCard {
   id: string;
@@ -188,8 +189,8 @@ export function maskIp(addr: string): string {
   const p = host.split(".");
   return p.length === 4 ? `${p[0]}.${p[1]}.•••.•••` : `${host.split(":").slice(0, 2).join(":")}:•••`;
 }
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const date = (iso: string) => new Date(iso).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+const time = (iso: string) => formatDisplay(iso, "time");
+const date = (iso: string) => formatDisplay(iso, "date");
 
 function Card({ c, mgr, updateCommand, managerUrlIsLocal, onRevoked }: { c: ConnectorCard; mgr: string; updateCommand: UpdateCommands; managerUrlIsLocal: boolean; onRevoked: () => void }) {
   const [open, setOpen] = useState(false);
@@ -307,7 +308,7 @@ function Card({ c, mgr, updateCommand, managerUrlIsLocal, onRevoked }: { c: Conn
                 ) : (
                   <ul className="cn-events">
                     {c.events.map((e, i) => (
-                      <li key={i}><span className="mono" title={new Date(e.at).toLocaleString()}>{time(e.at)}</span><i className={`cn-edot ${e.level}`} aria-hidden="true" /><span>{e.text}</span></li>
+                      <li key={i}><span className="mono" title={formatDisplay(e.at, "full")}>{time(e.at)}</span><i className={`cn-edot ${e.level}`} aria-hidden="true" /><span>{e.text}</span></li>
                     ))}
                   </ul>
                 )}

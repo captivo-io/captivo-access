@@ -1,10 +1,12 @@
 import { headers } from "next/headers";
 import { BrandLockup } from "@/components/brand";
 import { ThemeSwitcher } from "@/components/theme-switcher";
+import { ConsoleFooter } from "@/components/console-footer";
 
 // Shared frame for the pre-login screens (sign in / setup / recover / invite /
 // new workspace): the design hand-off's dot grid and glow, the theme toggle,
-// the lockup, a card whose top strip names the host it is on, and the footer.
+// the lockup, a card whose top strip names the host it is on, and the footer
+// line every console shares (components/console-footer.tsx).
 // Purely presentational: the page's content is the card body.
 export async function AuthShell({ children }: { children: React.ReactNode }) {
   const host = (await headers()).get("host") ?? "";
@@ -22,9 +24,7 @@ export async function AuthShell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="authx-body">{children}</div>
       </div>
-      <div className="authx-foot">
-        <span>© {new Date().getFullYear()} Captivo</span>·<a href="https://captivo.io/en/privacy" target="_blank" rel="noopener noreferrer">Privacy</a>·<a href="https://captivo.io" target="_blank" rel="noopener noreferrer">captivo.io</a>
-      </div>
+      <ConsoleFooter className="authx-foot" />
     </div>
   );
 }

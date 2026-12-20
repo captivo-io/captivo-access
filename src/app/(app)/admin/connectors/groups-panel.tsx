@@ -6,6 +6,7 @@ import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { stalledText, type ReplicaSummary } from "@/lib/recording/replica-summary";
 import { humanBytes } from "@/lib/recording/format";
 import { REPLICA_MIN_VERSION } from "@/lib/recording/replica-version";
+import { formatDisplay } from "@/lib/time/display";
 
 // Connector groups on the Connectors page: several connectors that serve the
 // same resources. Sessions are spread over the online active members; standby
@@ -120,7 +121,7 @@ function Group({ g, onEdit }: { g: GroupCard; onEdit: () => void }) {
         <div className="cg-copies" role="status">
           <b>Keeping a copy of recordings on every member</b>
           <span className="cell-sub">
-            Since {new Date(g.replicateSince).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}: {g.copies.complete} complete{g.copies.copying > 0 ? `, ${g.copies.copying} still being copied` : ""}
+            Since {formatDisplay(g.replicateSince)}: {g.copies.complete} complete{g.copies.copying > 0 ? `, ${g.copies.copying} still being copied` : ""}
             {g.copies.bytes > 0 ? ` · ${humanBytes(g.copies.bytes)} held on the other members` : ""}.
           </span>
           {g.copies.stalled.length > 0 && (

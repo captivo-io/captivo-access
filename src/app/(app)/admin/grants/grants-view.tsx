@@ -10,6 +10,7 @@ import { TicketChip } from "../../_shell/ticket-chip";
 import { EditGrantBody } from "./edit-grant-dialog";
 import { TestAccessWidget } from "./test-access-widget";
 import { ResourceIcon } from "@/components/resource-icon";
+import { formatDisplay } from "@/lib/time/display";
 
 const DAY_MS = 86_400_000;
 const LIMIT_DAYS = 30;
@@ -368,10 +369,10 @@ function when(iso: string, zone: string, now: number): string {
   if (k === dayKey(new Date(now + DAY_MS).toISOString(), zone)) return `tomorrow ${hm(iso, zone)}`;
   return `${date(iso, zone, now)}, ${hm(iso, zone)}`;
 }
-/** "Nov 16", or "Aug 2, 2025" in another year. */
+/** "16 Nov", or "2 Aug 2025" in another year. */
 function date(iso: string, zone: string, now: number): string {
   const sameYear = fmt(iso, zone, { year: "numeric" }) === fmt(now, zone, { year: "numeric" });
-  return new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) }).format(new Date(iso));
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) }).format(new Date(iso));
 }
 function span(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));
@@ -481,4 +482,4 @@ function RowMenu({ r, c }: { r: GrantRowJSON; c: RowCtx }) {
   );
 }
 
-const shortDate = (iso: string) => new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+const shortDate = (iso: string) => formatDisplay(iso, "short");

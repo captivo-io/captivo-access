@@ -1,12 +1,22 @@
 "use client";
-export default function Error({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+
+import { ConsoleStatus } from "@/components/console-status";
+import { ACCESS_DOCS_URL } from "@/lib/docs-url";
+
+/**
+ * An unexpected exception while rendering a console page, in the console's own
+ * shell. The error itself is never shown (Next.js keeps it in the server log;
+ * the browser only gets its digest).
+ */
+export default function ConsoleError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
   return (
-    <main>
-      <div className="page-head"><div><h1>Something went wrong</h1><p>An unexpected error occurred while loading this page.</p></div></div>
-      <div className="card">
-        <p className="cell-sub">Try again, or reload the page. If it keeps happening, check the manager logs.</p>
-        <button className="btn primary" onClick={() => reset()}>Try again</button>
-      </div>
-    </main>
+    <ConsoleStatus
+      title="Something went wrong"
+      text="This page could not be loaded; try again, and if it keeps happening, tell your administrator."
+      homeHref="/"
+      homeLabel="Back to the console"
+      docsUrl={ACCESS_DOCS_URL}
+      onRetry={reset}
+    />
   );
 }

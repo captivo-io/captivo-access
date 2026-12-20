@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { TenantSummary } from "@/lib/platform/tenant-summary";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { Monogram, PfIcon, PLAN_TONE, StatusTag, Tag } from "./ui";
-import { agoText, clock, errorText, isoDate, pfFetch, useFocusTrap, usePlatform } from "./client";
+import { agoText, clock, errorText, displayDate, pfFetch, useFocusTrap, usePlatform } from "./client";
 import { useConfirmAction } from "./confirm";
 import { PLAN_NAMES, PLANS, planName } from "@/lib/platform/tenant-shape";
 
@@ -88,7 +88,7 @@ export function TenantDrawer({ idOrSlug, onClose }: { idOrSlug: string; onClose:
               {data ? (<>
                 <Tag tone={PLAN_TONE[data.plan] ?? "muted"}>{planName(data.plan)}</Tag>
                 <StatusTag status={data.status} deleted={!!data.deletedAt} />
-                <span>created {isoDate(data.createdAt, tz)}</span>
+                <span>created {displayDate(data.createdAt, tz)}</span>
               </>) : <span className="pc-skel" style={{ width: 180, height: 18 }} />}
             </div>
           </div>
@@ -137,7 +137,7 @@ export function TenantDrawer({ idOrSlug, onClose }: { idOrSlug: string; onClose:
                 <h3 id="pc-dh-health">Health</h3>
                 {h ? (<>
                   <HRow ok={h.dns === "ok"} label="DNS namespace" value={`${h.host} → ${h.addresses.join(", ") || "no A record"}`} />
-                  <HRow ok={h.cert === "ok"} label="TLS certificate" value={h.certExpiresAt ? `expires ${isoDate(h.certExpiresAt, tz)} · ${h.certDaysLeft} days` : h.cert === "mismatch" ? "does not cover the namespace" : "not served"} />
+                  <HRow ok={h.cert === "ok"} label="TLS certificate" value={h.certExpiresAt ? `expires ${displayDate(h.certExpiresAt, tz)} · ${h.certDaysLeft} days` : h.cert === "mismatch" ? "does not cover the namespace" : "not served"} />
                 </>) : <HRow ok label="DNS and TLS" value={data.deletedAt || data.status !== "ACTIVE" ? "not probed while it is not active" : "not probed yet"} muted />}
                 <HRow ok={connectorsOk} label="Connectors" value={s && s.connectors ? `${s.connectorsOnline} of ${s.connectors} online${data.offline.length ? ` · offline: ${data.offline.map((c) => `${c.name}${c.lastSeenAt ? ` (${agoText(c.lastSeenAt, now)})` : ""}`).join(", ")}` : ""}` : "none yet"} />
                 <HRow ok={jobsOk || !!data.deletedAt || data.status !== "ACTIVE"} label="Background jobs" value={`site-health ${agoText(data.jobs.siteHealth, now)} · daily jobs ${agoText(dailyLast, now)}`} />

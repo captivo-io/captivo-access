@@ -5,6 +5,7 @@ import { managerBaseUrl } from "@/lib/url";
 import { bareHost } from "@/lib/auth/session-cookie";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
+import { STATIC_PAGE_CSP } from "@/lib/security/csp";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +58,7 @@ async function handler(req: NextRequest): Promise<Response> {
     // browser that forgot its cookie could not try again.
     console.error(`[logout] sign-out failed: ${e instanceof Error ? e.message : String(e)}`);
     if (wantsJson) return NextResponse.json({ error: "signout_failed" }, { status: 500, headers: { "cache-control": "no-store" } });
-    return new NextResponse(failurePage(), { status: 500, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    return new NextResponse(failurePage(), { status: 500, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": STATIC_PAGE_CSP } });
   }
   const res = wantsJson
     ? NextResponse.json({ ok: true, redirect: result.redirect })

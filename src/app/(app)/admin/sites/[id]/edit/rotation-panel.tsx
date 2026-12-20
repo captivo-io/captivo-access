@@ -7,6 +7,7 @@ import { openSealedSecret, revealKeyPair, sealSecret } from "@/lib/vault/seal";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
 import { Modal } from "@/app/(app)/_shell/modal";
 import type { RotationStatus } from "@/lib/vault/rotation-status";
+import { formatDisplay } from "@/lib/time/display";
 
 // Password rotation for one resource (lib/vault/rotation.ts): whose account it
 // is (RDP), when it rotates, the reconcile account that resets it, "Rotate now"
@@ -335,7 +336,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
                   <select className="select" value={reveal.version ?? "current"} onChange={(e) => setReveal({ ...reveal, version: e.target.value === "current" ? undefined : Number(e.target.value) })}>
                     <option value="current">The saved password (current)</option>
                     {s.history.map((h, i) => (
-                      <option key={h.at} value={i}>{h.why === "rotated" ? "Before the rotation of " : "Before it was replaced on "}{new Date(h.at).toLocaleString()}</option>
+                      <option key={h.at} value={i}>{h.why === "rotated" ? "Before the rotation of " : "Before it was replaced on "}{formatDisplay(h.at)}</option>
                     ))}
                   </select>
                   <span className="cell-sub">Captivo keeps the last {HISTORY_KEEP} replaced passwords. An earlier one may no longer work on the machine.</span>

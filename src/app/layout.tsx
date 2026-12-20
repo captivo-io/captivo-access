@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import { geist, geistMono, grotesk } from "./fonts";
 import { THEME_SCRIPT } from "@/components/theme-boot";
 import { BfcacheReload } from "@/components/bfcache-reload";
@@ -34,11 +35,24 @@ export const viewport: Viewport = {
   themeColor: "#f3f4f7",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/**
+ * The nonce of this response's Content-Security-Policy (set by middleware.ts on
+ * the request), for the one inline script of our own: the theme boot. Reading
+ * the request headers makes every page render per request, which the nonce
+ * needs anyway (a prerendered page would carry no nonce and its scripts would
+ * be blocked).
+ */
+async function cspNonce(): Promise<string | undefined> {
+  const csp = (await headers()).get("content-security-policy") ?? "";
+  return /'nonce-([^']+)'/.exec(csp)?.[1];
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = await cspNonce();
   return (
     <html lang="en" className={`${geist.variable} ${geistMono.variable} ${grotesk.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
         {children}

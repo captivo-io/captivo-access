@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
-// Baseline security headers applied to every response. Deliberately no
-// Content-Security-Policy: the console renders chart libraries and inline
-// styles that a strict CSP would break (a global CSP is an explicit non-goal
-// for this app). These headers don't touch that surface.
+// Baseline security headers applied to every response. The
+// Content-Security-Policy is not here: it carries a per-request script nonce,
+// so middleware.ts sets it on every page (lib/security/csp.ts), including the
+// live viewer's frame-ancestors 'self'.
 const securityHeaders = [
   // HSTS: the console is always served over TLS in production. Two years,
   // includeSubDomains; no preload (opt-in separately if ever desired).
@@ -19,18 +19,18 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   output: "standalone",
   reactStrictMode: true,
+  // No "X-Powered-By: Next.js": it only tells a scanner what to try.
+  poweredByHeader: false,
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
       // The live viewer opens inside the console's Sessions page, so it may be
       // framed by this origin and no other. Listed after the baseline so its
-      // X-Frame-Options replaces DENY for these paths only.
+      // X-Frame-Options replaces DENY for these paths only (its CSP
+      // frame-ancestors 'self' comes from middleware.ts).
       {
         source: "/live/:path*",
-        headers: [
-          { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
-        ],
+        headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }],
       },
     ];
   },

@@ -4,6 +4,7 @@ import type { NavModel } from "@/lib/nav/model";
 import type { ProductMenuItem } from "@/lib/products/product-menu";
 import type { ShellWorkspace } from "@/lib/nav/shell-data";
 import { PlatformAnnouncement } from "@/components/platform-announcement";
+import { ConsoleFooter } from "@/components/console-footer";
 import { ROLE_LABELS } from "@/lib/auth/roles";
 import { Sidebar, type ShellView } from "./sidebar";
 import { AppHeader } from "./app-header";
@@ -12,7 +13,7 @@ import type { PlanBadgeData } from "@/lib/platform/plan-summary-data";
 
 /**
  * The one app shell of the design hand-off, for the console and for a person's
- * own access alike: sidebar, sticky header, and the page. `banners` sit above
+ * own access alike: sidebar, sticky header, the page and the footer line. `banners` sit above
  * the page (support access, a pending update).
  */
 export function Shell(props: {
@@ -48,6 +49,7 @@ export function Shell(props: {
         <PlatformAnnouncement />
         {props.banners}
         <main className="content">{props.children}</main>
+        <ConsoleFooter />
       </div>
     </div>
   );

@@ -4,7 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { CardHead, Empty, Tag, Td } from "../../_shell/ui";
-import { errorText, isoDate, pfFetch, usePlatform } from "../../_shell/client";
+import { errorText, displayDate, pfFetch, usePlatform } from "../../_shell/client";
 import { useConfirmAction } from "../../_shell/confirm";
 
 export interface OperatorJSON { id: string; name: string; email: string; status: string; passkeys: number; sessions: number; createdAt: string }
@@ -102,7 +102,7 @@ export function AdminsView({ meId, operators, invites: initialInvites }: { meId:
               <Td label="Status" style={COLS.status}><Tag tone={o.status === "ACTIVE" ? "ok" : "muted"}>{o.status}</Tag></Td>
               <Td label="Passkeys" style={COLS.keys}>{o.passkeys === 0 ? <Tag tone="warn" title="No passkey registered">NO PASSKEY</Tag> : <Tag tone="ok">{o.passkeys} passkey{o.passkeys === 1 ? "" : "s"}</Tag>}</Td>
               <Td label="Sessions" style={COLS.sessions}>{o.sessions}</Td>
-              <Td label="Since" style={COLS.since}><span className="pc-mono pc-small">{isoDate(o.createdAt, tz)}</span></Td>
+              <Td label="Since" style={COLS.since}><span className="pc-mono pc-small">{displayDate(o.createdAt, tz)}</span></Td>
               <Td style={COLS.act}>
                 <button type="button" className="pc-btn sm" disabled={!!busy || o.sessions === 0 || (o.id === meId && o.sessions <= 1)} onClick={() => void endSessions(o)}>{busy === `end:${o.id}` ? "Ending…" : "End sessions"}</button>
                 {o.id !== meId ? <button type="button" className="pc-btn sm danger" disabled={!!busy || operators.length <= 1} onClick={() => void remove(o)}>Remove</button> : null}

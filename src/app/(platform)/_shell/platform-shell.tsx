@@ -7,6 +7,7 @@ import { PlatformPills, PlatformSidebar } from "./sidebar";
 import { PlatformTopbar } from "./topbar";
 import { TenantDrawer } from "./tenant-drawer";
 import { NewTenantDialog } from "./new-tenant-dialog";
+import { ConsoleFooter } from "@/components/console-footer";
 
 /** How often the console asks for the heartbeat, alert count and newest events (README §6: 15–30 s). */
 export const LIVE_POLL_MS = 20_000;
@@ -81,6 +82,7 @@ export function PlatformShell({ user, host, domain, tenants, alerts: initialAler
           <PlatformTopbar />
           <PlatformPills />
           <main className="content pc-content" id="main">{children}</main>
+          <ConsoleFooter />
         </div>
         {/* useSearchParams lives below a Suspense boundary, as the App Router asks. */}
         <Suspense fallback={null}><Overlays domain={domain} pathname={pathname} setParam={setParam} toast={toast} /></Suspense>

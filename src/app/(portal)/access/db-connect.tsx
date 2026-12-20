@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { CopyButton } from "@/app/(app)/_shell/copy-button";
 import { mongoshCommand, mongoUrl, mysqlCommand, psqlCommand, redisCliCommand, redisUrl, sqlcmdCommand } from "@/lib/database/params";
+import { formatDisplay } from "@/lib/time/display";
 
 type Ticket = { ticket: string; expiresAt: string; host: string; port: number; database: string; databases: string[]; recorded: boolean; engine?: "postgres" | "mysql" | "mssql" | "redis" | "mongodb" };
 type Tab = "cli" | "fields" | "url";
@@ -67,7 +68,7 @@ function DbConnectModal({ href, siteName, onClose }: { href: string; siteName: s
   }, []);
 
   const expired = !!t && Date.parse(t.expiresAt) <= now;
-  const until = t ? new Date(t.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+  const until = t ? formatDisplay(t.expiresAt, "time") : "";
   const my = t?.engine === "mysql";
   const ms = t?.engine === "mssql";
   const rd = t?.engine === "redis";
