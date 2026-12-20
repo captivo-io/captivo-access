@@ -1,4 +1,4 @@
-import { base, db } from "@/lib/db";
+import { base } from "@/lib/db";
 import { withTenant } from "@/lib/tenant/scope";
 import { createInvite } from "@/lib/auth/invite";
 import { isValidTenantSlug } from "@/lib/tenant/constants";
@@ -8,7 +8,7 @@ import { updateTenantRow, softDeleteTenantRow, restoreTenantRow, purgeTenantRow,
 import { savePlatformSettings, getPlatformSettings } from "@/lib/settings/platform";
 import { pushToPlatform } from "@/lib/mobile/push";
 import { getPlatformConfig, newTenantDefaultsFrom } from "@/lib/platform/config";
-import { planReportsEnabled, reportPlanToCaptivoId } from "@/lib/platform/report-plan";
+import { announcePlanReport } from "@/lib/platform/plan-reports";
 
 export class PlatformError extends Error {
   code: string;
@@ -106,29 +106,15 @@ export async function updateTenant(id: string, input: UpdateTenantInput): Promis
 }
 
 /**
- * The Captivo ID organisation a workspace belongs to, or null (a tenant an
- * operator created by hand). Read under the workspace's own scope: the
- * platform operator's scope cannot see another tenant's row (RLS).
- */
-export async function tenantCaptivoOrgId(id: string): Promise<string | null> {
-  const t = await withTenant(id, () => db.tenant.findUnique({ where: { id }, select: { captivoOrgId: true } }));
-  return t?.captivoOrgId ?? null;
-}
-
-/**
  * After a plan (or cap) change: tell Captivo ID, without waiting for it and
- * without ever failing the caller (report-plan.ts). Nothing is read or sent
- * where reports are off (self-hosted, Captivo ID not configured).
+ * without ever failing the caller. The plan and caps are read back from the
+ * row the change wrote, together with the report generation the database
+ * trigger raised; a send that does not land is retried by the plan-reports
+ * cron (lib/platform/plan-reports.ts). Nothing is read or sent where reports
+ * are off (self-hosted, Captivo ID not configured).
  */
-export function announcePlanChange(id: string, plan: Plan, limits: TenantLimits): void {
-  if (!planReportsEnabled()) return;
-  void (async () => {
-    try {
-      await reportPlanToCaptivoId({ organizationId: await tenantCaptivoOrgId(id), plan, limits });
-    } catch (e) {
-      console.warn(`plan report to Captivo ID failed: ${e instanceof Error ? e.message : String(e)} (tenant ${id}); sent again with the next change`);
-    }
-  })();
+export function announcePlanChange(id: string): void {
+  announcePlanReport(id);
 }
 
 // Soft delete: hidden from resolvers + fan-out, sessions dropped, restorable
@@ -237,6 +223,11 @@ export async function createTenant(input: { name: string; slug: string; adminEma
     ? `https://${slug}.${domain}/invite/${token}`
     : `/invite/${token}`;
 
+  // A workspace created for a Captivo ID organisation is linked from its first
+  // row: the trigger queued its plan report, and it is sent now (not awaited,
+  // never failing the creation). Captivo ID otherwise keeps the plan it wrote
+  // at registration, not the plan and caps this workspace actually got.
+  if (input.captivoOrgId) announcePlanChange(id);
   // Not awaited: the caller may hold a transaction, and a push never decides anything.
   void pushToPlatform({ title: "New workspace", body: `${name} (${slug})`, data: { type: "platform_tenant", tenantId: id } });
   return { tenant: { id, slug, name }, inviteToken: token, inviteUrl };

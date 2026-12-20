@@ -1,11 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
-vi.mock("@/lib/tenant/scope", () => ({ withTenant: (_t: unknown, fn: () => unknown) => fn() }));
-const findUnique = vi.fn();
-vi.mock("@/lib/db", () => ({ base: {}, db: { tenant: { findUnique: (...a: unknown[]) => findUnique(...a) } } }));
-
-import { entitlementBody, planReportsEnabled, reportPlanToCaptivoId } from "./report-plan";
-import { announcePlanChange } from "./tenants";
+import { entitlementBody, planReportsEnabled, putPlanToCaptivoId, reportPlanToCaptivoId } from "./report-plan";
 
 const SAAS = { CAPTIVO_DEPLOYMENT: "saas", CAPTIVO_ID_ISSUER: "https://id.example.test/", CAPTIVO_ID_SERVICE_SECRET: "svc-secret" };
 const ok = () => vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
@@ -64,39 +59,15 @@ describe("reportPlanToCaptivoId", () => {
   });
 });
 
-describe("announcePlanChange", () => {
-  const saved = { ...process.env };
-  beforeEach(() => {
-    process.env = { ...saved, ...SAAS };
-    findUnique.mockReset();
-  });
-
-  it("reads the workspace's organisation and reports, without the caller waiting", async () => {
-    findUnique.mockResolvedValue({ captivoOrgId: "org7" });
-    const f = ok();
-    vi.stubGlobal("fetch", f);
-    try {
-      expect(announcePlanChange("t1", "pro", { maxUsers: 5 })).toBeUndefined();
-      await vi.waitFor(() => expect(f).toHaveBeenCalledTimes(1));
-      expect(findUnique).toHaveBeenCalledWith({ where: { id: "t1" }, select: { captivoOrgId: true } });
-      const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
-      expect(JSON.parse(init.body as string)).toMatchObject({ organizationId: "org7", product: "ACCESS", plan: "pro", limits: { maxUsers: 5 } });
-    } finally {
-      vi.unstubAllGlobals();
-      process.env = saved;
-    }
-  });
-
-  it("swallows a failed lookup (logged), and reads nothing when reports are off", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    findUnique.mockRejectedValue(new Error("db down"));
-    expect(() => announcePlanChange("t1", "pro", {})).not.toThrow();
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith(expect.stringContaining("db down")));
-    findUnique.mockClear();
-    process.env = { ...saved, CAPTIVO_DEPLOYMENT: undefined };
-    announcePlanChange("t1", "pro", {});
-    expect(findUnique).not.toHaveBeenCalled();
-    warn.mockRestore();
-    process.env = saved;
+describe("putPlanToCaptivoId", () => {
+  it("returns a short reason code, never a body", async () => {
+    const log = vi.fn();
+    const refused = vi.fn(async () => new Response("{\"error\":\"unknown_organization\"}", { status: 404 }));
+    expect(await putPlanToCaptivoId({ organizationId: "org1", plan: "pro", limits: {} }, { fetch: refused as never, env: SAAS, log })).toEqual({ ok: false, error: "http-404" });
+    const down = vi.fn(async () => { throw new Error("ECONNREFUSED"); });
+    expect(await putPlanToCaptivoId({ organizationId: "org1", plan: "pro", limits: {} }, { fetch: down as never, env: SAAS, log })).toEqual({ ok: false, error: "unreachable" });
+    expect(await putPlanToCaptivoId({ organizationId: "org1", plan: "pro", limits: {} }, { fetch: ok() as never, env: SAAS, log })).toEqual({ ok: true });
+    expect(await putPlanToCaptivoId({ organizationId: "org1", plan: "pro", limits: {} }, { fetch: ok() as never, env: {}, log })).toEqual({ ok: false, error: "disabled" });
+    expect(log.mock.calls.join("\n")).not.toContain("svc-secret");
   });
 });

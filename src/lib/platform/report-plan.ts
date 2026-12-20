@@ -17,7 +17,9 @@ import { LIMIT_KEYS, type Plan, type TenantLimits } from "@/lib/platform/tenant-
  *
  * NEVER IN THE WAY. The local change is the one Access enforces, so it is
  * made first and this runs after it: fire-and-forget with a short timeout, a
- * failure is logged and the next change sends the whole entitlement again.
+ * failure is logged. A database trigger queues the report with the change,
+ * and the plan-reports cron re-sends anything missing, failed or older than a
+ * day (lib/platform/plan-reports.ts).
  * Only on the hosted service with Captivo ID configured, and only for a
  * workspace that belongs to a Captivo ID organisation (`captivoOrgId`; null on
  * a tenant an operator created by hand).
@@ -52,6 +54,9 @@ export function entitlementBody(r: PlanReport): { organizationId: string; produc
   };
 }
 
+/** Why a report was not accepted: "http-<status>", "unreachable", or "disabled" (nothing was sent). */
+export type PlanReportResult = { ok: true } | { ok: false; error: string };
+
 /**
  * Sends the report and resolves to whether Captivo ID accepted it. Never
  * throws and never rejects; false also when nothing was sent (self-hosted,
@@ -61,9 +66,22 @@ export async function reportPlanToCaptivoId(
   r: { organizationId: string | null } & Omit<PlanReport, "organizationId">,
   deps: { fetch?: typeof fetch; env?: Record<string, string | undefined>; log?: (msg: string) => void } = {},
 ): Promise<boolean> {
+  return (await putPlanToCaptivoId(r, deps)).ok;
+}
+
+/**
+ * The same call as {@link reportPlanToCaptivoId}, with the reason a report
+ * failed. The reason is stored and logged (lib/platform/plan-reports.ts), so
+ * it is a short code and never a response body; the service secret is never
+ * part of anything logged.
+ */
+export async function putPlanToCaptivoId(
+  r: { organizationId: string | null } & Omit<PlanReport, "organizationId">,
+  deps: { fetch?: typeof fetch; env?: Record<string, string | undefined>; log?: (msg: string) => void } = {},
+): Promise<PlanReportResult> {
   const env = deps.env ?? process.env;
   const log = deps.log ?? ((m: string) => console.warn(m));
-  if (!planReportsEnabled(env) || !r.organizationId) return false;
+  if (!planReportsEnabled(env) || !r.organizationId) return { ok: false, error: "disabled" };
   const issuer = env.CAPTIVO_ID_ISSUER!.trim().replace(/\/+$/, "");
   const secret = env.CAPTIVO_ID_SERVICE_SECRET!.trim();
   const f = deps.fetch ?? fetch;
@@ -75,12 +93,12 @@ export async function reportPlanToCaptivoId(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) {
-      log(`plan report to Captivo ID failed: HTTP ${res.status} (organisation ${r.organizationId}, plan ${r.plan}); sent again with the next change`);
-      return false;
+      log(`plan report to Captivo ID failed: HTTP ${res.status} (organisation ${r.organizationId}, plan ${r.plan}); retried by the plan-reports cron`);
+      return { ok: false, error: `http-${res.status}` };
     }
-    return true;
+    return { ok: true };
   } catch (e) {
-    log(`plan report to Captivo ID failed: ${e instanceof Error ? e.message : String(e)} (organisation ${r.organizationId}, plan ${r.plan}); sent again with the next change`);
-    return false;
+    log(`plan report to Captivo ID failed: ${e instanceof Error ? e.message : String(e)} (organisation ${r.organizationId}, plan ${r.plan}); retried by the plan-reports cron`);
+    return { ok: false, error: "unreachable" };
   }
 }

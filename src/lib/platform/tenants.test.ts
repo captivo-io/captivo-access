@@ -128,3 +128,42 @@ describe("an unclassified tenant defaults to free", () => {
     expect(SRC).toMatch(/plan !== "free" \|\| limits/);
   });
 });
+
+describe("createTenant reports the plan of a linked workspace", () => {
+  const SRC = readFileSync(path.join(__dirname, "tenants.ts"), "utf-8");
+
+  it("announces the plan after creation when the workspace has a Captivo ID organisation", () => {
+    // The link is the creation itself (captivoOrgId goes in with the INSERT).
+    // Captivo ID otherwise keeps the plan it wrote at registration.
+    expect(SRC).toMatch(/if \(input\.captivoOrgId\) announcePlanChange\(id\);/);
+    // After the steps that may still roll the row back, not before.
+    expect(SRC.indexOf("announcePlanChange(id)")).toBeGreaterThan(SRC.indexOf("rollbackCreatedTenantRow(id)"));
+  });
+});
+
+describe("bootstrap.sql plan reports (§9)", () => {
+  const SQL = readFileSync(path.join(__dirname, "..", "..", "..", "prisma", "rls", "bootstrap.sql"), "utf-8");
+
+  it("queues by trigger on the columns that change what Captivo ID is told", () => {
+    expect(SQL).toMatch(/BEFORE INSERT OR UPDATE OF plan, limits, "captivoOrgId" ON "Tenant"/);
+    expect(SQL).toMatch(/IF NEW\."captivoOrgId" IS NULL THEN\s+RETURN NEW;/);
+  });
+
+  it("records success only for the generation that was read, and requeues otherwise", () => {
+    expect(SQL).toMatch(/WHERE id = p_id AND "planReportGeneration" = p_generation;\s+IF FOUND THEN/);
+    expect(SQL).toMatch(/SET "planReportState" = 'queued', "planReportNextAt" = now\(\)\s+WHERE id = p_id AND "planReportGeneration" <> p_generation/);
+  });
+
+  it("backs off with a cap of one day and picks never-sent, due and day-old rows", () => {
+    expect(SQL).toMatch(/least\(5 \* power\(2, least\("planReportAttempts", 16\)\)::int, 1440\)/);
+    expect(SQL).toMatch(/"planReportSentAt" < now\(\) - interval '24 hours'/);
+    expect(SQL).toMatch(/t\."deletedAt" IS NULL/);
+  });
+
+  it("keeps the functions away from PUBLIC and grants them to app only", () => {
+    for (const fn of ["platform_plan_report_due(int, text)", "platform_plan_report_sent(text, int)", "platform_plan_report_failed(text, int, text)"]) {
+      expect(SQL).toContain(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC;`);
+      expect(SQL).toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO app;`);
+    }
+  });
+});

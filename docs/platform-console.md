@@ -86,12 +86,51 @@ change is made locally first and then reported to Captivo ID with
 <CAPTIVO_ID_SERVICE_SECRET>`; body `product: "ACCESS"`, the tenant's Captivo ID
 organisation (`Tenant.captivoOrgId`), the tier, the caps from `limits`, or
 null when uncapped, and `expiresAt: null`). The call is fire-and-forget with a
-5 second timeout: it never blocks or fails the change, a failure is logged as
-`plan report to Captivo ID failed: …`, and the next change (or saving the
-tenant's settings again) sends the whole entitlement again. Nothing is sent on
-a self-hosted install, without `CAPTIVO_ID_ISSUER` and
-`CAPTIVO_ID_SERVICE_SECRET`, or for a tenant an operator created by hand (no
-organisation).
+5 second timeout: it never blocks or fails the change, and a failure is logged
+as `plan report to Captivo ID failed: …`. The plan and caps sent are read back
+from the stored row. Nothing is sent on a self-hosted install, without
+`CAPTIVO_ID_ISSUER` and `CAPTIVO_ID_SERVICE_SECRET`, or for a tenant an
+operator created by hand (no organisation). A workspace created for a Captivo
+ID organisation (self-service sign-up) reports its plan right after creation.
+
+### Plan report reconcile
+
+A report sent only at the moment of a change is lost when it fails, and never
+happens for a workspace whose plan was set before reports existed. So the
+state of each linked workspace's report is kept on its `Tenant` row
+(`planReportGeneration`, `planReportSentGeneration`, `planReportState`
+(`queued` / `sent` / `failed`, null when never queued), `planReportAttempts`,
+`planReportNextAt`, `planReportSentAt`, `planReportError`), and:
+
+- A trigger (`trg_tenant_plan_report_queue`, `prisma/rls/bootstrap.sql` §9)
+  queues the report and raises the generation whenever `plan`, `limits` or
+  `captivoOrgId` actually change on a linked workspace, including its creation.
+- `POST /api/cron/plan-reports` (Bearer `CRON_SECRET`, hourly on the hosted
+  service) sends, at most 200 per pass and for at most 8 minutes, every linked
+  workspace that is not deleted and whose report was never queued, is queued
+  or failed and due, or was last sent more than 24 hours ago
+  (`platform_plan_report_due`). A success is recorded only for the generation
+  that was sent (`platform_plan_report_sent`); if a newer change raised it in
+  the meantime, the row is queued again. A failure backs off 5 minutes,
+  doubling, capped at one day, and is never given up
+  (`platform_plan_report_failed`); the stored reason is `http-<status>` or
+  `unreachable`, never a response body. Each pass logs one line,
+  `plan reports to Captivo ID reconciled: candidates=… sent=… failed=… deferred=…`.
+  The service secret is never logged.
+- The PUT replaces the entitlement, so a repeated report is harmless; the job
+  is a no-op on a self-hosted install (`skipped: single_tenant`) and without
+  Captivo ID configured (`skipped: not_configured`). Its heartbeat is the
+  platform workspace's `plan-reports` `CronRun`.
+
+The hosted stack's scheduler (`deploy-saas/cron/scheduler.sh`, kept on the host)
+must call it hourly, inside the existing hourly branch:
+
+```sh
+  if [ $((i % 12)) -eq 0 ]; then
+    hit access-reviews
+    hit plan-reports
+  fi
+```
 
 ## Where the numbers come from
 

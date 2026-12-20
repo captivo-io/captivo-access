@@ -166,7 +166,7 @@ describe("plan and create", () => {
     mock(updateTenant).mockImplementation(async () => { order.push("update"); });
     mock(announcePlanChange).mockImplementation(() => { order.push("announce"); });
     expect((await planPOST(req("/p", { body: { plan: "pro" } }), params({ id: "t1" })) as Response).status).toBe(200);
-    expect(announcePlanChange).toHaveBeenCalledWith("t1", "pro", {});
+    expect(announcePlanChange).toHaveBeenCalledWith("t1");
     expect(order).toEqual(["update", "announce"]);
     vi.clearAllMocks();
     mock(getTenant).mockResolvedValue(TENANT);
@@ -177,7 +177,8 @@ describe("plan and create", () => {
   it("saving the tenant settings reports the plan and the caps as stored", async () => {
     const res = await tenantPATCH(req("/t", { method: "PATCH", body: { name: "Acme", plan: "pro", limits: { maxUsers: 50, maxSites: "x", junk: 3 } } }), params({ id: "t1" })) as Response;
     expect(res.status).toBe(200);
-    expect(announcePlanChange).toHaveBeenCalledWith("t1", "pro", { maxUsers: 50 });
+    // The plan and caps are read back from the stored row (plan-reports.ts), not passed along.
+    expect(announcePlanChange).toHaveBeenCalledWith("t1");
   });
 
   it("creating a tenant e-mails the invite and lands in the audit log", async () => {
