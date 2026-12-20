@@ -55,7 +55,7 @@
     "jsdom": "26.1.0",
     "prisma": "^7.9.0",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.11"
   },
   "pnpm": {
     "overrides": {
