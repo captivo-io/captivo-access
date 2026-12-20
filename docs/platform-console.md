@@ -38,15 +38,41 @@ when it touches a tenant, to that tenant's own chain as `[Captivo platform] …`
 `⌘K` / `Ctrl K` focuses the jump box (pages and tenants). Below 1040 px the
 sidebar becomes a row of page pills.
 
-The top bar's **Platform consoles** button (four squares) opens a list of the
-four products' operator panels, in this order: Captivo ID (Operator console),
-Captivo Portal (Admin console), Captivo Access (Platform console, this one,
-marked current) and Captivo Trust (Platform console). Every entry but Access
-links to Captivo ID's operator-only redirect `<CAPTIVO_ID_ISSUER>/platform/go/<id|portal|trust>`,
-so Captivo ID owns the real addresses and Access holds no other product's host.
-The base is the Captivo ID sign-in issuer (`CAPTIVO_ID_ISSUER`, with
-`CAPTIVO_ID_CLIENT_ID`, `CAPTIVO_ID_CLIENT_SECRET` and `CAPTIVO_DEPLOYMENT=saas`);
-without that configuration the button is not shown.
+The **Captivo Platform** lockup at the top of the sidebar is the platform
+consoles switcher, built like the tenant console's product switcher (same
+button, same popover). It opens **Platform consoles**, the four products'
+operator panels in the same order as the tenant switcher: Captivo Portal
+(Admin console), Captivo Access (Platform console, this one, marked Current),
+Captivo Trust (Platform console) and Captivo ID (Operator console). Every entry
+but Access links, in the same tab, to Captivo ID's operator-only redirect
+`<CAPTIVO_ID_ISSUER>/platform/go/<portal|trust|id>`, so Captivo ID owns the real
+addresses and Access holds no other product's host. The base is the Captivo ID
+sign-in issuer (`CAPTIVO_ID_ISSUER`, with `CAPTIVO_ID_CLIENT_ID`,
+`CAPTIVO_ID_CLIENT_SECRET` and `CAPTIVO_DEPLOYMENT=saas`); without that
+configuration the lockup is a plain header. Below 1040 px the sidebar (and so
+the switcher) gives way to the page pills; use Captivo ID's operator panel to
+move between consoles there.
+
+The top bar's right-hand side has the same order as every Captivo console: the
+**?** help menu (Documentation, which opens this guide; there is no support
+entry here), the theme toggle, then the alerts bell.
+
+## Plans and Captivo ID
+
+Plans are named Free, Pro and Enterprise everywhere in the console (tags,
+drawer, sidebar shortcuts, the settings form). When an operator moves a tenant
+to another plan (drawer) or saves the tenant's settings (full tenant page), the
+change is made locally first and then reported to Captivo ID with
+`PUT <CAPTIVO_ID_ISSUER>/api/entitlement` (header `X-Captivo-Service:
+<CAPTIVO_ID_SERVICE_SECRET>`; body `product: "ACCESS"`, the tenant's Captivo ID
+organisation (`Tenant.captivoOrgId`), the tier, the caps from `limits`, or
+null when uncapped, and `expiresAt: null`). The call is fire-and-forget with a
+5 second timeout: it never blocks or fails the change, a failure is logged as
+`plan report to Captivo ID failed: …`, and the next change (or saving the
+tenant's settings again) sends the whole entitlement again. Nothing is sent on
+a self-hosted install, without `CAPTIVO_ID_ISSUER` and
+`CAPTIVO_ID_SERVICE_SECRET`, or for a tenant an operator created by hand (no
+organisation).
 
 ## Where the numbers come from
 
