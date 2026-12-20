@@ -7,6 +7,7 @@ import { stalledText, type ReplicaSummary } from "@/lib/recording/replica-summar
 import { humanBytes } from "@/lib/recording/format";
 import { REPLICA_MIN_VERSION } from "@/lib/recording/replica-version";
 import { formatDisplay } from "@/lib/time/display";
+import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 
 // Connector groups on the Connectors page: several connectors that serve the
 // same resources. Sessions are spread over the online active members; standby
@@ -93,6 +94,7 @@ export function GroupsPanel({ groups, connectors }: { groups: GroupCard[]; conne
 }
 
 function Group({ g, onEdit }: { g: GroupCard; onEdit: () => void }) {
+  const tz = useTimezone();
   const online = g.members.filter((m) => m.status === "ONLINE");
   const activeUp = online.filter((m) => !m.standby).length;
   const state = online.length === 0 ? ["down", "No member online"] : activeUp === 0 ? ["warn", "Running on standby"] : online.length < g.members.length ? ["warn", `${online.length} of ${g.members.length} online`] : ["up", "All online"];
@@ -121,7 +123,7 @@ function Group({ g, onEdit }: { g: GroupCard; onEdit: () => void }) {
         <div className="cg-copies" role="status">
           <b>Keeping a copy of recordings on every member</b>
           <span className="cell-sub">
-            Since {formatDisplay(g.replicateSince)}: {g.copies.complete} complete{g.copies.copying > 0 ? `, ${g.copies.copying} still being copied` : ""}
+            Since {formatDisplay(g.replicateSince, "datetime", tz)}: {g.copies.complete} complete{g.copies.copying > 0 ? `, ${g.copies.copying} still being copied` : ""}
             {g.copies.bytes > 0 ? ` · ${humanBytes(g.copies.bytes)} held on the other members` : ""}.
           </span>
           {g.copies.stalled.length > 0 && (

@@ -8,6 +8,7 @@ const queryRaw = vi.fn();
 vi.mock("@/lib/db", () => ({ db: { $queryRaw: (...a: unknown[]) => queryRaw(...a) } }));
 
 import { GET } from "./route";
+import { getPlatformSettings } from "@/lib/settings/platform";
 import { tenantStats, tenantSlugByOrg, tenantSlugAndName } from "@/lib/platform/sql";
 import { currentTenantId } from "@/lib/tenant/context";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
@@ -47,6 +48,7 @@ describe("GET /api/center/summary", () => {
         activity24h: "1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,2",
         lastActivity: "2026-10-20T10:00:00.000Z",
       },
+      timeZone: "Europe/Istanbul",
     });
   });
 
@@ -74,7 +76,7 @@ describe("GET /api/center/summary", () => {
   it("no stats row means empty facts, not an error", async () => {
     (tenantStats as ReturnType<typeof vi.fn>).mockResolvedValue(new Map());
     const res = await GET(req("org_1") as never);
-    expect(await res.json()).toEqual({ name: "Acme Ltd", facts: {} });
+    expect(await res.json()).toEqual({ name: "Acme Ltd", facts: {}, timeZone: "Europe/Istanbul" });
     expect(queryRaw).not.toHaveBeenCalled();
   });
 
@@ -92,5 +94,14 @@ describe("GET /api/center/summary", () => {
     // The window opens 23 hours before the start of the current hour.
     expect(Date.now() - start.getTime()).toBeGreaterThan(23 * 3_600_000 - 1);
     expect(Date.now() - start.getTime()).toBeLessThanOrEqual(24 * 3_600_000);
+  });
+
+  it("names the workspace's display zone, and leaves it out when there is none", async () => {
+    (getPlatformSettings as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ displayTimezone: null });
+    const none = await (await GET(req("org_1") as never)).json();
+    expect(none).not.toHaveProperty("timeZone");
+    expect(none.facts.sessions24h).toBe(9);
+    (getPlatformSettings as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ displayTimezone: "Not/AZone" });
+    expect(await (await GET(req("org_1") as never)).json()).not.toHaveProperty("timeZone");
   });
 });

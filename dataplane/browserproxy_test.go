@@ -1194,7 +1194,7 @@ func TestTrustedClientIP(t *testing.T) {
 // email), paints a fixed non-interactive overlay, and is injected only when
 // the control plane flags the site.
 func TestWatermarkScript(t *testing.T) {
-	s := watermarkScript(`vendor@example.com"</script><script>alert(1)`)
+	s := watermarkScript(`vendor@example.com"</script><script>alert(1)`, "")
 	// json.Marshal escapes quotes and angle brackets (\u003c), so a crafted
 	// identity can neither break out of the string nor close the <script>.
 	if strings.Contains(s, `"</script><script>`) || !strings.Contains(s, `\"\u003c/script\u003e`) {
@@ -1203,7 +1203,7 @@ func TestWatermarkScript(t *testing.T) {
 	if !strings.Contains(s, "pointer-events:none") || !strings.Contains(s, "__captivo_wm") {
 		t.Fatalf("overlay markers missing: %s", s)
 	}
-	out := injectBeforeBody([]byte("<html><head></head><body><p>x</p></body></html>"), []byte(watermarkScript("a@b.co")))
+	out := injectBeforeBody([]byte("<html><head></head><body><p>x</p></body></html>"), []byte(watermarkScript("a@b.co", "")))
 	if strings.Count(string(out), "__captivo_wm") != 1 {
 		t.Fatalf("expected exactly one injection, got: %s", out)
 	}
@@ -1212,8 +1212,23 @@ func TestWatermarkScript(t *testing.T) {
 // Grey at about a third, readable on light and dark pages (black vanished on
 // dark ones).
 func TestWatermarkScriptIsGrey(t *testing.T) {
-	s := watermarkScript("a@b.co")
+	s := watermarkScript("a@b.co", "")
 	if !strings.Contains(s, "fill=\\'#808080\\'") || !strings.Contains(s, "opacity:.3;") {
+		t.Fatalf("%s", s)
+	}
+}
+
+// The clock reads in the workspace's zone when one is given; a name that is
+// not a zone's shape never reaches the page, which then keeps UTC.
+func TestWatermarkScriptZone(t *testing.T) {
+	s := watermarkScript("a@b.co", "Europe/Istanbul")
+	if !strings.Contains(s, `z="Europe/Istanbul"`) || !strings.Contains(s, "shortOffset") || !strings.Contains(s, "' UTC'") {
+		t.Fatalf("%s", s)
+	}
+	if s := watermarkScript("a@b.co", `x"</script>`); !strings.Contains(s, `z=""`) {
+		t.Fatalf("unsafe zone passed through: %s", s)
+	}
+	if s := watermarkScript("a@b.co", ""); !strings.Contains(s, `z=""`) {
 		t.Fatalf("%s", s)
 	}
 }

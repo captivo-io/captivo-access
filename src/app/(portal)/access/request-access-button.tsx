@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
+import { ScheduleZoneSelect, useScheduleZone } from "@/app/(app)/_shell/schedule-zone";
 import { parseDatetimeLocal } from "@/lib/time/datetime-local";
 import type { Schedule } from "@/lib/access/schedule";
 
@@ -42,7 +43,10 @@ export function RequestAccessButton({ requireJustification = true }: { requireJu
 function RequestDialogBody({ onClose, requireJustification }: { onClose: () => void; requireJustification: boolean }) {
   const router = useRouter();
   const tz = useTimezone();
+  // Dates are typed in the viewer's display zone; recurring hours are kept in
+  // the organisation's zone unless another one is picked.
   const zone = tz ?? browserZone();
+  const [schedZone, setSchedZone] = useScheduleZone();
   const [sites, setSites] = useState<Site[] | null>(null);
   const [ticketing, setTicketing] = useState<Ticketing | null>(null);
   const [ticket, setTicket] = useState("");
@@ -94,7 +98,7 @@ function RequestDialogBody({ onClose, requireJustification }: { onClose: () => v
       startsAt = now.toISOString();
       endsAt = new Date(now.getTime() + hours * 3_600_000).toISOString();
     }
-    const schedule: Schedule | undefined = recurring ? { timezone: zone, days, start, end } : undefined;
+    const schedule: Schedule | undefined = recurring ? { timezone: schedZone, days, start, end } : undefined;
     setBusy(true);
     try {
       const res = await fetch("/api/access/requests", {
@@ -196,6 +200,7 @@ function RequestDialogBody({ onClose, requireJustification }: { onClose: () => v
               <input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="From" />
               <span className="t-muted">–</span>
               <input className="input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="Until" />
+              <ScheduleZoneSelect value={schedZone} onChange={setSchedZone} />
             </div>
           </div>
         )}

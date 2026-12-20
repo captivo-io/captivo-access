@@ -6,7 +6,7 @@ import { buildNavModel } from "@/lib/nav/model";
 import { getShellData } from "@/lib/nav/shell-data";
 import { accountState } from "@/lib/auth/account-state";
 import { getProductMenu } from "@/lib/products/switcher-data";
-import { resolvedDisplayTimezone } from "@/lib/settings/timezone";
+import { resolvedDisplayTimezone, workspaceTimeZone } from "@/lib/settings/timezone";
 import { TimezoneProvider } from "@/app/(app)/_shell/timezone-context";
 import { Shell } from "@/app/(app)/_shell/shell";
 import { withRequestTenant } from "@/lib/tenant/request";
@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 // gets the console / User switch at the foot of the sidebar.
 async function PortalLayoutImpl({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
-  const tz = await resolvedDisplayTimezone(user.id);
+  const [tz, orgTz] = await Promise.all([resolvedDisplayTimezone(user.id), workspaceTimeZone()]);
   const [{ counts, workspace }, account] = await Promise.all([getShellData(user), accountState(user.id)]);
   const model = buildNavModel(user.role, counts);
   const records = can(user.role, "read_console") ? await getSearchRecords() : [];
@@ -30,7 +30,7 @@ async function PortalLayoutImpl({ children }: { children: React.ReactNode }) {
   const signIn = await currentSignIn().catch(() => null);
   const planBadge = await loadPlanBadge(user.role).catch(() => null);
   return (
-    <TimezoneProvider tz={tz}>
+    <TimezoneProvider tz={tz} orgTz={orgTz}>
       <Shell
         model={model}
         view="user"

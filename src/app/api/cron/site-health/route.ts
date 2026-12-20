@@ -9,6 +9,7 @@ import { forEachTenantId, inTenant } from "@/lib/cron/for-each-tenant";
 import { reconcilePendingErasures } from "@/lib/connector/policy";
 import { notifyPlatformAlerts } from "@/lib/platform/alert-push";
 import { probeConnectors, recordConnectorEvent, writeConnectorSamples } from "@/lib/connector/history";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
 import { pumpTenant } from "@/lib/logforward/pump";
 import { runRotationPass } from "@/lib/vault/rotation-pass";
 import { processCheckouts } from "@/lib/vault/checkout";
@@ -157,7 +158,8 @@ export async function POST(req: NextRequest) {
           data: { probedAt: now, probeOk: o.probeOk, probeDetail: o.probeDetail, probeLatencyMs: o.probeLatencyMs, ...(o.members ? { probeByConnector: o.members } : {}) },
         });
       }
-      if (tunnels) await writeConnectorSamples(connectors, tunnels, now);
+      // Uptime days are the workspace's days (lib/connector/history.ts).
+      if (tunnels) await writeConnectorSamples(connectors, tunnels, now, (await workspaceTimeZone().catch(() => null)) ?? "UTC");
     });
 
     // 4. NOTIFY -- after the results are safely written, and one scope EACH.

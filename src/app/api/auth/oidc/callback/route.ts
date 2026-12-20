@@ -285,7 +285,7 @@ async function handler(req: NextRequest) {
       if (forApp) return backToApp("not_admin", "app sign-in on the platform host by an organisation with no workspace");
       const secret = process.env.CAPTIVO_ID_CLIENT_SECRET ?? "";
       const token = signWorkspaceClaim(
-        { org: grant.org, orgName: grant.orgName, email, name: claims.name },
+        { org: grant.org, orgName: grant.orgName, email, name: claims.name, ...(grantTimeZone(claims, grant.org) ? { timeZone: grantTimeZone(claims, grant.org)! } : {}) },
         secret,
       );
       const res = NextResponse.redirect(new URL("/workspace/new", managerBaseUrl(req)));

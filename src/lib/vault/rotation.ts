@@ -1,4 +1,6 @@
 import { providerLabel } from "@/lib/vault/providers";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { dbEngineOf, MSSQL_MIN_CONNECTOR, parseDbParams } from "@/lib/database/params";
 import { db } from "@/lib/db";
 import { Prisma } from "@/generated/prisma/client";
@@ -349,9 +351,11 @@ export async function planRotations(now: Date, opts: { siteId?: string; force?: 
   const skipped: RotationSkip[] = [];
   // A password somebody has checked out stands until they are done with it.
   const out = new Map((await db.credentialCheckout.findMany({ where: { siteId: { in: rows.map((r) => r.site.id) }, endedBy: null, endsAt: { gt: now } }, select: { siteId: true, endsAt: true } })).map((c) => [c.siteId, c.endsAt]));
+  // The check-out's end in the workspace's zone, with the date: a check-out can run past midnight.
+  const zone = out.size ? ((await workspaceTimeZone().catch(() => null)) ?? "UTC") : "UTC";
   for (const r of rows) {
     if (out.has(r.site.id)) {
-      skipped.push({ siteId: r.site.id, siteName: r.site.name, reason: `The password is checked out until ${out.get(r.site.id)!.toISOString().slice(11, 16)} UTC; it is changed when that ends.` });
+      skipped.push({ siteId: r.site.id, siteName: r.site.name, reason: `The password is checked out until ${formatWorkspaceTime(out.get(r.site.id)!, "datetime", zone)}; it is changed when that ends.` });
       continue;
     }
     const j = planJob(r, dirs, now, { force: opts.force });

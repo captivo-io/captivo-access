@@ -95,7 +95,8 @@ type CsvItem = {
 /** A review as CSV, one line per grant: the evidence an auditor asks for. Pure. */
 export function reviewToCsv(items: CsvItem[], esc: (v: string) => string): string {
   const iso = (d: Date | null) => (d ? d.toISOString() : "");
-  const head = ["user", "email", "role", "resource", "granted", "granted_by", "ends", "source", "last_used", "decision", "limit_to", "decided_by", "decided_at", "outcome"];
+  // Times are UTC ISO 8601; their headers say so.
+  const head = ["user", "email", "role", "resource", "granted_utc", "granted_by", "ends_utc", "source", "last_used_utc", "decision", "limit_to_utc", "decided_by", "decided_at_utc", "outcome"];
   const lines = [head.join(",")];
   for (const i of items) {
     lines.push([

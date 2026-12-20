@@ -6,6 +6,7 @@ import { startAuthentication } from "@simplewebauthn/browser";
 import { CommandBlock } from "@/app/(app)/_shell/command-block";
 import { buildConnectorCleanupCommand } from "@/lib/connector/repair";
 import { SupportContact } from "@/components/support-contact";
+import { formatWorkspaceTime } from "@/lib/time/display";
 
 type Counts = { users: number; resources: number; connectors: number; recordings: number };
 type State = "ready" | "reauth" | "support";
@@ -24,10 +25,12 @@ const ERRORS: Record<string, string> = {
  * older than ten minutes, the typed confirmation, and the final "closed" state,
  * shown in place because the workspace no longer resolves once it is closed.
  */
-export function CloseWorkspaceView({ slug, counts, until, support, supportUrl = null, state: initial, freshForMs, reauth }: {
+export function CloseWorkspaceView({ slug, counts, until, timeZone = "UTC", support, supportUrl = null, state: initial, freshForMs, reauth }: {
   slug: string;
   counts: Counts;
   until: string;
+  /** The workspace's zone, the one `until` is written in. */
+  timeZone?: string;
   support: string;
   /** Captivo ID's support desk, or null where there is none (the e-mail address alone). */
   supportUrl?: string | null;
@@ -75,7 +78,7 @@ export function CloseWorkspaceView({ slug, counts, until, support, supportUrl = 
     const body = (await res?.json().catch(() => ({}))) as { ok?: boolean; error?: string; restorableUntil?: string };
     setBusy(false);
     if (res?.ok && body?.ok) {
-      setClosedUntil(body.restorableUntil ? new Date(body.restorableUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : until);
+      setClosedUntil(body.restorableUntil ? formatWorkspaceTime(body.restorableUntil, "datetime", timeZone) : until);
       return;
     }
     if (body?.error === "reauth_required") { setState("reauth"); return; }

@@ -75,7 +75,7 @@ func TestOpenKasmSessionSendsTheProxy(t *testing.T) {
 		*strings.Reader
 		*strings.Builder
 	}{strings.NewReader("HTTP/1.0 201 Created\r\nContent-Type: application/json\r\n\r\n{\"id\":\"s1\",\"port\":6902}"), &buf}
-	if _, _, _, _, err := openKasmSession(rw, "k:7900", "", "https://x", true, true, 1280, 800, "", false, false, "access-connector:3128", "abcd"); err != nil {
+	if _, _, _, _, err := openKasmSession(rw, "k:7900", "", "https://x", true, true, 1280, 800, kasmWatermark{}, false, false, "access-connector:3128", "abcd"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(buf.String(), `"proxy":"access-connector:3128","proxyToken":"abcd"`) {

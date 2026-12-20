@@ -24,6 +24,7 @@ import { dayKey, summarizeUptime } from "@/lib/connector/history";
 import { summarizeReplicas } from "@/lib/recording/replica-summary";
 import { canHoldCopies } from "@/lib/recording/replica-version";
 import type { EventLevel } from "@/lib/connector/history";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Connectors" };
@@ -32,12 +33,14 @@ async function AdminConnectorsPageImpl() {
   await requireAdmin();
 
   const now = new Date();
+  // The uptime strip's days are the workspace's (lib/connector/history.ts).
+  const zone = (await workspaceTimeZone()) ?? "UTC";
   const connectors = await db.connector.findMany({
     select: {
       id: true, name: true, status: true, lastSeenAt: true, version: true, createdAt: true, remoteAddr: true, tunnelSpark: true, hostAction: true, platform: true,
       sites: { select: { probeOk: true } },
       groupMemberships: { select: { standby: true, group: { select: { name: true } } } },
-      days: { where: { day: { gte: dayKey(new Date(now.getTime() - 30 * 86_400_000)) } }, select: { day: true, samples: true, online: true } },
+      days: { where: { day: { gte: dayKey(new Date(now.getTime() - 31 * 86_400_000), zone) } }, select: { day: true, samples: true, online: true } },
       events: { orderBy: { at: "desc" }, take: 8, select: { at: true, level: true, text: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -95,7 +98,7 @@ async function AdminConnectorsPageImpl() {
       spark: c.tunnelSpark,
       resources: c.sites.length,
       unreachable: c.sites.filter((s) => s.probeOk === false).length,
-      uptime: summarizeUptime(c.days, now),
+      uptime: summarizeUptime(c.days, now, 30, zone),
       events: c.events.map((e) => ({ at: e.at.toISOString(), level: e.level as EventLevel, text: e.text })),
       remote: remoteControl(!!live[i]?.online && c.status === "ONLINE", t, c.createdAt, Date.now(), c.platform),
       platform: c.platform,

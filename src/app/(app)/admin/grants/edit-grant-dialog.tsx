@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 import { TimezoneHint } from "@/app/(app)/_shell/effective-timezone";
+import { ScheduleZoneSelect, useScheduleZone } from "@/app/(app)/_shell/schedule-zone";
 import { formatDatetimeLocal, parseDatetimeLocal } from "@/lib/time/datetime-local";
 import { CheckoutField } from "./checkout-field";
 import type { Schedule } from "@/lib/access/schedule";
@@ -55,6 +56,7 @@ export function EditGrantBody({ id, startsAt, schedule, endsAt, note, checkout, 
   const [days, setDays] = useState<number[]>(schedule?.days ?? [1, 2, 3, 4, 5]);
   const [from, setFrom] = useState(schedule?.start ?? "09:00");
   const [until, setUntil] = useState(schedule?.end ?? "18:00");
+  const [schedZone, setSchedZone] = useScheduleZone(schedule?.timezone);
   const [noteValue, setNoteValue] = useState(note ?? "");
   const [pwd, setPwd] = useState(checkout?.on ?? false);
   const [pwdMinutes, setPwdMinutes] = useState(checkout?.minutes != null ? String(checkout.minutes) : "");
@@ -64,8 +66,8 @@ export function EditGrantBody({ id, startsAt, schedule, endsAt, note, checkout, 
   async function save() {
     setError(null);
     const payload: { startsAt?: string; endsAt?: string; schedule?: Schedule | null; note: string; passwordCheckout?: boolean; checkoutMinutes?: number | null } = { note: noteValue };
-    // The zone is kept from the grant (its hours were set in it); a new window uses the display zone.
-    if (recurring) payload.schedule = { timezone: schedule?.timezone ?? tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone, days, start: from, end: until };
+    // The zone is kept from the grant (its hours were set in it) unless changed; a new window uses the organisation's zone.
+    if (recurring) payload.schedule = { timezone: schedZone, days, start: from, end: until };
     else if (schedule) payload.schedule = null;
     if (notStarted && startsAtLocal) {
       const sd = parseDatetimeLocal(startsAtLocal, tz);
@@ -132,6 +134,7 @@ export function EditGrantBody({ id, startsAt, schedule, endsAt, note, checkout, 
               <input className="input" type="time" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
               <span className="t-muted">–</span>
               <input className="input" type="time" value={until} onChange={(e) => setUntil(e.target.value)} aria-label="Until" />
+              <ScheduleZoneSelect value={schedZone} onChange={setSchedZone} />
             </div>
           </div>
         )}

@@ -9,7 +9,8 @@ export function grantsToCsv(
   sites: Map<string, SiteTile>,
   esc: (v: string) => string,
 ): string {
-  const head = ["user", "email", "role", "resource", "address", "kind", "status", "reason", "starts", "ends", "recurring", "ticket", "note", "created", "ended"];
+  // Times are UTC ISO 8601 and their headers say so; recurring hours name their own zone.
+  const head = ["user", "email", "role", "resource", "address", "kind", "status", "reason", "starts_utc", "ends_utc", "recurring", "ticket", "note", "created_utc", "ended_utc"];
   const lines = [head.join(",")];
   for (const r of rows) {
     const u = users.get(r.userId);

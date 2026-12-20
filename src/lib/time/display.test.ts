@@ -24,3 +24,20 @@ describe("console date format", () => {
     expect(formatDisplay("not a date")).toBe("");
   });
 });
+
+describe("workspace times and offsets", () => {
+  const at = new Date("2026-12-03T07:06:00Z");
+  it("formatWorkspaceTime: the zone with its offset, or UTC labelled UTC", async () => {
+    const { formatWorkspaceTime } = await import("./display");
+    expect(formatWorkspaceTime(at, "datetime", "Europe/Istanbul")).toBe("3 Dec 2026, 10:06 GMT+3");
+    expect(formatWorkspaceTime(at, "datetime", null)).toBe("3 Dec 2026, 07:06 UTC");
+    expect(formatWorkspaceTime(at, "datetime", "UTC")).toBe("3 Dec 2026, 07:06 UTC");
+  });
+  it("offsetName / offsetMinutes / formatClock", async () => {
+    const { offsetName, offsetMinutes, formatClock } = await import("./display");
+    expect(offsetName("Asia/Kolkata", at)).toBe("GMT+5:30");
+    expect(offsetMinutes("America/St_Johns", at)).toBe(-210);
+    expect(offsetMinutes("UTC", at)).toBe(0);
+    expect(formatClock(at, "Europe/Istanbul")).toBe("10:06 GMT+3");
+  });
+});

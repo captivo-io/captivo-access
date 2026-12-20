@@ -102,3 +102,10 @@ describe("noteText", () => {
     expect(noteText({ ...base, reason: "denied" })).toBeNull();
   });
 });
+
+describe("noteText in the workspace's zone", () => {
+  it("writes the time with the zone's offset", () => {
+    const n = noteText({ reason: "session_close 42m", who: "Ana", email: null, site: "CRM", at: new Date("2026-11-22T20:05:09.123Z"), recordingsUrl: null, timeZone: "Europe/Istanbul" });
+    expect(n?.body).toBe("Captivo Access: Ana closed the session to CRM at 2026-11-22 23:05 GMT+3 after 42m.");
+  });
+});

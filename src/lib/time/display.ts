@@ -37,3 +37,33 @@ export function formatDisplay(at: Date | string | number, mode: DisplayMode = "d
   if (Number.isNaN(d.getTime())) return "";
   return new Intl.DateTimeFormat(DISPLAY_LOCALE, timeZone ? { ...DISPLAY_MODES[mode], timeZone } : DISPLAY_MODES[mode]).format(d);
 }
+
+/** The zone's offset at `at` in the console style: "GMT+3", "GMT-3:30"; UTC is "GMT" or "GMT+0" depending on the runtime. */
+export function offsetName(timeZone: string | null | undefined, at: Date | number = Date.now()): string {
+  const p = new Intl.DateTimeFormat(DISPLAY_LOCALE, timeZone ? { timeZone, timeZoneName: "shortOffset" } : { timeZoneName: "shortOffset" }).formatToParts(new Date(at));
+  return p.find((x) => x.type === "timeZoneName")?.value ?? "GMT";
+}
+
+/** The zone's offset from UTC at `at`, in minutes (east positive). */
+export function offsetMinutes(timeZone: string | null | undefined, at: Date | number = Date.now()): number {
+  const m = /^GMT(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(offsetName(timeZone, at));
+  if (!m || !m[1]) return 0;
+  const v = Number(m[2]) * 60 + Number(m[3] ?? 0);
+  return m[1] === "-" ? -v : v;
+}
+
+/** A clock time with its offset, "14:30 GMT+3": for a moment shown without its date. */
+export function formatClock(at: Date | string | number, timeZone?: string | null): string {
+  const d = at instanceof Date ? at : new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${formatDisplay(d, "time", timeZone)} ${offsetName(timeZone, d)}`;
+}
+
+/**
+ * A workspace-owned moment for mail and stored text: in the workspace's zone
+ * with its offset, or, without a zone, in UTC labelled "UTC" (not "GMT+0").
+ */
+export function formatWorkspaceTime(at: Date | string | number, mode: DisplayMode, timeZone: string | null | undefined): string {
+  if (timeZone && timeZone !== "UTC") return formatDisplay(at, mode, timeZone);
+  return formatDisplay(at, mode, "UTC").replace(/GMT(?:\+0)?$/, "UTC");
+}

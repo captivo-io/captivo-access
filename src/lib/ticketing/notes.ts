@@ -6,6 +6,7 @@ import { addTicketNote, describeSystemError } from "./providers";
 import { checksTickets, loadTicketSystem, systemSecret, systemSpec } from "./system";
 import { noteText, readSnapshot } from "./rules";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
 
 // Work notes on tickets: when a session under a ticketed grant opens or
 // closes, a note saying who, where and for how long is queued here (with the
@@ -26,6 +27,7 @@ export async function queueSessionNotes(events: AuditInput[], now = new Date()):
   const sys = await loadTicketSystem();
   if (!checksTickets(sys) || !sys.writeNotes) return 0;
   const base = await consoleBaseUrl().catch(() => "");
+  const timeZone = await workspaceTimeZone().catch(() => null);
   let queued = 0;
   for (const e of relevant) {
     const g = await db.accessGrant.findFirst({
@@ -36,7 +38,7 @@ export async function queueSessionNotes(events: AuditInput[], now = new Date()):
     if (!g?.ticketRef) continue;
     const at = e.timestamp ? new Date(e.timestamp) : now;
     const n = noteText({
-      reason: e.reason!, who: g.user.name ?? g.user.email, email: g.user.email, site: g.site.name, at,
+      reason: e.reason!, who: g.user.name ?? g.user.email, email: g.user.email, site: g.site.name, at, timeZone,
       // A link to recordings only where sessions are recorded.
       recordingsUrl: base && (await effectiveSiteRecording(g.site.recordSessions)) ? `${base}/admin/recordings?q=${encodeURIComponent(g.ticketRef)}` : null,
     });

@@ -279,6 +279,9 @@ type siteRoute struct {
 	ConsentRequired bool
 	Watermark       bool
 	Keystrokes      bool
+	// TimeZone is the workspace's zone (IANA) the watermark clock reads in;
+	// empty means UTC (no zone set, or a manager that predates it).
+	TimeZone string
 }
 
 // BrowserProxy is the browser-facing identity-aware reverse proxy: it
@@ -356,7 +359,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	siteID, connectorID, tenantID, upstream := site.SiteID, site.ConnectorID, site.TenantID, site.Upstream
 	clipboardMode, insecureSkipVerify, recordSessions, gateway := site.ClipboardMode, site.InsecureSkipVerify, site.RecordSessions, site.Gateway
-	consentRequired, watermark, keystrokes := site.ConsentRequired, site.Watermark, site.Keystrokes
+	consentRequired, watermark, keystrokes, timeZone := site.ConsentRequired, site.Watermark, site.Keystrokes, site.TimeZone
 	allowUpload, allowDownload := fileTransferAllows(site.FileTransferMode)
 
 	// 3. Access decision.
@@ -464,7 +467,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if watermark && !gateway {
 		watermarkText = email
 	}
-	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, upload: allowUpload, download: allowDownload, page: pageRequest(r),
+	inj := injections{record: recordSessions, keystrokes: keystrokes, clipboardMode: clipboardMode, watermarkText: watermarkText, watermarkZone: timeZone, upload: allowUpload, download: allowDownload, page: pageRequest(r),
 		origin: newOriginRewriter(upstream, host)}
 	// Ask the app only for a coding the proxy can open again: a page still gets
 	// the recorder and the guards, and a body naming the app's internal address
@@ -697,7 +700,7 @@ func injectPage(injected []byte, inj injections) []byte {
 		injected = injectBeforeBody(injected, []byte(clipboardScript(inj.clipboardMode)))
 	}
 	if inj.watermarkText != "" {
-		injected = injectBeforeBody(injected, []byte(watermarkScript(inj.watermarkText)))
+		injected = injectBeforeBody(injected, []byte(watermarkScript(inj.watermarkText, inj.watermarkZone)))
 	}
 	if !inj.upload || !inj.download {
 		injected = injectBeforeBody(injected, []byte(fileTransferScript(inj.upload, inj.download)))
@@ -735,8 +738,9 @@ type injections struct {
 	record, keystrokes bool
 	clipboardMode      string
 	watermarkText      string
-	upload, download   bool // file transfer allowed; either false injects fileTransferScript
-	page               bool // the browser is opening a page or frame (pageRequest)
+	watermarkZone      string // IANA zone of the watermark clock; "" = UTC
+	upload, download   bool   // file transfer allowed; either false injects fileTransferScript
+	page               bool   // the browser is opening a page or frame (pageRequest)
 	// origin rewrites the app's internal address in text bodies; nil for none.
 	origin *originRewriter
 	// clientGzip: the browser takes gzip, so a body the proxy changed goes back compressed.
@@ -808,7 +812,9 @@ func clipboardScript(mode string) string {
 }
 
 // watermarkScript builds an inline <script> that overlays a tiled, translucent
-// DLP watermark (the vendor's identity + a live UTC clock) on the page — the
+// DLP watermark (the vendor's identity + a live clock in the workspace's zone,
+// with its offset, "2026-12-03 10:06 GMT+3"; UTC when zone is empty or the
+// browser does not know it) on the page — the
 // transparent-mode counterpart of KasmVNC's -DLP_WatermarkText. pointer-events:
 // none, so it never blocks the app; refreshed every minute so screenshots carry
 // the time. Deterrent + attribution, like the clipboard guard (a vendor who
@@ -816,11 +822,16 @@ func clipboardScript(mode string) string {
 // Mid-grey at about a third: black vanished on dark pages (as KasmVNC's white
 // did on light ones), grey reads on both. Same look as the remote-desktop
 // overlay (src/app/gateway/[siteId]/session/shell/watermark.tsx).
-func watermarkScript(text string) string {
+func watermarkScript(text, zone string) string {
 	quoted, _ := json.Marshal(text)
-	return `<script>(function(){try{var t=` + string(quoted) + `;var d=document.createElement('div');d.id='__captivo_wm';d.setAttribute('style','position:fixed;inset:0;z-index:2147483646;pointer-events:none;opacity:.3;');` +
+	if !validZoneName(zone) {
+		zone = ""
+	}
+	qzone, _ := json.Marshal(zone)
+	return `<script>(function(){try{var t=` + string(quoted) + `,z=` + string(qzone) + `;var d=document.createElement('div');d.id='__captivo_wm';d.setAttribute('style','position:fixed;inset:0;z-index:2147483646;pointer-events:none;opacity:.3;');` +
 		`function svg(s){return "url(\"data:image/svg+xml;utf8,"+encodeURIComponent('<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'420\' height=\'220\'><text x=\'20\' y=\'120\' transform=\'rotate(-24 210 110)\' font-family=\'system-ui,sans-serif\' font-size=\'18\' font-weight=\'600\' fill=\'#808080\'>'+s.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</text></svg>')+"\")";}` +
-		`function paint(){var n=new Date();var hh=('0'+n.getUTCHours()).slice(-2),mm=('0'+n.getUTCMinutes()).slice(-2);d.style.backgroundImage=svg(t+'  \u00b7  '+n.toISOString().slice(0,10)+' '+hh+':'+mm+' UTC');}` +
+		`function clock(n){if(z){try{var p={};new Intl.DateTimeFormat('en-GB',{timeZone:z,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).formatToParts(n).forEach(function(x){p[x.type]=x.value;});return p.year+'-'+p.month+'-'+p.day+' '+p.hour+':'+p.minute+' '+p.timeZoneName;}catch(e){}}var hh=('0'+n.getUTCHours()).slice(-2),mm=('0'+n.getUTCMinutes()).slice(-2);return n.toISOString().slice(0,10)+' '+hh+':'+mm+' UTC';}` +
+		`function paint(){d.style.backgroundImage=svg(t+'  \u00b7  '+clock(new Date()));}` +
 		`paint();setInterval(paint,60000);var m=function(){if(document.body)document.body.appendChild(d);};if(document.body)m();else addEventListener('DOMContentLoaded',m);}catch(e){}})();</script>`
 }
 
@@ -1382,4 +1393,19 @@ func relaxReplayCORP(h http.Header) {
 	if strings.EqualFold(strings.TrimSpace(h.Get("Cross-Origin-Resource-Policy")), "same-origin") {
 		h.Set("Cross-Origin-Resource-Policy", "same-site")
 	}
+}
+
+// validZoneName accepts an IANA zone name's shape ("Europe/Istanbul",
+// "America/Argentina/Buenos_Aires", "Etc/GMT+3", "UTC"); the browser then
+// decides whether it knows the zone.
+func validZoneName(z string) bool {
+	if z == "" || len(z) > 64 {
+		return false
+	}
+	for _, c := range z {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '/' || c == '_' || c == '-' || c == '+') {
+			return false
+		}
+	}
+	return true
 }

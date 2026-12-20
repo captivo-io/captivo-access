@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { getConnectorTelemetry, type HostActionStatus } from "@/lib/connector/telemetry";
 import { foldHostAction, storedHostAction } from "@/lib/connector/host-action";
+import { formatDatetimeLocal } from "@/lib/time/datetime-local";
 
 /** The scheduler's health pass runs every 5 minutes; each sample stands for that long. */
 export const SAMPLE_MINUTES = 5;
@@ -13,7 +14,12 @@ const DAY_KEEP = 40;
 export type EventLevel = "ok" | "warn" | "bad" | "info";
 export type DayState = "ok" | "warn" | "bad" | "none";
 
-export const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+/**
+ * A day key, YYYY-MM-DD, in the workspace's zone (UTC when it has none). The
+ * stored ConnectorDay rows use the same key, so a day on the strip is the
+ * workspace's day. (Rows written before 2.107.0 are UTC days.)
+ */
+export const dayKey = (d: Date, zone = "UTC") => formatDatetimeLocal(d, zone).slice(0, 10);
 
 /** Notes something that happened to a connector. Best-effort: never fails its caller. */
 export async function recordConnectorEvent(connectorId: string, level: EventLevel, text: string): Promise<void> {
@@ -32,16 +38,16 @@ export interface UptimeSummary {
 }
 
 /**
- * The 30-day strip: one entry per UTC day, oldest first, ending today. A day
+ * The 30-day strip: one entry per day in `zone`, oldest first, ending today. A day
  * with no samples is "none" (the connector did not exist yet, or history
  * started later); a day with any downtime under an hour is "warn"; more is "bad".
  */
-export function summarizeUptime(rows: { day: string; samples: number; online: number }[], now: Date, span = 30): UptimeSummary {
+export function summarizeUptime(rows: { day: string; samples: number; online: number }[], now: Date, span = 30, zone = "UTC"): UptimeSummary {
   const by = new Map(rows.map((r) => [r.day, r]));
   let samples = 0, online = 0;
   const days: UptimeSummary["days"] = [];
   for (let i = span - 1; i >= 0; i--) {
-    const date = dayKey(new Date(now.getTime() - i * 86_400_000));
+    const date = shiftDay(dayKey(now, zone), -i);
     const r = by.get(date);
     if (!r || r.samples === 0) {
       days.push({ date, state: "none", minutes: 0 });
@@ -57,6 +63,12 @@ export function summarizeUptime(rows: { day: string; samples: number; online: nu
     downtimeMin: (samples - online) * SAMPLE_MINUTES,
     days,
   };
+}
+
+/** "2026-03-29" moved by `n` calendar days (no zone involved: a day is a day). */
+function shiftDay(key: string, n: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
 export const pushSpark = (spark: number[], value: number) => [...spark, value].slice(-SPARK_LENGTH);
@@ -96,8 +108,9 @@ export async function writeConnectorSamples(
   rows: { id: string; tunnelSpark: number[]; hostAction?: unknown }[],
   probe: Map<string, Probe>,
   now: Date,
+  zone = "UTC",
 ): Promise<void> {
-  const day = dayKey(now);
+  const day = dayKey(now, zone);
   for (const c of rows) {
     const p = probe.get(c.id);
     if (!p) continue;

@@ -13,6 +13,8 @@ import { ConsentGate } from "./consent-gate";
 import { ModerationGate } from "./moderation-gate";
 import { moderationRequired } from "@/lib/moderation/rules";
 import { withRequestTenant } from "@/lib/tenant/request";
+import { TimezoneProvider } from "@/app/(app)/_shell/timezone-context";
+import { resolvedDisplayTimezone, workspaceTimeZone } from "@/lib/settings/timezone";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Session" };
@@ -51,13 +53,16 @@ async function GatewaySessionPageImpl({ params }: { params: Promise<{ siteId: st
   const protocol: GatewayProtocol = cred?.protocol === "SSH" || cred?.protocol === "VNC" ? cred.protocol : "RDP";
   // A resource that needs a moderator connects only once one admits the session (lib/moderation).
   const moderated = moderationRequired(site);
+  // The watermark's clock reads in the workspace's zone (shell/watermark.tsx).
+  const [tz, orgTz] = await Promise.all([resolvedDisplayTimezone(user.id), workspaceTimeZone()]);
+  const zoned = (node: React.ReactNode) => <TimezoneProvider tz={tz} orgTz={orgTz}>{node}</TimezoneProvider>;
   if (consentNeeded) {
-    return <ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} moderated={moderated} />;
+    return zoned(<ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} moderated={moderated} />);
   }
   const session = mode === "ISOLATED"
     ? <IsolatedSession siteId={siteId} siteName={site.name} recorded={recorded} fileTransferMode={fileTransferMode} />
     : <GatewaySession siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;
-  return moderated ? <ModerationGate siteId={siteId}>{session}</ModerationGate> : session;
+  return zoned(moderated ? <ModerationGate siteId={siteId}>{session}</ModerationGate> : session);
 }
 
 export default async function GatewaySessionPage(...args: Parameters<typeof GatewaySessionPageImpl>) {

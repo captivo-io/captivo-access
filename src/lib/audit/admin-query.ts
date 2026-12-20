@@ -58,7 +58,8 @@ export async function listAdminAuditEvents(filter: AdminAuditFilter): Promise<{ 
   return { rows, total };
 }
 
-const CSV_HEADER = ["timestamp", "seq", "actorEmail", "action", "targetType", "targetId", "summary", "clientIp"];
+// Cells are UTC ISO 8601; the header says so (exports name their zone).
+const CSV_HEADER = ["timestamp_utc", "seq", "actorEmail", "action", "targetType", "targetId", "summary", "clientIp"];
 
 export function adminToCsv(rows: AdminAuditRow[], escape: (v: string) => string): string {
   const lines = [CSV_HEADER.join(",")];

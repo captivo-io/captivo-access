@@ -99,8 +99,9 @@ export async function listAuditEvents(filter: AuditFilter): Promise<{ rows: Audi
   return { rows, total };
 }
 
+// Cells are UTC ISO 8601; the header says so (exports name their zone).
 const CSV_HEADER = [
-  "timestamp",
+  "timestamp_utc",
   "userName",
   "userEmail",
   "company",

@@ -150,7 +150,7 @@ export async function startCheckout(o: { userId: string; userEmail: string; site
   const willRotate = !!st.method && !st.unsupported;
   await recordAdminAction({
     actor: { id: o.userId, email: o.userEmail }, action: "credential.checkout", targetType: "resource", targetId: o.siteId,
-    summary: `Checked out the password of ${st.target.username}@${st.target.host} on "${site.name}" until ${endsAt.toISOString()}${o.reason.trim() ? `: ${o.reason.trim()}` : " (no reason given)"}`.slice(0, 500),
+    summary: `Checked out the password of ${st.target.username}@${st.target.host} on "${site.name}" until ${endsAt.toISOString().slice(0, 16).replace("T", " ")} UTC${o.reason.trim() ? `: ${o.reason.trim()}` : " (no reason given)"}`.slice(0, 500),
     metadata: { checkoutId: row.id, connectorId: pick.id, endsAt: endsAt.toISOString(), willRotate },
     clientIp: o.ip,
   });

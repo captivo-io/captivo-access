@@ -13,7 +13,8 @@ import { CleanupHostButton } from "./cleanup-host";
 import type { DayState, EventLevel } from "@/lib/connector/history";
 import type { HostActionStatus } from "@/lib/connector/telemetry";
 import type { RemoteControl, StoredHostAction } from "@/lib/connector/host-action";
-import { formatDisplay } from "@/lib/time/display";
+import { formatClock, formatDisplay } from "@/lib/time/display";
+import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 
 export interface ConnectorCard {
   id: string;
@@ -189,10 +190,11 @@ export function maskIp(addr: string): string {
   const p = host.split(".");
   return p.length === 4 ? `${p[0]}.${p[1]}.•••.•••` : `${host.split(":").slice(0, 2).join(":")}:•••`;
 }
-const time = (iso: string) => formatDisplay(iso, "time");
-const date = (iso: string) => formatDisplay(iso, "date");
+const time = (iso: string, tz: string | null) => formatClock(iso, tz);
+const date = (iso: string, tz: string | null) => formatDisplay(iso, "date", tz);
 
 function Card({ c, mgr, updateCommand, managerUrlIsLocal, onRevoked }: { c: ConnectorCard; mgr: string; updateCommand: UpdateCommands; managerUrlIsLocal: boolean; onRevoked: () => void }) {
+  const tz = useTimezone();
   const [open, setOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const revoked = c.status === "REVOKED";
@@ -224,20 +226,20 @@ function Card({ c, mgr, updateCommand, managerUrlIsLocal, onRevoked }: { c: Conn
             {c.hostname && <span>{c.hostname}</span>}
             {c.version && <span>v{c.version}</span>}
             {c.platform && <span title="Installed as a program, without Docker: it serves web apps, databases, Kubernetes clusters and TCP tunnels.">{platformLabel(c.platform)}</span>}
-            <span>paired {date(c.createdAt)}</span>
+            <span>paired {date(c.createdAt, tz)}</span>
             {c.groups.map((g) => <span key={g.name} className="cn-group">{g.name}{g.standby ? " · standby" : ""}</span>)}
           </div>
         </div>
         <div className="cn-state">
           <span className={`rs-pill ${pill[0]}`}><span className="rs-pdot" aria-hidden="true" /> {pill[1]}</span>
-          {signal != null && !revoked && <span className="cn-signal">Last signal: {ago(Date.now() - signal)} · {time(new Date(signal).toISOString())}</span>}
+          {signal != null && !revoked && <span className="cn-signal">Last signal: {ago(Date.now() - signal)} · {time(new Date(signal).toISOString(), tz)}</span>}
         </div>
       </div>
 
       {revoked ? (
         <div className="cn-band bad">
           <span>{c.stored?.action === "uninstall"
-            ? `Removed from its host from the console on ${date(c.stored.at)}${c.stored.keepData ? "; its recordings and keys were left on the host" : ""}.`
+            ? `Removed from its host from the console on ${date(c.stored.at, tz)}${c.stored.keepData ? "; its recordings and keys were left on the host" : ""}.`
             : "This connector's access is revoked; it can no longer connect."}</span>
           <span className="cn-band-acts">
             <CleanupHostButton />
@@ -308,7 +310,7 @@ function Card({ c, mgr, updateCommand, managerUrlIsLocal, onRevoked }: { c: Conn
                 ) : (
                   <ul className="cn-events">
                     {c.events.map((e, i) => (
-                      <li key={i}><span className="mono" title={formatDisplay(e.at, "full")}>{time(e.at)}</span><i className={`cn-edot ${e.level}`} aria-hidden="true" /><span>{e.text}</span></li>
+                      <li key={i}><span className="mono" title={formatDisplay(e.at, "full", tz)}>{time(e.at, tz)}</span><i className={`cn-edot ${e.level}`} aria-hidden="true" /><span>{e.text}</span></li>
                     ))}
                   </ul>
                 )}

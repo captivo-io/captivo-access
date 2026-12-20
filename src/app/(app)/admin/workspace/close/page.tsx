@@ -7,6 +7,8 @@ import { closeFacts, workspaceCounts, SUPPORT_ADDRESS } from "@/lib/workspace/cl
 import { closeRefusal, restorableUntil, FRESH_AUTH_MS } from "@/lib/workspace/close-gate";
 import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
 import { withRequestTenant } from "@/lib/tenant/request";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { CloseWorkspaceView } from "./close-view";
 import { supportUrl } from "@/lib/products/platform-consoles";
 
@@ -26,7 +28,9 @@ async function CloseWorkspacePageImpl() {
     getOidcConfig().catch(() => null),
     db.passkey.count({ where: { userId: user.id } }),
   ]);
-  const until = restorableUntil(facts.now, PURGE_AFTER_DAYS).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  // A moment, in the workspace's zone (labelled UTC when it has none), so it reads the same in the mail.
+  const zone = (await workspaceTimeZone()) ?? "UTC";
+  const until = formatWorkspaceTime(restorableUntil(facts.now, PURGE_AFTER_DAYS), "datetime", zone);
 
   return (
     <main className="wc">
@@ -41,6 +45,7 @@ async function CloseWorkspacePageImpl() {
         slug={ws.slug as string}
         counts={counts}
         until={until}
+        timeZone={zone}
         support={SUPPORT_ADDRESS}
         supportUrl={supportUrl(process.env, "ACCESS")}
         state={refusal === "support_session" ? "support" : refusal === "reauth_required" ? "reauth" : "ready"}

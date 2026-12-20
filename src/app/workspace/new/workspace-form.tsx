@@ -1,5 +1,6 @@
 "use client";
 
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { useState } from "react";
 
 const MESSAGES: Record<string, string> = {
@@ -15,7 +16,7 @@ const MESSAGES: Record<string, string> = {
   unauthorized: "Your sign-in expired. Please sign in again.",
 };
 
-export function WorkspaceForm({ defaultSlug, domain }: { defaultSlug: string; domain: string }) {
+export function WorkspaceForm({ defaultSlug, domain, timeZone = "UTC" }: { defaultSlug: string; domain: string; timeZone?: string }) {
   const [slug, setSlug] = useState(defaultSlug);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +49,7 @@ export function WorkspaceForm({ defaultSlug, domain }: { defaultSlug: string; do
     }
     setBusy(false);
     if (body.error === "workspace_closed") {
-      const until = body.restorableUntil ? new Date(body.restorableUntil).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : null;
+      const until = body.restorableUntil ? formatWorkspaceTime(body.restorableUntil, "datetime", timeZone) : null;
       setError(`Your organisation's workspace${body.workspace ? ` ${body.workspace}` : ""} was closed.${until ? ` It can be restored until ${until} by writing to ${body.support ?? "support"};` : ""} after that a new one can be set up here.`);
       return;
     }

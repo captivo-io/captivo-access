@@ -1,4 +1,6 @@
 import { elevationAccountName, elevationPlan } from "@/lib/vault/elevation";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
+import { offsetMinutes, offsetName } from "@/lib/time/display";
 import { commandPolicyFor } from "@/lib/policy/command-policy-load";
 import { NextRequest, NextResponse } from "next/server";
 import { effectiveEgress } from "@/lib/isolation/egress";
@@ -57,16 +59,29 @@ async function handler(req: NextRequest) {
 
   if (site.accessMode === "ISOLATED") {
     if (!isolationEnabled()) return NextResponse.json({ error: "isolation_disabled" }, { status: 404 });
-    // DLP watermark (live-view): vendor email + live UTC clock, rendered by KasmVNC to
+    // DLP watermark (live-view): vendor email + live clock, rendered by KasmVNC to
     // every client. Resolve per-site override against the global default.
+    // KasmVNC draws the clock as UTC plus a fixed offset (-DLP_WatermarkTimeOffsetMinutes),
+    // so the workspace's zone travels as its offset at session start with the
+    // label to match. watermarkText stays the UTC form for a broker that
+    // predates the zoned one: it ignores the new fields, and its clock still
+    // matches its label.
     const isoMembers = routeMembers(site, { engines: true }).eligible;
     if (isoMembers.length === 0) return NextResponse.json({ error: "no_connector" }, { status: 503 });
     const watermarkOn = site.watermark ?? (await resolvedWatermarkDefault());
     let watermarkText = "";
+    let watermarkZoned: { watermarkTextZoned: string; watermarkOffsetMinutes: number } | null = null;
     if (watermarkOn) {
       const u = await db.user.findUnique({ where: { id: userId }, select: { email: true } });
       const who = u?.email ?? "";
-      if (who) watermarkText = who + "  %Y-%m-%d %H:%M UTC";
+      if (who) {
+        watermarkText = who + "  %Y-%m-%d %H:%M UTC";
+        const zone = await workspaceTimeZone();
+        if (zone) {
+          const now = new Date();
+          watermarkZoned = { watermarkTextZoned: `${who}  %Y-%m-%d %H:%M ${offsetName(zone, now)}`, watermarkOffsetMinutes: offsetMinutes(zone, now) };
+        }
+      }
     }
     return NextResponse.json({
       transport: "kasm",
@@ -79,6 +94,7 @@ async function handler(req: NextRequest) {
       clipboardMode,
       record,
       watermarkText,
+      ...(watermarkZoned ?? {}),
       fileTransferMode: site.fileTransferMode ?? (await resolvedIsolatedFileTransferDefault()),
       insecureSkipVerify: site.insecureSkipVerify,
       // The browser's network rule, applied by the connector's egress proxy.
