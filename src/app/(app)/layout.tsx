@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { captivoAccountUrl } from "@/lib/auth/captivo-id-client";
 import { requireUser } from "@/lib/current-user";
 import { isPlatformAdmin } from "@/lib/platform/auth";
-import { can } from "@/lib/auth/roles";
+import { can, isConsoleUser } from "@/lib/auth/roles";
 import { getSearchRecords } from "@/lib/search";
 import { UpdateBanner } from "@/app/(app)/_shell/update-banner";
 import { getUpdateCheckConfig } from "@/lib/updates/update-check-config";
@@ -21,6 +21,7 @@ import { supportSessionInfo } from "@/lib/support/session";
 import { currentSignIn } from "@/lib/auth/session";
 import { EmergencyBanner } from "./_shell/emergency-banner";
 import { loadPlanBadge } from "@/lib/platform/plan-summary-data";
+import { supportUrl } from "@/lib/products/platform-consoles";
 
 // requireUser() must be read fresh from the DB on every request (session/role changes reflect immediately).
 export const dynamic = "force-dynamic";
@@ -66,6 +67,8 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
         workspace={workspace}
         user={{ name: user.name, email: user.email }}
         accountUrl={captivoAccountUrl()}
+        // Support is for the customer's console people; vendors and plain users ask their own administrator.
+        supportUrl={isConsoleUser(user.role) ? supportUrl(process.env, "ACCESS") : null}
         account={account}
         planBadge={planBadge}
         banners={

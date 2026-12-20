@@ -54,3 +54,16 @@ export function platformConsoleItems(idBase: string | null | undefined): Platfor
     return { ...e, current, href: current ? ACCESS_PLATFORM_HOME : `${base}/platform/go/${e.product}` };
   });
 }
+
+/**
+ * Captivo's support desk for a product: Captivo ID's support page with the
+ * product already chosen, or null where this installation does not sign in
+ * with Captivo ID (self-hosted, or not configured). The same base as the
+ * platform consoles switcher, so the link appears exactly where the person
+ * already has a Captivo account to open the request with. Callers fall back
+ * to the support e-mail address when this is null. Server-side only.
+ */
+export function supportUrl(env: Record<string, string | undefined>, product: SwitchProduct = "ACCESS"): string | null {
+  const base = platformConsolesBase(env);
+  return base ? `${base}/account/support?product=${encodeURIComponent(product)}` : null;
+}

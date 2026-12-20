@@ -8,6 +8,7 @@ import { ConsoleHome } from "./_console/console-home";
 import { Onboarding } from "./_console/onboarding";
 import { getOnboardingFacts, onboardingView } from "@/lib/console/onboarding";
 import { withRequestTenant } from "@/lib/tenant/request";
+import { supportUrl } from "@/lib/products/platform-consoles";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Console" };
@@ -57,7 +58,7 @@ async function DashboardPageImpl() {
     return (
       <main>
         {head(false, true)}
-        <Onboarding view={view} host={host} />
+        <Onboarding view={view} host={host} supportUrl={supportUrl(process.env, "ACCESS")} />
       </main>
     );
   }

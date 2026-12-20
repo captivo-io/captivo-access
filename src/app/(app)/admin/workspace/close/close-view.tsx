@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { startAuthentication } from "@simplewebauthn/browser";
 import { CommandBlock } from "@/app/(app)/_shell/command-block";
 import { buildConnectorCleanupCommand } from "@/lib/connector/repair";
+import { SupportContact } from "@/components/support-contact";
 
 type Counts = { users: number; resources: number; connectors: number; recordings: number };
 type State = "ready" | "reauth" | "support";
@@ -23,11 +24,13 @@ const ERRORS: Record<string, string> = {
  * older than ten minutes, the typed confirmation, and the final "closed" state,
  * shown in place because the workspace no longer resolves once it is closed.
  */
-export function CloseWorkspaceView({ slug, counts, until, support, state: initial, freshForMs, reauth }: {
+export function CloseWorkspaceView({ slug, counts, until, support, supportUrl = null, state: initial, freshForMs, reauth }: {
   slug: string;
   counts: Counts;
   until: string;
   support: string;
+  /** Captivo ID's support desk, or null where there is none (the e-mail address alone). */
+  supportUrl?: string | null;
   state: State;
   freshForMs: number;
   reauth: { captivo: boolean; passkey: boolean; sso: boolean };
@@ -85,7 +88,7 @@ export function CloseWorkspaceView({ slug, counts, until, support, state: initia
         <span className="wc-done-ic" aria-hidden="true">✓</span>
         <h2>Workspace closed</h2>
         <p><b>{slug}</b> is offline and every session has ended, this one included. If this workspace sends email, its administrators have been told.</p>
-        <p>The data is kept until <b>{closedUntil}</b>. To restore it before then, write to <a href={`mailto:${support}`}>{support}</a>. After that it is removed for good.</p>
+        <p>The data is kept until <b>{closedUntil}</b>. To restore it before then, <SupportContact url={supportUrl} email={support} />. After that it is removed for good.</p>
         <p>Remember to run the cleanup command on each connector host if you haven&apos;t yet.</p>
         <a className="btn" href="https://captivo.io">Go to captivo.io</a>
       </section>
@@ -101,7 +104,7 @@ export function CloseWorkspaceView({ slug, counts, until, support, state: initia
           <li>The console and every app published from this workspace stop at once, for everyone.</li>
           <li>All sessions end, including vendors in the middle of one.</li>
           <li>Connectors can no longer connect. Their containers stay on your hosts until you remove them.</li>
-          <li>The data is kept until <b>{until}</b> and can be restored by writing to <a href={`mailto:${support}`}>{support}</a>. After that it is removed permanently.</li>
+          <li>The data is kept until <b>{until}</b>. To restore it before then, <SupportContact url={supportUrl} email={support} />. After that it is removed permanently.</li>
         </ul>
         <div className="wc-counts">
           <div><b className="mono">{counts.users}</b><span>{counts.users === 1 ? "user" : "users"}</span></div>

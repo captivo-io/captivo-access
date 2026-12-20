@@ -13,6 +13,7 @@ import { currentTenantId } from "@/lib/tenant/context";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { withTenant, SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { supportUrl } from "@/lib/products/platform-consoles";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,7 +61,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   // workspace open, and one sent for a close that then failed would mislead.
   if (recipients.length) {
     const fmt = until.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-    await sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS }) });
+    await sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS, supportUrl: supportUrl(process.env, "ACCESS") }) });
   }
   return NextResponse.json({ ok: true, restorableUntil: until.toISOString() });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });

@@ -14,6 +14,7 @@ import { useLiveCount } from "./live-count";
 import type { AccountState } from "@/lib/auth/account-state";
 import type { PlanBadgeData } from "@/lib/platform/plan-summary-data";
 import { PlanBadge } from "./plan-badge";
+import { SupportMenuItem } from "./support-menu-item";
 
 /** Arrow keys, Home and End move between a menu's items. */
 function moveFocus(e: React.KeyboardEvent, menu: HTMLElement | null) {
@@ -39,7 +40,7 @@ export type ShellView = "admin" | "user";
  * both) and the signed-in person. Below 1000px it is a drawer, opened from the
  * header's menu button through <html data-nav-open>.
  */
-export function Sidebar({ model, view, roleLabel, products, workspace, user, accountUrl, account, planBadge }: {
+export function Sidebar({ model, view, roleLabel, products, workspace, user, accountUrl, supportUrl = null, account, planBadge }: {
   model: NavModel;
   view: ShellView;
   /** The console side of the view switch is named after the person's role (Admin, Operator, Auditor). */
@@ -49,6 +50,8 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
   user: { name: string; email: string };
   /** The Captivo account page, or null where there is no centre (self-hosted). */
   accountUrl: string | null;
+  /** Captivo ID's support desk for Access, or null where there is none (self-hosted) or the person has no console role. */
+  supportUrl?: string | null;
   account: AccountState;
   /** The plan badge beside the product header; null where there is no plan (self-hosted). */
   planBadge?: PlanBadgeData | null;
@@ -235,9 +238,10 @@ export function Sidebar({ model, view, roleLabel, products, workspace, user, acc
                 {!account.recoveryOn && <span className="sb-pop-dot" title="Recovery isn't set up" aria-label="not set up" />}
               </Link>
               <Link href={view === "admin" ? "/settings/preferences" : "/preferences"} className="sb-pop-item" role="menuitem"><NavIcon name="settings" size={16} /> Preferences</Link>
+              {(supportUrl || (accountUrl && account.idLinked)) && <span className="sb-pop-sep" role="separator" />}
+              <SupportMenuItem href={supportUrl} />
               {accountUrl && account.idLinked && (
                 <>
-                  <span className="sb-pop-sep" role="separator" />
                   <a
                     href={accountUrl}
                     className="sb-pop-item"

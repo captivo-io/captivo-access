@@ -12,6 +12,8 @@ import { WorkspaceForm } from "./workspace-form";
 import { tenantByOrg } from "@/lib/platform/sql";
 import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
 import { restorableUntil, SUPPORT_ADDRESS } from "@/lib/workspace/close-gate";
+import { supportUrl } from "@/lib/products/platform-consoles";
+import { SupportContact } from "@/components/support-contact";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Set up your workspace" };
@@ -39,7 +41,7 @@ async function NewWorkspacePageImpl() {
         <h1>{claim.orgName}&apos;s workspace was closed</h1>
         <p>
           The Captivo Access workspace <b>{existing.slug}</b> was closed by an administrator. Its data is kept
-          until <b>{until}</b>: to restore it, write to <a href={`mailto:${SUPPORT_ADDRESS}`}>{SUPPORT_ADDRESS}</a>.
+          until <b>{until}</b>: to restore it, <SupportContact url={supportUrl(process.env, "ACCESS")} email={SUPPORT_ADDRESS} />.
         </p>
         <p>After that date it is removed for good and you can set up a new workspace here.</p>
       </AuthShell>
