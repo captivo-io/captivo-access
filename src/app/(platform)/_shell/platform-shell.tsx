@@ -15,9 +15,10 @@ export const LIVE_POLL_MS = 20_000;
  * The platform console's shell: the Access console shell (.shell / .sb / .ah)
  * with the operator's sidebar, the top bar with the jump box, the pill row on
  * narrow screens, and the overlays every page shares: the tenant drawer
- * (?drawer=slug), the New tenant dialog (?new=1) and the toast.
+ * (?drawer=slug), the New tenant dialog (?new=1) and the toast. `idBase` is
+ * Captivo ID's base URL for the platform consoles switcher (null: none).
  */
-export function PlatformShell({ user, host, domain, tenants, alerts: initialAlerts, healthTone, children }: { user: { name: string; email: string }; host: string; domain: string | null; tenants: TenantLite[]; alerts: number; healthTone: "ok" | "warn" | "bad"; children: React.ReactNode }) {
+export function PlatformShell({ user, host, domain, tenants, alerts: initialAlerts, healthTone, idBase, children }: { user: { name: string; email: string }; host: string; idBase: string | null; domain: string | null; tenants: TenantLite[]; alerts: number; healthTone: "ok" | "warn" | "bad"; children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const [toastMsg, setToastMsg] = useState<{ text: string; tone: "ok" | "warn" | "bad"; n: number } | null>(null);
@@ -76,7 +77,7 @@ export function PlatformShell({ user, host, domain, tenants, alerts: initialAler
       <div className="shell pc-shell">
         <Suspense fallback={null}><PlatformSidebar user={user} host={host} healthTone={healthTone} /></Suspense>
         <div className="shell-main">
-          <PlatformTopbar />
+          <PlatformTopbar idBase={idBase} />
           <PlatformPills />
           <main className="content pc-content" id="main">{children}</main>
         </div>

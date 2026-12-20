@@ -7,6 +7,7 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 import { PfIcon, type PfIconName } from "./ui";
 import { NAV, PAGE_TITLES } from "./sidebar";
 import { usePlatform, type TenantLite } from "./client";
+import { ConsolesSwitcher } from "./consoles-switcher";
 
 export interface JumpOption { kind: "page" | "tenant"; key: string; label: string; sub?: string; icon: PfIconName; href?: string; slug?: string }
 
@@ -28,7 +29,8 @@ export function jumpOptions(q: string, tenants: TenantLite[]): JumpOption[] {
   return [...pageHits, ...tenantHits];
 }
 
-export function PlatformTopbar() {
+/** `idBase`: Captivo ID's base URL for the platform consoles switcher; null hides it. */
+export function PlatformTopbar({ idBase }: { idBase: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const { tenants, alerts, openTenant } = usePlatform();
@@ -125,6 +127,7 @@ export function PlatformTopbar() {
             ))}
           </div>
         </div>
+        <ConsolesSwitcher idBase={idBase} />
         <Link href="/platform#alerts" className="icon-btn" aria-label={alerts ? `Alerts: ${alerts} open` : "Alerts: none open"} title={alerts ? `${alerts} open alert${alerts === 1 ? "" : "s"}` : "No open alerts"}>
           <PfIcon name="bell" />
           {alerts ? <span className="pc-alerts-dot" aria-hidden="true" /> : null}

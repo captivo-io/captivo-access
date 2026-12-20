@@ -38,6 +38,16 @@ when it touches a tenant, to that tenant's own chain as `[Captivo platform] …`
 `⌘K` / `Ctrl K` focuses the jump box (pages and tenants). Below 1040 px the
 sidebar becomes a row of page pills.
 
+The top bar's **Platform consoles** button (four squares) opens a list of the
+four products' operator panels, in this order: Captivo ID (Operator console),
+Captivo Portal (Admin console), Captivo Access (Platform console, this one,
+marked current) and Captivo Trust (Platform console). Every entry but Access
+links to Captivo ID's operator-only redirect `<CAPTIVO_ID_ISSUER>/platform/go/<id|portal|trust>`,
+so Captivo ID owns the real addresses and Access holds no other product's host.
+The base is the Captivo ID sign-in issuer (`CAPTIVO_ID_ISSUER`, with
+`CAPTIVO_ID_CLIENT_ID`, `CAPTIVO_ID_CLIENT_SECRET` and `CAPTIVO_DEPLOYMENT=saas`);
+without that configuration the button is not shown.
+
 ## Where the numbers come from
 
 - **Scheduler heartbeat**: the newest `site-health` `CronRun` in any workspace.

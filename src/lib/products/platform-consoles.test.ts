@@ -1,0 +1,51 @@
+import { describe, it, expect } from "vitest";
+import { platformConsoleItems, platformConsolesBase, ACCESS_PLATFORM_HOME } from "./platform-consoles";
+
+const SAAS = { CAPTIVO_DEPLOYMENT: "saas", CAPTIVO_ID_ISSUER: "https://id.example.test/", CAPTIVO_ID_CLIENT_ID: "c", CAPTIVO_ID_CLIENT_SECRET: "s" };
+
+describe("Platform consoles switcher entries", () => {
+  it("lists the four products in order with their console labels", () => {
+    const items = platformConsoleItems("https://id.example.test");
+    expect(items.map((i) => [i.title, i.label])).toEqual([
+      ["Captivo ID", "Operator console"],
+      ["Captivo Portal", "Admin console"],
+      ["Captivo Access", "Platform console"],
+      ["Captivo Trust", "Platform console"],
+    ]);
+  });
+
+  it("links every other product through Captivo ID's operator redirect", () => {
+    const items = platformConsoleItems("https://id.example.test/");
+    expect(items.map((i) => i.href)).toEqual([
+      "https://id.example.test/platform/go/id",
+      "https://id.example.test/platform/go/portal",
+      ACCESS_PLATFORM_HOME,
+      "https://id.example.test/platform/go/trust",
+    ]);
+  });
+
+  it("marks Access, and only Access, as the current console", () => {
+    const items = platformConsoleItems("https://id.example.test");
+    expect(items.filter((i) => i.current).map((i) => i.product)).toEqual(["access"]);
+    expect(items.find((i) => i.current)?.href).toBe("/platform");
+  });
+
+  it("is empty without a Captivo ID base", () => {
+    expect(platformConsoleItems(null)).toEqual([]);
+    expect(platformConsoleItems(undefined)).toEqual([]);
+    expect(platformConsoleItems("  ")).toEqual([]);
+  });
+});
+
+describe("Platform consoles base URL", () => {
+  it("is the Captivo ID sign-in issuer, without a trailing slash", () => {
+    expect(platformConsolesBase(SAAS)).toBe("https://id.example.test");
+  });
+
+  it("is null where Captivo ID sign-in is not configured", () => {
+    expect(platformConsolesBase({})).toBeNull();
+    expect(platformConsolesBase({ ...SAAS, CAPTIVO_ID_CLIENT_SECRET: "" })).toBeNull();
+    // A self-hosted console never signs in through Captivo ID, even with the variables copied over.
+    expect(platformConsolesBase({ ...SAAS, CAPTIVO_DEPLOYMENT: undefined })).toBeNull();
+  });
+});
