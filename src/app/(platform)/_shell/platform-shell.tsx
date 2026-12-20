@@ -80,7 +80,7 @@ export function PlatformShell({ user, host, domain, tenants, alerts: initialAler
         <Suspense fallback={null}><PlatformSidebar user={user} host={host} healthTone={healthTone} idBase={idBase} /></Suspense>
         <div className="shell-main">
           <PlatformTopbar />
-          <PlatformPills />
+          <PlatformPills idBase={idBase} />
           <main className="content pc-content" id="main">{children}</main>
           <ConsoleFooter />
         </div>
