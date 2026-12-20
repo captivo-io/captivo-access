@@ -8,6 +8,7 @@ import { closeRefusal, restorableUntil, FRESH_AUTH_MS } from "@/lib/workspace/cl
 import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { CloseWorkspaceView } from "./close-view";
+import { supportUrl } from "@/lib/products/platform-consoles";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Close workspace" };
@@ -41,6 +42,7 @@ async function CloseWorkspacePageImpl() {
         counts={counts}
         until={until}
         support={SUPPORT_ADDRESS}
+        supportUrl={supportUrl(process.env, "ACCESS")}
         state={refusal === "support_session" ? "support" : refusal === "reauth_required" ? "reauth" : "ready"}
         // Re-checked by the route on submit; this only lets the page notice expiry on its own.
         freshForMs={facts.sessionCreatedAt ? Math.max(0, FRESH_AUTH_MS - (facts.now.getTime() - facts.sessionCreatedAt.getTime())) : 0}

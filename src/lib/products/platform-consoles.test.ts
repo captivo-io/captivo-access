@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { platformConsoleItems, platformConsolesBase, ACCESS_PLATFORM_HOME } from "./platform-consoles";
+import { platformConsoleItems, platformConsolesBase, supportUrl, ACCESS_PLATFORM_HOME } from "./platform-consoles";
 
 const SAAS = { CAPTIVO_DEPLOYMENT: "saas", CAPTIVO_ID_ISSUER: "https://id.example.test/", CAPTIVO_ID_CLIENT_ID: "c", CAPTIVO_ID_CLIENT_SECRET: "s" };
 
@@ -47,5 +47,22 @@ describe("Platform consoles base URL", () => {
     expect(platformConsolesBase({ ...SAAS, CAPTIVO_ID_CLIENT_SECRET: "" })).toBeNull();
     // A self-hosted console never signs in through Captivo ID, even with the variables copied over.
     expect(platformConsolesBase({ ...SAAS, CAPTIVO_DEPLOYMENT: undefined })).toBeNull();
+  });
+});
+
+describe("Support desk URL", () => {
+  it("is Captivo ID's support page with Access preselected", () => {
+    expect(supportUrl(SAAS)).toBe("https://id.example.test/account/support?product=ACCESS");
+    expect(supportUrl(SAAS, "ACCESS")).toBe("https://id.example.test/account/support?product=ACCESS");
+  });
+
+  it("names the product it is asked for", () => {
+    expect(supportUrl(SAAS, "TRUST")).toBe("https://id.example.test/account/support?product=TRUST");
+  });
+
+  it("is null where Captivo ID is not configured, so callers keep the e-mail address", () => {
+    expect(supportUrl({})).toBeNull();
+    expect(supportUrl({ ...SAAS, CAPTIVO_ID_ISSUER: " " })).toBeNull();
+    expect(supportUrl({ ...SAAS, CAPTIVO_DEPLOYMENT: undefined })).toBeNull();
   });
 });

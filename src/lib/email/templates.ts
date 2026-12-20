@@ -90,13 +90,18 @@ export function workspaceClosedEmail(input: {
   closedBy: string;
   restorableUntil: string; // already formatted, e.g. "18 Dec 2026"
   support: string;
+  /** Captivo ID's support desk; without it the mail names the address alone. */
+  supportUrl?: string | null;
 }): { subject: string; html: string; text: string } {
   const subject = `Workspace closed: ${input.workspace}`;
+  const contact = input.supportUrl
+    ? `open a support request at <a href="${escapeHtml(input.supportUrl)}">${escapeHtml(input.supportUrl)}</a> or write to ${escapeHtml(input.support)}`
+    : `write to ${escapeHtml(input.support)}`;
   const { html, text } = renderEmail({
     heading: escapeHtml(subject),
     bodyLines: [
       `${escapeHtml(input.closedBy)} closed the Captivo Access workspace <b>${escapeHtml(input.workspace)}</b>. Its console and every app stopped, all sessions ended and its connectors can no longer connect.`,
-      `Its data is kept until <b>${escapeHtml(input.restorableUntil)}</b>. To restore it before then, write to ${escapeHtml(input.support)}. After that date it is removed permanently.`,
+      `Its data is kept until <b>${escapeHtml(input.restorableUntil)}</b>. To restore it before then, ${contact}. After that date it is removed permanently.`,
       "If you did not expect this, contact support straight away.",
     ],
   });

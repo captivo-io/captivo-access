@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { inviteEmail, approvalRequestEmail, siteEventEmail, accessDecisionEmail } from "./templates";
+import { inviteEmail, approvalRequestEmail, siteEventEmail, accessDecisionEmail, workspaceClosedEmail } from "./templates";
 
 describe("email templates", () => {
   it("inviteEmail embeds the link in html and text", () => {
@@ -32,5 +32,19 @@ describe("email templates", () => {
     const m = accessDecisionEmail({ decision: "denied", siteName: "Grafana", consoleUrl: "" });
     expect(m.subject.toLowerCase()).toContain("declined");
     expect(m.html).not.toContain("href=\"/access\"");
+  });
+});
+
+describe("workspaceClosedEmail support contact", () => {
+  const base = { workspace: "Acme", closedBy: "admin@acme.example", restorableUntil: "18 Jan 2027", support: "support@captivo.io" };
+  it("names the support desk and keeps the address when there is one", () => {
+    const m = workspaceClosedEmail({ ...base, supportUrl: "https://id.example.test/account/support?product=ACCESS" });
+    expect(m.html).toContain('<a href="https://id.example.test/account/support?product=ACCESS">');
+    expect(m.text).toContain("open a support request at https://id.example.test/account/support?product=ACCESS or write to support@captivo.io");
+  });
+  it("names the address alone without one", () => {
+    const m = workspaceClosedEmail(base);
+    expect(m.text).toContain("To restore it before then, write to support@captivo.io.");
+    expect(m.html).not.toContain("support request");
   });
 });

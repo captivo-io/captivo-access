@@ -24,6 +24,7 @@ export function Shell(props: {
   workspace: ShellWorkspace;
   user: { name: string; email: string };
   accountUrl: string | null;
+  supportUrl?: string | null;
   account: AccountState;
   planBadge?: PlanBadgeData | null;
   banners?: React.ReactNode;
@@ -39,6 +40,7 @@ export function Shell(props: {
         workspace={props.workspace}
         user={props.user}
         accountUrl={props.accountUrl}
+        supportUrl={props.supportUrl}
         account={props.account}
         planBadge={props.planBadge}
       />

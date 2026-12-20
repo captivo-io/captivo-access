@@ -41,7 +41,11 @@ const STEPS = [
   },
 ];
 
-export function Onboarding({ view, host }: { view: OnboardingView; host: string }) {
+/**
+ * `supportUrl` is Captivo ID's support desk (supportUrl in lib/products/platform-consoles);
+ * null where there is none (self-hosted), and the footer keeps the e-mail address.
+ */
+export function Onboarding({ view, host, supportUrl = null }: { view: OnboardingView; host: string; supportUrl?: string | null }) {
   const [connector, app, grant] = view.done;
   // User lights up once someone can reach the app; Edge is always on.
   const nodes = [
@@ -132,7 +136,7 @@ export function Onboarding({ view, host }: { view: OnboardingView; host: string 
       <div className="ob-foot">
         <span>
           <a href={GUIDE_URL} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>
-          <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a>
+          {supportUrl ? <a href={supportUrl}>Contact support</a> : <a href={`mailto:${SUPPORT}`}>{SUPPORT}</a>}
         </span>
         {!view.complete && <DismissSetup variant="skip" />}
       </div>
