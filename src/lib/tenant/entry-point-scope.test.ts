@@ -49,6 +49,9 @@ const isRsc = (p: string) => /(?:page|layout)\.tsx$/.test(p);
 const RSC_EXEMPT: Array<[string, string]> = [
   ["src/app/layout.tsx", "root shell; fonts + theme bootstrap only, no tenant DB work"],
   ["src/app/setup/page.tsx", "first-run bootstrap; hasAnyUser() count only, reads no currentTenantId()-keyed config"],
+  ["src/app/(app)/admin/[...missing]/page.tsx", "catch-all that only calls notFound(); the (app) layout above has already scoped and checked the user"],
+  ["src/app/(app)/settings/[...missing]/page.tsx", "catch-all that only calls notFound(); the (app) layout above has already scoped and checked the user"],
+  ["src/app/(platform)/platform/[...missing]/page.tsx", "catch-all that only calls notFound(); the (platform) layout above has already checked the operator"],
 ];
 
 describe("RSC entry points are tenant-scoped", () => {

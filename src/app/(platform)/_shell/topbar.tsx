@@ -8,6 +8,7 @@ import { PfIcon, type PfIconName } from "./ui";
 import { NAV, PAGE_TITLES } from "./sidebar";
 import { usePlatform, type TenantLite } from "./client";
 import { HelpMenu } from "@/components/help-menu";
+import { PLATFORM_DOCS_URL } from "@/lib/docs-url";
 
 export interface JumpOption { kind: "page" | "tenant"; key: string; label: string; sub?: string; icon: PfIconName; href?: string; slug?: string }
 
@@ -28,13 +29,6 @@ export function jumpOptions(q: string, tenants: TenantLite[]): JumpOption[] {
     .map<JumpOption>((t) => ({ kind: "tenant", key: t.id, label: t.name, sub: t.deleted ? `${t.slug} · deleted` : t.slug, icon: "building", slug: t.slug }));
   return [...pageHits, ...tenantHits];
 }
-
-/**
- * Where the platform console's "?" leads: the operator guide for this console
- * (docs/platform-console.md in the public repository). No support entry: the
- * operators are Captivo's own.
- */
-export const PLATFORM_DOCS_URL = "https://github.com/captivo-io/captivo-access/blob/main/docs/platform-console.md";
 
 /**
  * The top bar: breadcrumb, the jump box, then the right-hand order every

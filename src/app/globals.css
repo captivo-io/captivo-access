@@ -2265,3 +2265,8 @@ button.rs-cell{cursor:pointer;}
 .plan-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;}
 .plan-band-cta+.plan-band-cta{margin-left:0;}
 .plan-page .card,.plan-page .notice{max-width:820px;}
+
+/* "Page not found" / "Something went wrong" inside a console shell (components/console-status.tsx). */
+.console-status{max-width:640px;}
+.console-status-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;}
+.authx-body .console-status-actions{margin-top:18px;}
