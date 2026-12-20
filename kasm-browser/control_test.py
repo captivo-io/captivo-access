@@ -221,3 +221,27 @@ def test_the_watermark_is_grey_so_it_shows_on_light_and_dark_pages(tmp_path, mon
     tint = next(a for a in xvnc if a.startswith("-DLP_WatermarkTint="))
     r, g, b, _ = (int(v) for v in tint.split("=")[1].split(","))
     assert 64 <= r <= 192 and r == g == b, tint
+
+
+def test_the_watermark_clock_reads_in_the_workspace_zone(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(control.subprocess, "Popen", lambda args, **kw: calls.append(args) or type("P", (), {"poll": lambda s: None})())
+    monkeypatch.setattr(control.time, "sleep", lambda s: None)
+    monkeypatch.setattr(control, "_wait_for_display", lambda d, p, timeout=10.0: None)
+    control._spawn(5, "https://x.test", str(tmp_path / "p"), str(tmp_path / "h"), True, True,
+                   watermark_text="v@x.test  %H:%M GMT+3", watermark_offset=180)
+    xvnc = next(a for a in calls if a[0] == "Xvnc")
+    assert "-DLP_WatermarkTimeOffsetMinutes=180" in xvnc
+    assert "-DLP_WatermarkText=v@x.test  %H:%M GMT+3" in xvnc
+
+
+def test_watermark_choice_prefers_the_zoned_text_only_when_sound():
+    utc = "v@x.test  %Y-%m-%d %H:%M UTC"
+    zoned = "v@x.test  %Y-%m-%d %H:%M GMT+3"
+    assert control.watermark_choice({"watermarkText": utc}) == (utc, 0)
+    assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": 180}) == (zoned, 180)
+    # Out of KasmVNC's range, not a number, or no watermark at all: the UTC form.
+    assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": 5000}) == (utc, 0)
+    assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": "180"}) == (utc, 0)
+    assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": True}) == (utc, 0)
+    assert control.watermark_choice({"watermarkText": "", "watermarkTextZoned": zoned, "watermarkOffsetMinutes": 180}) == ("", 0)

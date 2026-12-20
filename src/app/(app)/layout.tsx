@@ -12,7 +12,7 @@ import { buildNavModel } from "@/lib/nav/model";
 import { getShellData } from "@/lib/nav/shell-data";
 import { accountState } from "@/lib/auth/account-state";
 import { getProductMenu } from "@/lib/products/switcher-data";
-import { resolvedDisplayTimezone } from "@/lib/settings/timezone";
+import { resolvedDisplayTimezone, workspaceTimeZone } from "@/lib/settings/timezone";
 import { Shell } from "./_shell/shell";
 import { TimezoneProvider } from "./_shell/timezone-context";
 import { withRequestTenant } from "@/lib/tenant/request";
@@ -32,7 +32,7 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
   // send them there instead of the vendor "My access" view. Dormant on self-host
   // (no PLATFORM users exist there).
   if (isPlatformAdmin(user.role)) redirect("/platform");
-  const tz = await resolvedDisplayTimezone(user.id);
+  const [tz, orgTz] = await Promise.all([resolvedDisplayTimezone(user.id), workspaceTimeZone()]);
   const support = await supportSessionInfo().catch(() => null);
   const signIn = support ? null : await currentSignIn().catch(() => null);
   const showRead = can(user.role, "read_console");
@@ -57,7 +57,7 @@ async function AppLayoutImpl({ children }: { children: React.ReactNode }) {
   const planBadge = await loadPlanBadge(user.role).catch(() => null);
 
   return (
-    <TimezoneProvider tz={tz}>
+    <TimezoneProvider tz={tz} orgTz={orgTz}>
       <Shell
         model={model}
         view="admin"

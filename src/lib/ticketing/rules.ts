@@ -1,3 +1,5 @@
+import { formatDatetimeLocal } from "@/lib/time/datetime-local";
+import { offsetName } from "@/lib/time/display";
 // Ticket rules, pure (no DB, no network) so routes, the cron and tests share
 // them. A resource can ask for a ticket number on every grant ("required"), or
 // also let an approved ticket stand in for an Access approval ("itsm"). The
@@ -200,10 +202,14 @@ const NATIVE: Record<string, string> = {
 /** The work note added to a ticket for a session, from its audit reason ("session_open native_ssh", "session_close 42m"). */
 export function noteText(input: {
   reason: string; who: string; email: string | null; site: string; at: Date; recordingsUrl: string | null;
+  /** The workspace's zone; the time is written in it with its offset ("2026-11-22 23:05 GMT+3"), else in UTC. */
+  timeZone?: string | null;
 }): { kind: "open" | "close"; body: string } | null {
   const [code, ...rest] = input.reason.trim().split(/\s+/);
   const extra = rest.join(" ");
-  const when = input.at.toISOString().replace("T", " ").replace(/:\d\d\.\d+Z$/, " UTC");
+  const when = input.timeZone
+    ? `${formatDatetimeLocal(input.at, input.timeZone).replace("T", " ")} ${offsetName(input.timeZone, input.at)}`
+    : input.at.toISOString().replace("T", " ").replace(/:\d\d\.\d+Z$/, " UTC");
   const who = input.email && input.email !== input.who ? `${input.who} (${input.email})` : input.who;
   if (code === "session_open") {
     const how = NATIVE[extra] ?? "";

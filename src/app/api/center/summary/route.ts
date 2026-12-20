@@ -6,6 +6,7 @@ import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { tenantStats, tenantSlugByOrg, tenantSlugAndName } from "@/lib/platform/sql";
 import { getPlatformSettings } from "@/lib/settings/platform";
 import { sessionActivity } from "@/lib/tenant/center-activity";
+import { isValidTimeZone } from "@/lib/time/datetime-local";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,6 +22,10 @@ export const dynamic = "force-dynamic";
  * tenants -- and the `org` named in the query must be the organisation this
  * workspace is linked to, or the answer is 404: a valid secret alone must not
  * be enough to read one workspace's numbers under another's name.
+ *
+ * `timeZone` is the workspace's effective display zone (IANA), omitted when it
+ * has none: Captivo ID seeds an organisation's zone from it when the
+ * organisation never chose one.
  */
 export const GET = withTenantRoute(async (req: Request) => {
   const expected = process.env.CAPTIVO_ID_SERVICE_SECRET?.trim() ?? "";
@@ -42,9 +47,11 @@ export const GET = withTenantRoute(async (req: Request) => {
   }
 
   const stats = (await tenantStats()).get(tenantId);
+  const zone = (await getPlatformSettings()).displayTimezone;
+  const timeZone = zone && isValidTimeZone(zone) ? zone : null;
   // activity24h: the sessions behind sessions24h, by the hour they started
   // (lib/tenant/center-activity.ts), in the workspace's display zone.
-  const activity24h = stats ? await sessionActivity(tenantId, (await getPlatformSettings()).displayTimezone) : null;
+  const activity24h = stats ? await sessionActivity(tenantId, zone) : null;
   const facts: Record<string, number | string> = stats
     ? {
         sites: stats.sites,
@@ -56,7 +63,7 @@ export const GET = withTenantRoute(async (req: Request) => {
       }
     : {};
 
-  return NextResponse.json({ name: tenant.name, facts }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ name: tenant.name, facts, ...(timeZone ? { timeZone } : {}) }, { headers: { "Cache-Control": "no-store" } });
 });
 
 function secretMatches(given: string, expected: string): boolean {

@@ -62,13 +62,27 @@ func clampKasmDim(v, lo, hi, def int) int {
 	return v
 }
 
-func openKasmSession(rw io.ReadWriter, host, auth, target string, copyOut, pasteIn bool, w, h int, watermarkText string, insecure, keys bool, proxy, proxyToken string) (id string, port, status int, vncAuth string, err error) {
+// kasmWatermark is what the broker draws over an isolated session. Text is the
+// UTC form ("who  %Y-%m-%d %H:%M UTC"); Zoned, when set, is the same in the
+// workspace's zone, drawn by KasmVNC as UTC plus OffsetMinutes. A broker that
+// predates the zoned form ignores those keys and draws Text.
+type kasmWatermark struct {
+	Text          string
+	Zoned         string
+	OffsetMinutes int
+}
+
+func openKasmSession(rw io.ReadWriter, host, auth, target string, copyOut, pasteIn bool, w, h int, wm kasmWatermark, insecure, keys bool, proxy, proxyToken string) (id string, port, status int, vncAuth string, err error) {
+	zoned := ""
+	if wm.Zoned != "" && wm.OffsetMinutes >= -24*60 && wm.OffsetMinutes <= 24*60 {
+		zoned = `,"watermarkTextZoned":` + jsonQuoteKasm(wm.Zoned) + `,"watermarkOffsetMinutes":` + strconv.Itoa(wm.OffsetMinutes)
+	}
 	body := `{"url":` + jsonQuoteKasm(target) +
 		`,"copyOut":` + strconv.FormatBool(copyOut) +
 		`,"pasteIn":` + strconv.FormatBool(pasteIn) +
 		`,"w":` + strconv.Itoa(w) +
 		`,"h":` + strconv.Itoa(h) +
-		`,"watermarkText":` + jsonQuoteKasm(watermarkText) +
+		`,"watermarkText":` + jsonQuoteKasm(wm.Text) + zoned +
 		`,"insecure":` + strconv.FormatBool(insecure) +
 		`,"keys":` + strconv.FormatBool(keys) +
 		`,"proxy":` + jsonQuoteKasm(proxy) +
@@ -175,18 +189,22 @@ func clipboardToKasm(mode string) (copyOut, pasteIn bool) {
 
 // kasmDesc is the ISOLATED-hi-fi connection descriptor from the control plane.
 type kasmDesc struct {
-	Transport          string           `json:"transport"`
-	NavigateUrl        string           `json:"navigateUrl"`
-	KasmAddr           string           `json:"kasmAddr"`
-	KasmControlAddr    string           `json:"kasmControlAddr"`
-	ConnectorID        string           `json:"connectorId"`
-	Connectors         []routeCandidate `json:"connectors"`
-	TenantID           string           `json:"tenantId"`
-	ClipboardMode      string           `json:"clipboardMode"`
-	Record             bool             `json:"record"`
-	WatermarkText      string           `json:"watermarkText"`
-	FileTransferMode   string           `json:"fileTransferMode"`
-	InsecureSkipVerify bool             `json:"insecureSkipVerify"`
+	Transport       string           `json:"transport"`
+	NavigateUrl     string           `json:"navigateUrl"`
+	KasmAddr        string           `json:"kasmAddr"`
+	KasmControlAddr string           `json:"kasmControlAddr"`
+	ConnectorID     string           `json:"connectorId"`
+	Connectors      []routeCandidate `json:"connectors"`
+	TenantID        string           `json:"tenantId"`
+	ClipboardMode   string           `json:"clipboardMode"`
+	Record          bool             `json:"record"`
+	WatermarkText   string           `json:"watermarkText"`
+	// The watermark in the workspace's zone and that zone's offset at session
+	// start; empty from a manager that predates it, or a workspace with no zone.
+	WatermarkTextZoned     string `json:"watermarkTextZoned"`
+	WatermarkOffsetMinutes int    `json:"watermarkOffsetMinutes"`
+	FileTransferMode       string `json:"fileTransferMode"`
+	InsecureSkipVerify     bool   `json:"insecureSkipVerify"`
 	// Typed input in the isolated browser (the broker loads its keys extension);
 	// only ever acted on while Record is true.
 	KeystrokeLogging bool `json:"keystrokeLogging"`
@@ -302,7 +320,7 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		if st, e := dialGuacd(sess, d.KasmControlAddr); e == nil {
 			cw := clampKasmDim(kasmW, 360, 2560, 1280)
 			ch := clampKasmDim(kasmH, 480, 1600, 800)
-			id, port, status, vncAuth, e = openKasmSession(st, d.KasmControlAddr, kasmAuth(sess), d.NavigateUrl, co, pi, cw, ch, d.WatermarkText, d.InsecureSkipVerify, d.Record && d.KeystrokeLogging, egressProxy, egressTok)
+			id, port, status, vncAuth, e = openKasmSession(st, d.KasmControlAddr, kasmAuth(sess), d.NavigateUrl, co, pi, cw, ch, kasmWatermark{Text: d.WatermarkText, Zoned: d.WatermarkTextZoned, OffsetMinutes: d.WatermarkOffsetMinutes}, d.InsecureSkipVerify, d.Record && d.KeystrokeLogging, egressProxy, egressTok)
 			st.Close()
 			if e != nil {
 				http.Error(w, "isolated browser unavailable", http.StatusBadGateway)

@@ -365,6 +365,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConsentRequired    bool             `json:"recordingConsentRequired"`
 		Watermark          bool             `json:"watermark"`
 		KeystrokeLogging   bool             `json:"keystrokeLogging"`
+		TimeZone           string           `json:"timeZone"`
 	}
 	if err := c.post("/api/internal/site/by-host", map[string]string{"host": host}, &out); err != nil {
 		if he, ok := err.(*httpError); ok && he.code == http.StatusNotFound {
@@ -393,6 +394,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		ConsentRequired:    out.ConsentRequired,
 		Watermark:          out.Watermark,
 		Keystrokes:         out.RecordSessions && out.KeystrokeLogging,
+		TimeZone:           out.TimeZone,
 	}, nil
 }
 

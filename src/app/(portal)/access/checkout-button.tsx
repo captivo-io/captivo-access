@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { CopyButton } from "@/app/(app)/_shell/copy-button";
 import { openSealedSecret, revealKeyPair } from "@/lib/vault/seal";
-import { formatDisplay } from "@/lib/time/display";
+import { formatClock } from "@/lib/time/display";
+import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 
 type State = {
   block: string | null;
@@ -25,8 +26,8 @@ const ERRORS: Record<string, string> = {
   grant_ended: "Your access ends before the check-out could start.",
 };
 
-function hm(iso: string): string {
-  return formatDisplay(iso, "time");
+function hm(iso: string, tz: string | null): string {
+  return formatClock(iso, tz);
 }
 
 /**
@@ -45,6 +46,7 @@ export function CheckoutButton({ href, siteName }: { href: string; siteName: str
 }
 
 function CheckoutModal({ href, siteName, onClose }: { href: string; siteName: string; onClose: () => void }) {
+  const tz = useTimezone();
   const [st, setSt] = useState<State | null>(null);
   const [reason, setReason] = useState("");
   const [taken, setTaken] = useState<Taken | null>(null);
@@ -100,7 +102,7 @@ function CheckoutModal({ href, siteName, onClose }: { href: string; siteName: st
           <>
             <p className="cell-sub">For <span className="mono">{taken.user}@{taken.host}</span>. It is opened in this browser only, and shown once: copy it now.</p>
             <div className="ssh-box"><code>{taken.password}</code><CopyButton value={taken.password} /></div>
-            <p className="ssh-timer">Yours until <b className="mono">{taken.until ? hm(taken.until) : ""}</b>. {taken.willRotate ? "Then it is changed." : "This resource's password is not changed automatically: your administrators were told."}</p>
+            <p className="ssh-timer">Yours until <b className="mono">{taken.until ? hm(taken.until, tz) : ""}</b>. {taken.willRotate ? "Then it is changed." : "This resource's password is not changed automatically: your administrators were told."}</p>
             <div className="row-actions">
               <button type="button" className="btn" disabled={busy} onClick={() => void giveBack()}>Give it back now</button>
               <button type="button" className="btn primary" onClick={onClose}>Done</button>
@@ -111,10 +113,10 @@ function CheckoutModal({ href, siteName, onClose }: { href: string; siteName: st
         ) : st.block ? (
           <p className="ssh-err" role="alert">{st.blockText}</p>
         ) : st.active && !st.active.mine ? (
-          <p className="ssh-err" role="alert">{st.active.who} has it checked out until {hm(st.active.until)}.</p>
+          <p className="ssh-err" role="alert">{st.active.who} has it checked out until {hm(st.active.until, tz)}.</p>
         ) : st.active?.mine ? (
           <>
-            <p className="cell-sub">You have it checked out until <b className="mono">{hm(st.active.until)}</b>. For safety it can&apos;t be shown again; give it back, or check it out again after it ends.</p>
+            <p className="cell-sub">You have it checked out until <b className="mono">{hm(st.active.until, tz)}</b>. For safety it can&apos;t be shown again; give it back, or check it out again after it ends.</p>
             <div className="row-actions"><button type="button" className="btn" disabled={busy} onClick={() => void giveBack()}>Give it back now</button></div>
           </>
         ) : (

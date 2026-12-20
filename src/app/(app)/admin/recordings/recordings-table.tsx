@@ -9,6 +9,7 @@ import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { recordingType, type RecordingType } from "@/lib/recording/filter";
 import type { RecordingKpis } from "@/lib/recording/kpis";
 import { dayKey, dayLabel, hm, useZone } from "../audit/audit-zone";
+import { endOfDayInZone, startOfDayInZone } from "@/lib/time/datetime-local";
 import type { ErasureWait } from "@/lib/recording/erasure";
 import { erasureNote } from "@/lib/recording/erasure-note";
 import {
@@ -49,12 +50,10 @@ type Filters = { q: string; cmd: string; userId: string; type: "" | RecordingTyp
 
 const NO_FILTERS: Filters = { q: "", cmd: "", userId: "", type: "", empty: false, from: "", to: "" };
 
-/** A yyyy-mm-dd from a date input as the start (or end) of that day on this device. */
-function dayEdge(day: string, end: boolean): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), end ? 23 : 0, end ? 59 : 0, end ? 59 : 0, end ? 999 : 0);
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+/** A yyyy-mm-dd from a date input as the start (or end) of that day in the zone the list is grouped by. */
+function dayEdge(day: string, end: boolean, zone: string): string | null {
+  const d = end ? endOfDayInZone(day, zone) : startOfDayInZone(day, zone);
+  return d ? d.toISOString() : null;
 }
 type Hit = { atMs: number; text: string } | null;
 
@@ -108,9 +107,9 @@ export function RecordingsTable({
       if (next.userId) sp.set("userId", next.userId);
       if (next.type) sp.set("type", next.type);
       if (next.empty) sp.set("empty", "1");
-      const from = dayEdge(next.from, false);
+      const from = dayEdge(next.from, false, zone);
       if (from) sp.set("from", from);
-      const to = dayEdge(next.to, true);
+      const to = dayEdge(next.to, true, zone);
       if (to) sp.set("to", to);
       sp.set("limit", String(PAGE));
       sp.set("offset", String(offset));
@@ -133,7 +132,7 @@ export function RecordingsTable({
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, []);
+  }, [zone]);
 
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => load({ ...filters, [k]: v }, 0);
   function typed(k: "q" | "cmd", v: string) {
@@ -359,7 +358,7 @@ function Card({ r, c }: { r: RecordingRowJSON; c: CardCtx }) {
         {!blocked && <span className="rc-len mono">{clockOf(len)}</span>}
         {r.truncated ? <span className="rc-cut">cut short</span> : null}
         {r.purgePending ? (
-          <span className="rc-scrim"><b>Erasure pending</b><span>{erasureNote(r.purgeWaiting)}</span></span>
+          <span className="rc-scrim"><b>Erasure pending</b><span>{erasureNote(r.purgeWaiting, c.zone)}</span></span>
         ) : empty ? (
           <span className="rc-scrim"><b>Empty session</b><span>The connection closed at once</span></span>
         ) : (

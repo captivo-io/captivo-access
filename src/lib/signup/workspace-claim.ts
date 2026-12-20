@@ -15,6 +15,8 @@ export interface WorkspaceClaim {
   orgName: string;
   email: string;
   name?: string;
+  /** The organisation's zone from its ACCESS grant (IANA), when it has one. */
+  timeZone?: string;
   exp: number;
 }
 

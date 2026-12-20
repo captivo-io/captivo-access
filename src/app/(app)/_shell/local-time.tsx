@@ -12,8 +12,11 @@ export type LocalTimeMode = DisplayMode;
 // first-hydration) value is deterministic -- UTC, labelled as such -- so it is
 // identical on server and client (no hydration mismatch); a client-only effect
 // then re-formats it in the display zone. The title carries the full value.
-export function LocalTime({ iso, mode = "datetime" }: { iso: string; mode?: LocalTimeMode }) {
-  const tz = useTimezone();
+// `zone` pins the zone (e.g. the workspace's, for a deadline that is an end of
+// day there) instead of the viewer's display zone.
+export function LocalTime({ iso, mode = "datetime", zone }: { iso: string; mode?: LocalTimeMode; zone?: string | null }) {
+  const viewer = useTimezone();
+  const tz = zone ?? viewer;
   const [text, setText] = useState(() => formatDisplay(iso, mode, "UTC"));
   const [title, setTitle] = useState(() => formatDisplay(iso, "full", "UTC"));
   useEffect(() => {

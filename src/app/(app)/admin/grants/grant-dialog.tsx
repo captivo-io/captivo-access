@@ -2,6 +2,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useTimezone } from "@/app/(app)/_shell/timezone-context";
+import { ScheduleZoneSelect, useScheduleZone } from "@/app/(app)/_shell/schedule-zone";
 import { parseDatetimeLocal } from "@/lib/time/datetime-local";
 import type { Schedule } from "@/lib/access/schedule";
 import type { SiteTile } from "@/lib/access/grant-rows";
@@ -86,7 +87,10 @@ export function GrantDialogBody({
   checkoutSites?: string[];
 }) {
   const tz = useTimezone();
+  // Start and end are typed in the viewer's display zone; recurring hours are
+  // kept in the organisation's zone unless another one is picked.
   const zone = tz ?? browserZone();
+  const [schedZone, setSchedZone] = useScheduleZone();
   const [userId, setUserId] = useState<string | null>(initialUserId ?? null);
   const [uq, setUq] = useState("");
   const [roleF, setRoleF] = useState<RoleFilter>("all");
@@ -157,7 +161,7 @@ export function GrantDialogBody({
     } else if (duration !== "perm") {
       endsAt = new Date(base.getTime() + DURATIONS.find((d) => d.key === duration)!.hours! * 3_600_000);
     }
-    const schedule: Schedule | undefined = recurring ? { timezone: zone, days, start, end } : undefined;
+    const schedule: Schedule | undefined = recurring ? { timezone: schedZone, days, start, end } : undefined;
     setBusy(true);
     try {
       const res = await fetch("/api/admin/grants", {
@@ -319,6 +323,7 @@ export function GrantDialogBody({
               <input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="From" />
               <span className="t-muted">–</span>
               <input className="input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="Until" />
+              <ScheduleZoneSelect value={schedZone} onChange={setSchedZone} />
             </div>
           </div>
         )}

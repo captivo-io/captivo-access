@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { EditGrantBody } from "../edit-grant-dialog";
+import { TimezoneProvider } from "@/app/(app)/_shell/timezone-context";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,5 +47,21 @@ describe("edit grant dialog", () => {
     await act(async () => { (document.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
     expect(body.schedule).toBeNull();
+  });
+
+  it("keeps new recurring hours in the organisation's zone, not the viewer's own", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    const root = createRoot(document.getElementById("root")!);
+    await act(async () => root.render(
+      <TimezoneProvider tz="America/New_York" orgTz="Europe/Istanbul">
+        <EditGrantBody id="g1" endsAt={null} note={null} onDone={() => {}} onClose={() => {}} />
+      </TimezoneProvider>,
+    ));
+    await act(async () => (document.querySelector('[aria-label="Recurring hours"]') as HTMLButtonElement).click());
+    expect((document.querySelector('[aria-label="Time zone of the hours"]') as HTMLSelectElement).value).toBe("Europe/Istanbul");
+    await act(async () => { (document.querySelector("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const body = JSON.parse((fetchMock.mock.calls[0] as unknown as [string, { body: string }])[1].body);
+    expect(body.schedule.timezone).toBe("Europe/Istanbul");
   });
 });

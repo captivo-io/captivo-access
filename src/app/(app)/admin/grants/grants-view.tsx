@@ -10,7 +10,7 @@ import { TicketChip } from "../../_shell/ticket-chip";
 import { EditGrantBody } from "./edit-grant-dialog";
 import { TestAccessWidget } from "./test-access-widget";
 import { ResourceIcon } from "@/components/resource-icon";
-import { formatDisplay } from "@/lib/time/display";
+import { formatDisplay, offsetName } from "@/lib/time/display";
 
 const DAY_MS = 86_400_000;
 const LIMIT_DAYS = 30;
@@ -81,8 +81,8 @@ export function GrantsView({
   const existing = useMemo<ExistingGrant[]>(() => rows.filter((r) => r.state === "active" || r.state === "scheduled").map((r) => ({
     userId: r.userId, siteId: r.siteId,
     startsAt: r.startsAt ? Date.parse(r.startsAt) : null, endsAt: r.endsAt ? Date.parse(r.endsAt) : null, recurring: r.kind === "recurring",
-    label: r.kind === "recurring" ? `access ${r.days} ${r.hours}` : r.state === "scheduled" && r.startsAt ? `access from ${shortDate(r.startsAt)}` : r.endsAt ? `access until ${shortDate(r.endsAt)}` : "permanent access",
-  })), [rows]);
+    label: r.kind === "recurring" ? `access ${r.days} ${r.hours}${r.zone ? ` ${r.zone}` : ""}` : r.state === "scheduled" && r.startsAt ? `access from ${shortDate(r.startsAt, zone)}` : r.endsAt ? `access until ${shortDate(r.endsAt, zone)}` : "permanent access",
+  })), [rows, zone]);
   const limit = limitDays(LIMIT_DAYS, maxGrantDays);
 
   const visible = useMemo(() => {
@@ -362,12 +362,13 @@ function Row({ r, c }: { r: GrantRowJSON; c: RowCtx }) {
   );
 }
 
-/** "today 21:25", "tomorrow 09:00", "Nov 20, 09:00" (the year when it is not this one). */
+/** "today 21:25 GMT+3", "tomorrow 09:00 GMT+3", "20 Nov, 09:00 GMT+3" (the year when it is not this one). */
 function when(iso: string, zone: string, now: number): string {
   const k = dayKey(iso, zone);
-  if (k === dayKey(new Date(now).toISOString(), zone)) return `today ${hm(iso, zone)}`;
-  if (k === dayKey(new Date(now + DAY_MS).toISOString(), zone)) return `tomorrow ${hm(iso, zone)}`;
-  return `${date(iso, zone, now)}, ${hm(iso, zone)}`;
+  const at = `${hm(iso, zone)} ${offsetName(zone, Date.parse(iso))}`;
+  if (k === dayKey(new Date(now).toISOString(), zone)) return `today ${at}`;
+  if (k === dayKey(new Date(now + DAY_MS).toISOString(), zone)) return `tomorrow ${at}`;
+  return `${date(iso, zone, now)}, ${at}`;
 }
 /** "16 Nov", or "2 Aug 2025" in another year. */
 function date(iso: string, zone: string, now: number): string {
@@ -397,7 +398,8 @@ function Window({ r, zone, now }: { r: GrantRowJSON; zone: string; now: number }
         : `granted ${date(r.createdAt, zone, now)}`;
   } else if (r.kind === "recurring") {
     icon = "↻"; tone = "violet";
-    main = `${r.days} · ${r.hours}`;
+    // The hours are wall times in the schedule's zone; name it so nobody reads them in their own.
+    main = `${r.days} · ${r.hours}${r.zone ? ` ${r.zone}` : ""}`;
     // The hours are wall times in the schedule's own zone; so is its next opening.
     const next = r.state === "active" ? "open now" : r.reason === "not_yet" && r.startsAt ? `starts ${when(r.startsAt, zone, now)}` : r.nextStart ? `next: ${when(r.nextStart, r.zone ?? zone, now)}` : "no upcoming hours";
     sub = r.endsAt ? `${next} · until ${date(r.endsAt, zone, now)}` : next;
@@ -482,4 +484,4 @@ function RowMenu({ r, c }: { r: GrantRowJSON; c: RowCtx }) {
   );
 }
 
-const shortDate = (iso: string) => formatDisplay(iso, "short");
+const shortDate = (iso: string, zone: string) => `${formatDisplay(iso, "short", zone)} ${offsetName(zone, Date.parse(iso))}`;

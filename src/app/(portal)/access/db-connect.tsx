@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/app/(app)/_shell/modal";
 import { CopyButton } from "@/app/(app)/_shell/copy-button";
 import { mongoshCommand, mongoUrl, mysqlCommand, psqlCommand, redisCliCommand, redisUrl, sqlcmdCommand } from "@/lib/database/params";
-import { formatDisplay } from "@/lib/time/display";
+import { formatClock } from "@/lib/time/display";
+import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 
 type Ticket = { ticket: string; expiresAt: string; host: string; port: number; database: string; databases: string[]; recorded: boolean; engine?: "postgres" | "mysql" | "mssql" | "redis" | "mongodb" };
 type Tab = "cli" | "fields" | "url";
@@ -36,6 +37,7 @@ function left(ms: number): string {
 }
 
 function DbConnectModal({ href, siteName, onClose }: { href: string; siteName: string; onClose: () => void }) {
+  const tz = useTimezone();
   const [t, setT] = useState<Ticket | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +70,7 @@ function DbConnectModal({ href, siteName, onClose }: { href: string; siteName: s
   }, []);
 
   const expired = !!t && Date.parse(t.expiresAt) <= now;
-  const until = t ? formatDisplay(t.expiresAt, "time") : "";
+  const until = t ? formatClock(t.expiresAt, tz) : "";
   const my = t?.engine === "mysql";
   const ms = t?.engine === "mssql";
   const rd = t?.engine === "redis";

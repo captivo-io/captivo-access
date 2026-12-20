@@ -17,3 +17,19 @@ describe("SessionWatermark", () => {
     expect(renderToStaticMarkup(<SessionWatermark text={null} />)).toBe("");
   });
 });
+
+describe("watermark clock", () => {
+  const at = new Date("2026-12-03T07:06:00Z");
+  it("reads in the workspace's zone with its offset", async () => {
+    const { stamp } = await import("../shell/watermark");
+    expect(stamp("v@acme.test", at, "Europe/Istanbul")).toBe("v@acme.test  ·  2026-12-03 10:06 GMT+3");
+  });
+  it("is labelled UTC when the workspace has no zone", async () => {
+    const { stamp } = await import("../shell/watermark");
+    expect(stamp("v@acme.test", at, null)).toBe("v@acme.test  ·  2026-12-03 07:06 UTC");
+  });
+  it("draws the zone it is given", () => {
+    const html = decodeURIComponent(renderToStaticMarkup(<SessionWatermark text="v@acme.test" zone="Asia/Kolkata" />));
+    expect(html).toMatch(/GMT\+5:30/);
+  });
+});

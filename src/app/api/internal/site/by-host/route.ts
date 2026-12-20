@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
 import { candidatesFor, routeMembers, siteRoutingSelect } from "@/lib/connector/route";
 import { timingSafeEqualStr } from "@/lib/secure-compare";
 import { db } from "@/lib/db";
@@ -56,6 +57,7 @@ async function handler(req: NextRequest) {
 
   const recordSessions = await effectiveSiteRecording(site.recordSessions);
   const members = routeMembers(site).eligible;
+  const watermark = site.accessMode === "TRANSPARENT" && (site.watermark ?? (await resolvedWatermarkDefault()));
   return NextResponse.json({
     siteId: site.id,
     connectorId: members[0]?.id ?? site.connectorId,
@@ -80,7 +82,9 @@ async function handler(req: NextRequest) {
     // DLP watermark for transparent web apps: the data-plane overlays the vendor's
     // email + a live clock on every page (isolated sessions get the same from
     // KasmVNC). Per-site override, else the tenant default.
-    watermark: site.accessMode === "TRANSPARENT" && (site.watermark ?? (await resolvedWatermarkDefault())),
+    watermark,
+    // The workspace's zone (IANA) for the watermark's clock; absent when it has none (UTC then).
+    ...(await watermarkZone(watermark)),
     // Typed input on a web app (transparent) site, masked in the page for
     // credential fields. Same policy as the gateway descriptor.
     keystrokeLogging: site.accessMode === "TRANSPARENT" && recordSessions && effectiveKeystrokeLogging({
@@ -95,3 +99,10 @@ async function handler(req: NextRequest) {
 }
 
 export const POST = requireDataplaneSecret(withTenantFrom(tenantFromReq)(handler));
+
+// The zone the dataplane's watermark clock reads in (dataplane watermarkScript).
+async function watermarkZone(on: boolean): Promise<{ timeZone?: string }> {
+  if (!on) return {};
+  const zone = await workspaceTimeZone();
+  return zone ? { timeZone: zone } : {};
+}

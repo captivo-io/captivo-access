@@ -1,3 +1,5 @@
+import { formatDisplay } from "@/lib/time/display";
+import { isValidTimeZone } from "@/lib/time/datetime-local";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { withRequestTenant } from "@/lib/tenant/request";
@@ -34,7 +36,8 @@ async function NewWorkspacePageImpl() {
   // holds the organisation, so a new one can't be made until it is restored or gone.
   const existing = await tenantByOrg(claim.org).catch(() => null);
   if (existing?.deletedAt) {
-    const until = restorableUntil(existing.deletedAt, PURGE_AFTER_DAYS).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    // In the organisation's zone when its grant names one; labelled UTC otherwise.
+    const until = formatDisplay(restorableUntil(existing.deletedAt, PURGE_AFTER_DAYS), "datetime", claimZone(claim));
     return (
       <AuthShell>
         <BrandMark size={38} className="auth-mark" />
@@ -56,9 +59,13 @@ async function NewWorkspacePageImpl() {
         Your organisation includes the free tier: one connector and five resources.
         Choose the address your console will live at — your suppliers will use it to sign in.
       </p>
-      <WorkspaceForm defaultSlug={suggestedSlug(claim.orgName)} domain={consoleDomain() ?? ""} />
+      <WorkspaceForm defaultSlug={suggestedSlug(claim.orgName)} domain={consoleDomain() ?? ""} timeZone={claimZone(claim)} />
     </AuthShell>
   );
+}
+
+function claimZone(claim: { timeZone?: string }): string {
+  return claim.timeZone && isValidTimeZone(claim.timeZone) ? claim.timeZone : "UTC";
 }
 
 export default async function NewWorkspacePage() {

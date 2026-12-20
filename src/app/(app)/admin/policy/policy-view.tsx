@@ -305,7 +305,7 @@ export function PolicyView({ workspace, initial, fromEnv, hasTsaAuth, canRequire
           <Switch on={v.recordingConsentRequired} onChange={(x) => set("recordingConsentRequired", x)} label="Ask for recording consent" />
         </Row>
         <Row {...rowProps("watermarkDefault")} label="Screen watermark" env={fromEnv.watermarkDefault}
-          desc="The vendor's email and the time are drawn over the session, so screenshots and photos show who it was. A resource can override it.">
+          desc="The vendor's email and the time, in the display time zone, are drawn over the session, so screenshots and photos show who it was. A resource can override it.">
           <Switch on={v.watermarkDefault} onChange={(x) => set("watermarkDefault", x)} label="Screen watermark" />
         </Row>
         <Row {...rowProps("clipboardDefault")} label="Clipboard" desc="For resources set to “Inherit”. Web apps block keyboard and menu copy/paste; remote desktops block the clipboard channel.">
@@ -324,7 +324,7 @@ export function PolicyView({ workspace, initial, fromEnv, hasTsaAuth, canRequire
           <Seg value={v.keystrokeLoggingMode} onChange={(x) => set("keystrokeLoggingMode", x)} label="Keystroke log"
             options={[["off", "Off"], ["per_resource", "Per resource"], ["required", "Required"]]} />
         </Row>
-        <Row {...rowProps("displayTimezone")} label="Display time zone" desc={zoneLockedUrl ? "Set by your Captivo organisation." : "Times in the console and in recordings use this zone. Empty: each viewer's browser zone."}>
+        <Row {...rowProps("displayTimezone")} label="Display time zone" desc={zoneLockedUrl ? "Set by your Captivo organisation. Times in the console, in e-mails and on session watermarks use it." : "Times in the console, in e-mails and on session watermarks use this zone. Empty: each viewer's browser zone on screen, UTC in e-mails and watermarks."}>
           {zoneLockedUrl ? (
             <span className="pol-locked"><span className="mono">{v.displayTimezone || "—"}</span> <a href={zoneLockedUrl}>Change on the account page</a></span>
           ) : (

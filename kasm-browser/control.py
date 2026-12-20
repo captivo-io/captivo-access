@@ -144,7 +144,7 @@ def _wait_for_display(display, proc, timeout=10.0):
     time.sleep(0.3)
 
 
-def _spawn(display, url, profile, home, copy_out, paste_in, w=1280, h=800, watermark_text="", insecure=False, keys_ext=None, xauth=None, proxy=""):
+def _spawn(display, url, profile, home, copy_out, paste_in, w=1280, h=800, watermark_text="", insecure=False, keys_ext=None, xauth=None, proxy="", watermark_offset=0):
     disp = ":%d" % display
     uid = session_uid(display)
     env = {**os.environ, "DISPLAY": disp, "HOME": home, "TMPDIR": home + "/tmp", "USER": "sess%d" % display}
@@ -191,6 +191,9 @@ def _spawn(display, url, profile, home, copy_out, paste_in, w=1280, h=800, water
         xvnc_args += ["-DLP_WatermarkText=" + wt, "-DLP_WatermarkTextAngle=30",
                       "-DLP_WatermarkRepeatSpace=380", "-DLP_WatermarkFontSize=28",
                       "-DLP_WatermarkTint=128,128,128,80"]
+        if watermark_offset:
+            # KasmVNC draws the clock as UTC plus this offset: the workspace's zone.
+            xvnc_args += ["-DLP_WatermarkTimeOffsetMinutes=%d" % watermark_offset]
     xvnc = subprocess.Popen(xvnc_args, env=env, **as_user)
     _wait_for_display(display, xvnc)
     fbox = subprocess.Popen(["fluxbox"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **as_user)
@@ -275,7 +278,25 @@ def _prepare_session_ext(home, sid, keys, keys_token, proxy_token="", start_url=
     return dst
 
 
-def open_session(url, copy_out, paste_in, w=1280, h=800, watermark_text="", insecure=False, keys=False, proxy="", proxy_token=""):
+def watermark_choice(data):
+    """The watermark text and clock offset (minutes) from a /session request.
+
+    The zoned text ("who  %Y-%m-%d %H:%M GMT+3") comes with the workspace's
+    offset at session start and wins when both are sound; otherwise the UTC
+    text, with no offset, so the clock always matches its label.
+    """
+    text = data.get("watermarkText", "")
+    if not isinstance(text, str):
+        text = ""
+    zoned = data.get("watermarkTextZoned", "")
+    offset = data.get("watermarkOffsetMinutes", 0)
+    if (text and isinstance(zoned, str) and zoned and isinstance(offset, int) and not isinstance(offset, bool)
+            and -24 * 60 <= offset <= 24 * 60):
+        return zoned, offset
+    return text, 0
+
+
+def open_session(url, copy_out, paste_in, w=1280, h=800, watermark_text="", insecure=False, keys=False, proxy="", proxy_token="", watermark_offset=0):
     with _lock:
         if len(_sessions) >= MAX_SESSIONS:
             log("capacity reached (%d active) — session refused" % MAX_SESSIONS)
@@ -310,7 +331,7 @@ def open_session(url, copy_out, paste_in, w=1280, h=800, watermark_text="", inse
             # Without the extension nothing answers the proxy: a blank session.
             log("session %s refused: egress proxy set but no session extension" % sid)
             return None
-        procs = _spawn(display, url, profile, home, copy_out, paste_in, w, h, watermark_text, insecure, session_ext, xauth, proxy)
+        procs = _spawn(display, url, profile, home, copy_out, paste_in, w, h, watermark_text, insecure, session_ext, xauth, proxy, watermark_offset)
         port = BASE_PORT + display
         _sessions[sid] = {"display": display, "port": port, "procs": procs,
                           "profile": profile, "home": home, "started": time.time(),
@@ -593,16 +614,14 @@ class H(BaseHTTPRequestHandler):
             paste_in = data.get("pasteIn", True)
             w = _clamp_dim(data.get("w"), 360, 2560, 1280)
             h = _clamp_dim(data.get("h"), 480, 1600, 800)
-            wtext = data.get("watermarkText", "")
-            if not isinstance(wtext, str):
-                wtext = ""
+            wtext, woffset = watermark_choice(data)
             insecure = bool(data.get("insecure", False))
             keys = data.get("keys") is True
             proxy = data.get("proxy", "")
             proxy_token = data.get("proxyToken", "")
             if not (isinstance(proxy, str) and _PROXY_RE.match(proxy) and isinstance(proxy_token, str) and _TOKEN_RE.match(proxy_token)):
                 proxy, proxy_token = "", ""
-            res = open_session(url, copy_out, paste_in, w, h, wtext, insecure, keys, proxy, proxy_token)
+            res = open_session(url, copy_out, paste_in, w, h, wtext, insecure, keys, proxy, proxy_token, woffset)
             if res is None:
                 return self._json(503, {"error": "capacity"})
             return self._json(201, res)

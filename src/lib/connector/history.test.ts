@@ -41,3 +41,12 @@ describe("pushSpark", () => {
     expect(pushSpark([], 3)).toEqual([3]);
   });
 });
+
+describe("uptime days in the workspace's zone", () => {
+  it("ends the strip on today's date there, not UTC's", () => {
+    // 22:30 UTC on 3 Dec is already 4 Dec in Istanbul.
+    const now = new Date("2026-12-03T22:30:00Z");
+    expect(summarizeUptime([], now, 2, "Europe/Istanbul").days.map((d) => d.date)).toEqual(["2026-12-03", "2026-12-04"]);
+    expect(summarizeUptime([], now, 2).days.map((d) => d.date)).toEqual(["2026-12-02", "2026-12-03"]);
+  });
+});

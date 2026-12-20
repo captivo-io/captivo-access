@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
+import { useOrgTimezone, useTimezone } from "@/app/(app)/_shell/timezone-context";
+import { endOfDayInZone, formatDatetimeLocal } from "@/lib/time/datetime-local";
 import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { OUTCOME_LABEL, RECURRENCE_LABEL, STALE_DAYS, type Decision, type Outcome, type Recurrence } from "@/lib/review/plan";
 
@@ -39,6 +41,9 @@ function isStale(i: ReviewItemVM, from: number): boolean {
  */
 export function ReviewView({ review, items, me, canReview }: { review: ReviewVM; items: ReviewItemVM[]; me: string; canReview: boolean }) {
   const router = useRouter();
+  // "Limit until" is a day: it ends at midnight in the workspace's zone, whoever picks it.
+  const viewerTz = useTimezone();
+  const limitZone = useOrgTimezone() ?? viewerTz;
   const open = review.status === "open";
   const editable = open && canReview;
   const ref = Date.parse(review.openedAt ?? review.opensAt);
@@ -79,7 +84,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
     try {
       const res = await fetch(`/api/admin/reviews/${review.id}/decisions`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ itemIds: ids, decision, ...(until ? { limitTo: new Date(until + "T23:59:59").toISOString() } : {}) }),
+        body: JSON.stringify({ itemIds: ids, decision, ...(until ? { limitTo: endOfDayInZone(until, limitZone)?.toISOString() } : {}) }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setToast({ msg: j.error === "limit_in_past" ? "Pick a date in the future." : "Couldn't save the decision. Try again.", ok: false }); return; }
@@ -170,7 +175,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
           <button type="button" className="btn sm" disabled={!!busy} onClick={() => void decide([...sel], "keep")}>Keep</button>
           <button type="button" className="btn sm danger" disabled={!!busy} onClick={() => void decide([...sel], "revoke")}>Revoke</button>
           <span className="arv-limit">
-            <input id="arv-limit" type="date" className="input sm" value={limitTo} min={new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)} onChange={(e) => setLimitTo(e.target.value)} aria-label="Limit until" />
+            <input id="arv-limit" type="date" className="input sm" value={limitTo} min={formatDatetimeLocal(new Date(Date.now() + 86_400_000), limitZone).slice(0, 10)} onChange={(e) => setLimitTo(e.target.value)} aria-label="Limit until" title={limitZone ? `End of the day, ${limitZone}` : "End of the day"} />
             <button type="button" className="btn sm" disabled={!!busy || !limitTo} onClick={() => void decide([...sel], "limit", limitTo)}>Limit until</button>
           </span>
           <button type="button" className="btn sm" disabled={!!busy} onClick={() => void decide([...sel], null)}>Clear</button>
@@ -212,7 +217,7 @@ export function ReviewView({ review, items, me, canReview }: { review: ReviewVM;
                           {i.directoryManaged
                             ? <button type="button" className={i.decision === "ad_remove" ? "rf-pill on warn" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "ad_remove" ? null : "ad_remove")} title={i.directoryName ? `Remove from the group in ${i.directoryName}` : undefined}>Remove from group</button>
                             : <button type="button" className={i.decision === "revoke" ? "rf-pill on bad" : "rf-pill"} disabled={!!busy} onClick={() => void decide([i.id], i.decision === "revoke" ? null : "revoke")}>Revoke</button>}
-                          {i.decision === "limit" && <span className="pill warn">until <LocalTime iso={i.limitTo!} mode="date" /></span>}
+                          {i.decision === "limit" && <span className="pill warn">until <LocalTime iso={i.limitTo!} mode="date" zone={limitZone} /></span>}
                           {i.decidedByLabel && <div className="cell-sub arv-who">{i.decidedByLabel}</div>}
                         </div>
                       ) : i.decision ? (

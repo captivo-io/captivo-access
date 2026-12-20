@@ -14,6 +14,8 @@ import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { withTenant, SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { supportUrl } from "@/lib/products/platform-consoles";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
+import { formatDisplay } from "@/lib/time/display";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -55,12 +57,14 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   await recordAdminAction({ actor: { id: user.id, email: user.email }, action: "workspace.close", targetType: "tenant", targetId: tenantId, summary, clientIp: ip });
 
   const recipients = (await getAdminEmails()).filter((e) => e !== SUPPORT_USER_EMAIL);
+  // Read before the close: the notice names the moment in the workspace's zone (UTC when it has none).
+  const zone = (await workspaceTimeZone().catch(() => null)) ?? "UTC";
   await softDeleteCurrentTenant();
 
   // Best-effort and after the close itself: a mail that fails must not keep the
   // workspace open, and one sent for a close that then failed would mislead.
   if (recipients.length) {
-    const fmt = until.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+    const fmt = formatDisplay(until, "datetime", zone);
     await sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS, supportUrl: supportUrl(process.env, "ACCESS") }) });
   }
   return NextResponse.json({ ok: true, restorableUntil: until.toISOString() });

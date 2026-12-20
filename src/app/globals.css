@@ -1296,6 +1296,7 @@ a.hb-row:hover .hb-l{color:var(--p);}
 .day.on{background:rgba(var(--p-rgb),.12);border-color:rgba(var(--p-rgb),.45);color:var(--p);}
 .rq-times{display:flex;align-items:center;gap:10px;}
 .rq-times .input{width:130px;}
+.rq-times .rq-zone{width:auto;max-width:220px;}
 .rq-approver{display:flex;align-items:center;gap:10px;padding:12px;border-radius:var(--radius);background:rgba(var(--a-rgb),.08);font-size:13px;color:var(--muted);}
 .rq-approver b{color:var(--fg);font-weight:600;}
 .rq-approver-ic{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:rgba(var(--a-rgb),.16);color:var(--a);flex:none;}

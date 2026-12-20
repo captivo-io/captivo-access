@@ -8,6 +8,7 @@ import { LocalTime } from "@/app/(app)/_shell/local-time";
 import { Modal } from "@/app/(app)/_shell/modal";
 import type { RotationStatus } from "@/lib/vault/rotation-status";
 import { formatDisplay } from "@/lib/time/display";
+import { useTimezone } from "@/app/(app)/_shell/timezone-context";
 
 // Password rotation for one resource (lib/vault/rotation.ts): whose account it
 // is (RDP), when it rotates, the reconcile account that resets it, "Rotate now"
@@ -35,6 +36,7 @@ function errorText(r: { error?: string; detail?: string } | null): string {
 }
 
 export function RotationPanel({ siteId, siteName, initial, reasonRequired = true }: { siteId: string; siteName: string; initial: RotationStatus; /** Policy: a written reason is needed to reveal the password. */ reasonRequired?: boolean }) {
+  const tz = useTimezone();
   const router = useRouter();
   const [s, setS] = useState(initial);
   const [afterSession, setAfterSession] = useState(initial.afterSession);
@@ -336,7 +338,7 @@ export function RotationPanel({ siteId, siteName, initial, reasonRequired = true
                   <select className="select" value={reveal.version ?? "current"} onChange={(e) => setReveal({ ...reveal, version: e.target.value === "current" ? undefined : Number(e.target.value) })}>
                     <option value="current">The saved password (current)</option>
                     {s.history.map((h, i) => (
-                      <option key={h.at} value={i}>{h.why === "rotated" ? "Before the rotation of " : "Before it was replaced on "}{formatDisplay(h.at)}</option>
+                      <option key={h.at} value={i}>{h.why === "rotated" ? "Before the rotation of " : "Before it was replaced on "}{formatDisplay(h.at, "datetime", tz)}</option>
                     ))}
                   </select>
                   <span className="cell-sub">Captivo keeps the last {HISTORY_KEEP} replaced passwords. An earlier one may no longer work on the machine.</span>

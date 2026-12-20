@@ -97,3 +97,11 @@ describe("sessionStats", () => {
     expect(s.avgMinutes).toBe(45);
   });
 });
+
+describe("zeroFillDays in the workspace's zone", () => {
+  it("ends on the zone's day", () => {
+    const now = new Date("2026-12-03T22:30:00Z");
+    expect(zeroFillDays(now, 2, "Europe/Istanbul")).toEqual(["2026-12-03", "2026-12-04"]);
+    expect(zeroFillDays(now, 2)).toEqual(["2026-12-02", "2026-12-03"]);
+  });
+});
