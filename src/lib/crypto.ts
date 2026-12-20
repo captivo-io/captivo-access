@@ -1,6 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 /** AES-256-GCM. ENCRYPTION_KEY = 32-byte hex (64 characters). Format: base64(iv|tag|ct). */
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+
 function key(): Buffer {
   const hex = process.env.ENCRYPTION_KEY;
   if (!hex || !/^[0-9a-fA-F]{64}$/.test(hex)) {
@@ -12,39 +15,42 @@ function key(): Buffer {
 }
 
 export function encrypt(plaintext: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv, { authTagLength: TAG_BYTES });
   const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, ct]).toString("base64");
 }
 
 export function decrypt(payload: string): string {
-  const buf = Buffer.from(payload, "base64");
-  if (buf.length < 28) throw new Error("Encrypted data is corrupted");
-  const iv = buf.subarray(0, 12);
-  const tag = buf.subarray(12, 28);
-  const ct = buf.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key(), iv);
+  return open(Buffer.from(payload, "base64")).toString("utf8");
+}
+
+/**
+ * iv(12) | tag(16) | ciphertext, authenticated. The decipher is told the tag
+ * length (authTagLength) and the tag is checked to be exactly 16 bytes: GCM
+ * would otherwise accept a shorter tag, which is far easier to forge.
+ */
+function open(buf: Buffer): Buffer {
+  if (buf.length < IV_BYTES + TAG_BYTES) throw new Error("Encrypted data is corrupted");
+  const iv = buf.subarray(0, IV_BYTES);
+  const tag = buf.subarray(IV_BYTES, IV_BYTES + TAG_BYTES);
+  const ct = buf.subarray(IV_BYTES + TAG_BYTES);
+  if (tag.length !== TAG_BYTES) throw new Error("Encrypted data is corrupted");
+  const decipher = createDecipheriv("aes-256-gcm", key(), iv, { authTagLength: TAG_BYTES });
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
+  return Buffer.concat([decipher.update(ct), decipher.final()]);
 }
 
 /** AES-256-GCM for binary data. Layout: iv(12) | tag(16) | ciphertext (raw, no base64). */
 export function encryptBytes(plaintext: Buffer): Buffer {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv, { authTagLength: TAG_BYTES });
   const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const tag = cipher.getAuthTag();
   return Buffer.concat([iv, tag, ct]);
 }
 
 export function decryptBytes(payload: Buffer): Buffer {
-  if (payload.length < 28) throw new Error("Encrypted data is corrupted");
-  const iv = payload.subarray(0, 12);
-  const tag = payload.subarray(12, 28);
-  const ct = payload.subarray(28);
-  const decipher = createDecipheriv("aes-256-gcm", key(), iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ct), decipher.final()]);
+  return open(payload);
 }

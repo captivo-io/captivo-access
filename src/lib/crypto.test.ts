@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest";
-import { encryptBytes, decryptBytes } from "./crypto";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { encrypt, decrypt, encryptBytes, decryptBytes } from "./crypto";
 
 beforeAll(() => {
   // 32-byte hex key for AES-256-GCM.
@@ -29,3 +30,35 @@ describe("encryptBytes/decryptBytes", () => {
     expect(() => decryptBytes(Buffer.alloc(10))).toThrow();
   });
 });
+
+describe("GCM tag length", () => {
+  const KEY = () => Buffer.from(process.env.ENCRYPTION_KEY!, "hex");
+
+  it("round-trips text", () => {
+    expect(decrypt(encrypt("pässwörd"))).toBe("pässwörd");
+  });
+
+  it("rejects a payload whose tag is truncated (iv + 8-byte tag, nothing after)", () => {
+    const enc = encryptBytes(Buffer.from(""));
+    const truncated = enc.subarray(0, 12 + 8);
+    expect(() => decryptBytes(truncated)).toThrow(/corrupted/);
+    expect(() => decrypt(truncated.toString("base64"))).toThrow(/corrupted/);
+  });
+
+  it("rejects a ciphertext sealed with a short (4-byte) tag, even padded to full length", () => {
+    // What an attacker would forge: GCM with a 4-byte tag. Laid out as iv | tag4 | ct,
+    // the reader takes 16 bytes as the tag and authentication fails.
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", KEY(), iv, { authTagLength: 4 });
+    const ct = Buffer.concat([c.update(Buffer.from("a forged secret value")), c.final()]);
+    const forged = Buffer.concat([iv, c.getAuthTag(), ct]);
+    expect(() => decryptBytes(forged)).toThrow();
+  });
+
+  it("rejects a tag cut to 15 bytes", () => {
+    const enc = encryptBytes(Buffer.from("x".repeat(32)));
+    const cut = Buffer.concat([enc.subarray(0, 12 + 15), enc.subarray(12 + 16)]);
+    expect(() => decryptBytes(cut)).toThrow();
+  });
+});
+
