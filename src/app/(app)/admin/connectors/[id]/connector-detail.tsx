@@ -10,6 +10,7 @@ import type { ActivityRow } from "@/lib/connector/activity";
 import { logRows, parseLogLine, type LevelFilter } from "@/lib/connector/log-lines";
 import { parseTargets, type TargetKind } from "@/lib/connector/egress-targets";
 import { fmt, hm, useZone } from "@/app/(app)/admin/audit/audit-zone";
+import { formatDisplay } from "@/lib/time/display";
 import { ago, duration, latency } from "../connectors-view";
 import { programUninstallCommand, programUpdateCommand } from "@/lib/connector/standalone";
 import { HostActionBand, NoUpdaterBand, RemoveFromHostButton, UpdateConnectorButton, type UpdateCommands } from "../remote-control";
@@ -288,7 +289,8 @@ function Spark({ samples, k, gauge, tone }: { samples: Sample[]; k: keyof Omit<S
 
 function Identity({ c, t, lastSeen }: { c: Conn; t: ConnectorTelemetry | null; lastSeen: string | null }) {
   const zone = useZone();
-  const when = (iso: string) => fmt(iso, zone, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  // With the offset, as every other console time ("20 Dec 2026, 20:19 GMT+1").
+  const when = (iso: string) => formatDisplay(iso, "datetime", zone);
   const rows: [string, string, React.ReactNode?][] = [
     ["Version", c.version ?? "—", c.version ? <span className={c.outdated ? "cd-kv-chip warn" : "cd-kv-chip ok"}>{c.outdated ? "Outdated" : "Latest"}</span> : null],
     ["Last seen", lastSeen ? when(lastSeen) : "Never"],
