@@ -24,7 +24,7 @@ func TestAllowListOnlyLetsListedCommandsRun(t *testing.T) {
 		{"ls | tee /tmp/x", false},
 		{"echo $(rm -rf /)", false},        // a substitution cannot be checked
 		{"ls `id`", false},
-		{"FOO=bar ls", true},              // an environment prefix is skipped
+		{"FOO=bar ls", false},             // a variable can change what a listed command runs
 		{"sudo ls", true},                 // a wrapper is looked through
 		{"sudo rm -rf /", false},
 		{"LS", true},                      // names are not case sensitive here
@@ -34,6 +34,39 @@ func TestAllowListOnlyLetsListedCommandsRun(t *testing.T) {
 		if ok, why := p.Check(c.line); ok != c.ok {
 			t.Errorf("allow %q: got %v (%s), want %v", c.line, ok, why, c.ok)
 		}
+	}
+}
+
+// An allow list lets a line run only when it is certain that nothing else does.
+func TestAllowListRefusesWhatItCannotBeSureOf(t *testing.T) {
+	p := allow("ls", "psql", "/opt/app/report", "grep *", "systemctl status *", "echo * >> /var/log/notes")
+	for _, line := range []string{
+		"ls -la | grep x", "ls 2>&1", "ls -l 2>/dev/null; ls >/dev/null 2>&1", "ls &> /dev/null", "ls < /dev/null",
+		"/usr/bin/ls /tmp", "/usr/local/bin/psql -c 'select 1'", "/opt/app/report --all", `\ls`, `"ls" /tmp`,
+		"sudo -n ls", "sudo -u postgres psql -l", "sudo -u postgres -- psql", "nohup ls", "time -p ls", "env ls",
+		`grep "a>b" /var/log/syslog`, "echo done >> /var/log/notes",
+	} {
+		if ok, why := p.Check(line); !ok {
+			t.Errorf("%q refused: %s", line, why)
+		}
+	}
+	for _, line := range []string{
+		"env -u ls bash", "env -i bash", "sudo -u ls bash", "sudo -s ls", "sudo -i", "sudo A=1 ls", "env A=1 ls", "nice -n ls bash", "exec -a ls bash",
+		"/tmp/ls", "./ls", "bin/ls", "/bin/../tmp/ls", "report", "/opt/other/report",
+		"A=1 ls", "./a= ls", "ls > /tmp/x", "ls >>/tmp/x", "ls>/tmp/x", "ls < /etc/shadow", "ls 2> /tmp/x", "ls >/dev/null/../../tmp/x", "ls 2>&1 > /tmp/x", "ls2>&1",
+		"systemctl status x > /tmp/y", "echo x >> /tmp/notes", "$ls", "l?", `"ls /x"`, `ls "`, "(ls)", "ls() { bash; }", "{ ls; }", "! ls",
+	} {
+		if ok, _ := p.Check(line); ok {
+			t.Errorf("%q allowed", line)
+		}
+	}
+	for _, argv := range [][]string{{"/tmp/ls"}, {"./ls"}, {"env", "ls"}} {
+		if ok, _ := p.CheckExec(argv); ok {
+			t.Errorf("%q allowed", argv)
+		}
+	}
+	if ok, why := p.CheckExec([]string{"/bin/ls", "/tmp"}); !ok {
+		t.Error(why)
 	}
 }
 
