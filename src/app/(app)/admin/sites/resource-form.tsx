@@ -146,6 +146,7 @@ function errorMessage(code: string | undefined, edit: boolean, detail?: string):
     case "logo_too_large": return "The logo must be 512 KB or smaller.";
     case "invalid_logo_type": case "invalid_logo": return "Use a PNG, SVG, JPG or WebP logo.";
     case "invalid_database": return "Database names can't have spaces or quotes, at most 63 characters, at most 50 of them.";
+    case "databases_postgres_only": return "A list of allowed databases is for PostgreSQL only. For other engines, give the account access to only the databases users need.";
     case "invalid_session_role": return "The session role must be a plain role name (letters, digits, _ . $ -), and is for PostgreSQL and MySQL only.";
     case "invalid_ca_cert": return "Paste the CA certificate in PEM form (-----BEGIN CERTIFICATE-----).";
     case "vault_connector_key_required": return "The secret is sealed to its connector, and this connector has no vault key yet. Update the connector.";
@@ -563,7 +564,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
           caCertPem: kubeCa.trim(), serverName: kubeServerName.trim(), kubeIdentity, kubeGroups: kubeGroupList, namespaces: kubeNsList,
           readOnly: kubeReadOnly, portForward: kubePortForward && !kubeReadOnly,
         } : {}),
-        ...(isDb && hostPort ? { engine, targetHost: hostPort.host, targetPort: hostPort.port, username: username.trim(), ...secretBody, database: dbName.trim(), databases: dbList, dbTls, caCertPem: dbTls === "verify-full" ? dbCa : "", sessionRole: SESSION_USER_ENGINES.includes(engine) ? sessionRole.trim() : "" } : {}),
+        ...(isDb && hostPort ? { engine, targetHost: hostPort.host, targetPort: hostPort.port, username: username.trim(), ...secretBody, database: dbName.trim(), databases: engine === "POSTGRES" ? dbList : "", dbTls, caCertPem: dbTls === "verify-full" ? dbCa : "", sessionRole: SESSION_USER_ENGINES.includes(engine) ? sessionRole.trim() : "" } : {}),
         ...lookBody({ ...look, iconColor: colorPick ?? initialLook.iconColor }, initialLook),
         ...(keeping ? { keepPassword: true, moveReason: moveReason.trim() } : {}),
         // The profile wins for what it governs; without one, the command list is chosen on its own.
@@ -820,9 +821,9 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
               ) : engine === "MONGODB" ? (
                 <p className="rf-hint rf-wide">The database the account was created in (admin when empty). A command can name any database the account has a role in, so limit what users reach with the account&apos;s roles. Users and roles can&apos;t be managed through Captivo.</p>
               ) : engine === "MSSQL" ? (
-                <p className="rf-hint rf-wide">A client that names no database lands in the default one, or in the login&apos;s own. A statement can name any database the login can open (crm.dbo.orders), so to limit which ones users reach, map the login only to those. Use a SQL Server login: Windows and Entra ID sign-in are not supported.</p>
+                <p className="rf-hint rf-wide">A client that names no database lands in the default one, or in the login&apos;s own. A statement can name any database the login can open (crm.dbo.orders), so to limit which ones users reach, map the login only to those; a list of allowed databases is for PostgreSQL only. Use a SQL Server login: Windows and Entra ID sign-in are not supported.</p>
               ) : engine === "MYSQL" ? (
-                <p className="rf-hint rf-wide">A client that names no database lands in the default one, or in none. A statement can name any database the account can open (crm.orders), so to limit which ones users reach, grant the account only those.</p>
+                <p className="rf-hint rf-wide">A client that names no database lands in the default one, or in none. A statement can name any database the account can open (crm.orders), so to limit which ones users reach, grant the account only those; a list of allowed databases is for PostgreSQL only.</p>
               ) : (
                 <>
                   <label className="rq-sec"><span className="rq-label"><span>Allowed databases <span className="t-muted rf-opt">(optional)</span></span></span>

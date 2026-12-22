@@ -1520,8 +1520,10 @@ flowchart LR
   SQL to block writes (that is easy to get around and gives false comfort); for
   read-only access, save an account with only SELECT rights. A PostgreSQL
   resource can also limit which databases open (a client naming no database
-  lands in the default one). The console offers no such list for MySQL and SQL Server: a statement
-  can name any database the account can open (`crm.orders`, `crm.dbo.orders`),
+  lands in the default one). The list is for PostgreSQL only: the console offers
+  none for the other engines and the API refuses one
+  (`databases_postgres_only`). On MySQL and SQL Server a statement can name any
+  database the account can open (`crm.orders`, `crm.dbo.orders`),
   so the account's own grants decide. Should a resource of theirs have a list all
   the same, the proxy holds it for the whole connection: a MySQL `USE` of another
   database is refused, and a SQL Server connection ends when the server says it

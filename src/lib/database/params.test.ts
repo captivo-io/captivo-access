@@ -11,9 +11,12 @@ describe("SQL Server database params", () => {
     expect(dbEngineLabel("MSSQL")).toBe("SQL Server");
     expect(dbMinConnector("MSSQL")).toBe("2.56.0");
   });
-  it("takes no default database and no allowed list", () => {
+  it("needs no default database and refuses an allowed list", () => {
     expect(parseDbParams({}, "MSSQL").database).toBe("");
-    expect(dbParamsFrom({ database: "", databases: "a, b" }, "MSSQL")).toEqual({ database: "", databases: [], tls: "require", caCertPem: null, sessionRole: "" });
+    expect(dbParamsFrom({ database: "", databases: "a, b" }, "MSSQL")).toEqual({ error: "databases_postgres_only" });
+    expect(dbParamsFrom({ database: "", databases: ["a"] }, "MYSQL")).toEqual({ error: "databases_postgres_only" });
+    // An empty list asks for nothing.
+    expect(dbParamsFrom({ database: "", databases: " , " }, "MSSQL")).toEqual({ database: "", databases: [], tls: "require", caCertPem: null, sessionRole: "" });
   });
   it("publishes its own port and a sqlcmd line", () => {
     expect(dbPublicPort("MSSQL")).toBe(11433);
@@ -39,7 +42,9 @@ describe("Redis and MongoDB database params", () => {
     expect(dbParamsFrom({ database: "" }, "REDIS")).toMatchObject({ database: "" });
     expect(dbParamsFrom({ database: "crm" }, "REDIS")).toEqual({ error: "invalid_database" });
     expect(dbParamsFrom({ database: "1234" }, "REDIS")).toEqual({ error: "invalid_database" });
-    expect(dbParamsFrom({ database: "", databases: "a" }, "MONGODB")).toMatchObject({ database: "", databases: [] });
+    expect(dbParamsFrom({ database: "", databases: "a" }, "MONGODB")).toEqual({ error: "databases_postgres_only" });
+    expect(dbParamsFrom({ database: "", databases: [] }, "MONGODB")).toMatchObject({ database: "", databases: [] });
+    expect(dbParamsFrom({ database: "3", databases: ["4"] }, "REDIS")).toEqual({ error: "databases_postgres_only" });
     expect(dbParamsFrom({ database: "admin" }, "MONGODB")).toMatchObject({ database: "admin" });
     expect(parseDbParams({}, "REDIS").database).toBe("");
   });

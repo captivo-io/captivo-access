@@ -92,9 +92,9 @@ export function parseDbParams(v: unknown, engine: DbEngine = "POSTGRES"): DbPara
 
 /**
  * Validates a form/API body's database fields. MySQL and SQL Server may name no
- * default database (the account's own applies), and take no list of allowed
- * ones: a statement can reach another database by name (db.table, db..table),
- * so only the account's own grants can limit it. For Redis the database is a
+ * default database (the account's own applies). A list of allowed ones is for
+ * PostgreSQL only and refused for the rest: a statement there can name another
+ * database (db.table, db..table), so only the account's own grants limit it. For Redis the database is a
  * number (SELECT n); for MongoDB it is the account's authentication database
  * (admin when empty), and a command can name any database the account may use.
  */
@@ -102,8 +102,9 @@ export function dbParamsFrom(body: Record<string, unknown>, engine: DbEngine = "
   const database = typeof body.database === "string" ? body.database.trim() : "";
   if (!validDbName(database) && !(engine !== "POSTGRES" && database === "")) return { error: "invalid_database" };
   if (engine === "REDIS" && database !== "" && !/^\d{1,3}$/.test(database)) return { error: "invalid_database" };
-  const raw = engine !== "POSTGRES" ? [] : Array.isArray(body.databases) ? body.databases : typeof body.databases === "string" ? body.databases.split(/[\s,]+/) : [];
+  const raw = Array.isArray(body.databases) ? body.databases : typeof body.databases === "string" ? body.databases.split(/[\s,]+/) : [];
   const databases = [...new Set(raw.map((d) => (typeof d === "string" ? d.trim() : "")).filter(Boolean))];
+  if (databases.length > 0 && engine !== "POSTGRES") return { error: "databases_postgres_only" };
   if (databases.length > 50 || databases.some((d) => !validDbName(d))) return { error: "invalid_database" };
   if (databases.length > 0 && !databases.includes(database)) databases.unshift(database);
   const tls = DB_TLS_MODES.includes(body.dbTls as DbTlsMode) ? (body.dbTls as DbTlsMode) : "require";
