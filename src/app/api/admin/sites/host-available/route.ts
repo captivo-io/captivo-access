@@ -24,7 +24,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return NextResponse.json({ available: false, error: "invalid_hostname" });
     host = `${label}${(await siteHostSuffix()) ?? ""}`;
   }
-  if (reservedHost(host, !!custom)) return NextResponse.json({ available: false, error: "reserved_hostname" });
+  if (reservedHost(host, !!custom)) return NextResponse.json({ available: false, host, error: "reserved_hostname" });
   const mine = await db.site.findFirst({ where: { hostname: host, ...(except ? { NOT: { id: except } } : {}) }, select: { id: true } });
   const taken = !!mine || (await crossTenantHostnameTaken(host));
   return NextResponse.json({ available: !taken, host });
