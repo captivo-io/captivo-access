@@ -129,6 +129,7 @@ function errorMessage(code: string | undefined, edit: boolean, detail?: string):
     case "reason_required": return "Write why (at least 10 characters). The Policy page can turn this off.";
     case "retarget_unavailable": case "retarget_failed": return detail ?? "The connector could not keep the saved password for the new address. Enter it again.";
     case "invalid_hostname": return "Enter a valid public address.";
+    case "reserved_hostname": return "That address belongs to this installation. Choose a name under the managed address, or enter a domain you own.";
     case "hostname_taken": return "That public address is already in use.";
     case "invalid_upstream_url": case "connector_name_upstream_required": case "isolated_url_required": return "Enter the internal address as http(s)://host:port.";
     case "connector_not_found": return "Pick a connector.";

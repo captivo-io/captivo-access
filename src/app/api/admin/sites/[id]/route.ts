@@ -14,6 +14,7 @@ import { resolveConnectorChoice } from "@/lib/connector/groups";
 import { connectorsThatCannotServe, NO_ENGINES_TEXT } from "@/lib/connector/platform";
 import { Prisma } from "@/generated/prisma/client";
 import { validateSiteInput } from "@/lib/site/validate";
+import { reservedHost } from "@/lib/domain/reserved-host";
 import { DB_ENGINES } from "@/lib/database/params";
 import { capabilityAllowed } from "@/lib/tenant/envelope";
 import { siteHostSuffix } from "@/lib/site/host-suffix";
@@ -91,7 +92,7 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
   const connectorGroupId = choice.connectorGroupId;
   const holder = { connectorId: choice.connectorId, connectorGroupId };
   const [capGateway, capRecording, capIsolated] = await Promise.all([capabilityAllowed("gateway"), capabilityAllowed("recording"), capabilityAllowed("isolated")]);
-  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: false, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix() });
+  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: false, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix(), reservedHost });
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: v.error === "native_gateway_disabled" || v.error === "isolation_disabled" ? 403 : 400 });
 
   const connector = await db.connector.findUnique({ where: { id: v.connectorId }, select: { id: true } });

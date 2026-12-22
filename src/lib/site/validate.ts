@@ -119,7 +119,7 @@ function str(v: unknown): string {
 // (no DB/env) so it is unit-tested; the routes do the DB writes with its output.
 export function validateSiteInput(
   body: Record<string, unknown>,
-  opts: { nativeGateway: boolean; requireSecret: boolean; recordingEnabled: boolean; isolationEnabled: boolean; hostSuffix?: string | null },
+  opts: { nativeGateway: boolean; requireSecret: boolean; recordingEnabled: boolean; isolationEnabled: boolean; hostSuffix?: string | null; reservedHost?: (host: string, customDomain: boolean) => boolean },
 ): SiteValidation {
   const connectorId = str(body.connectorId);
   const name = str(body.name);
@@ -248,10 +248,12 @@ export function validateSiteInput(
   if (customDomain) {
     // a full tenant-owned FQDN: at least two labels, valid DNS chars, not empty labels
     if (!/^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(rawHost)) return { ok: false, error: "invalid_hostname" };
+    if (opts.reservedHost?.(rawHost, true)) return { ok: false, error: "reserved_hostname" };
     hostname = rawHost;
   } else if (opts.hostSuffix) {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(rawHost)) return { ok: false, error: "invalid_hostname" };
     hostname = `${rawHost}${opts.hostSuffix}`;
+    if (opts.reservedHost?.(hostname, false)) return { ok: false, error: "reserved_hostname" };
   } else {
     hostname = rawHost;
   }

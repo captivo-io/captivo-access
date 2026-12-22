@@ -4,6 +4,7 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { siteHostSuffix } from "@/lib/site/host-suffix";
 import { crossTenantHostnameTaken } from "@/lib/site/hostname";
+import { reservedHost } from "@/lib/domain/reserved-host";
 import { withTenantRoute } from "@/lib/tenant/request";
 
 // Whether a public address is free, while the admin types it. `label` is the
@@ -23,6 +24,7 @@ export const GET = withTenantRoute(async (req: NextRequest) => {
     if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) return NextResponse.json({ available: false, error: "invalid_hostname" });
     host = `${label}${(await siteHostSuffix()) ?? ""}`;
   }
+  if (reservedHost(host, !!custom)) return NextResponse.json({ available: false, error: "reserved_hostname" });
   const mine = await db.site.findFirst({ where: { hostname: host, ...(except ? { NOT: { id: except } } : {}) }, select: { id: true } });
   const taken = !!mine || (await crossTenantHostnameTaken(host));
   return NextResponse.json({ available: !taken, host });

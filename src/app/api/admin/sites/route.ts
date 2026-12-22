@@ -10,6 +10,7 @@ import { resolveConnectorChoice } from "@/lib/connector/groups";
 import { connectorsThatCannotServe, NO_ENGINES_TEXT } from "@/lib/connector/platform";
 import type { Prisma } from "@/generated/prisma/client";
 import { validateSiteInput } from "@/lib/site/validate";
+import { reservedHost } from "@/lib/domain/reserved-host";
 import { siteHostSuffix } from "@/lib/site/host-suffix";
 import { crossTenantHostnameTaken } from "@/lib/site/hostname";
 import { capabilityAllowed, assertWithinLimit, LimitError } from "@/lib/tenant/envelope";
@@ -40,7 +41,7 @@ async function postResource(req: NextRequest): Promise<NextResponse> {
   const connectorGroupId = choice.connectorGroupId;
   // Capabilities: the deployment flag, overridable per tenant from the platform console.
   const [capGateway, capRecording, capIsolated] = await Promise.all([capabilityAllowed("gateway"), capabilityAllowed("recording"), capabilityAllowed("isolated")]);
-  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: true, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix() });
+  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: true, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix(), reservedHost });
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: v.error === "native_gateway_disabled" || v.error === "isolation_disabled" ? 403 : 400 });
   try {
     await assertWithinLimit("maxSites", await db.site.count());
