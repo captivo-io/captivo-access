@@ -499,6 +499,7 @@ func TestRecordedSSHEnforcesTheResourcesCommandList(t *testing.T) {
 	if strings.Count(reasons, "DENY SSH native_ssh_command_denied") < 2 {
 		t.Errorf("audit lacks the two refusals: %s", reasons)
 	}
+	waitFor(t, func() bool { return strings.Contains(r.conn.stream(t), "Session ended") })
 	if rec := r.conn.stream(t); !strings.Contains(rec, "Command refused") {
 		t.Errorf("the recording does not say a command was refused")
 	}
