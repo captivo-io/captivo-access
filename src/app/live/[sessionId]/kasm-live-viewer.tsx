@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { ConnectSplash } from "@/app/gateway/[siteId]/session/connect-splash";
 
 // Admin viewer for an ISOLATED (KasmVNC) session: a second shared client to the same
-// Xvnc via /kasm-view. Read-only vs control is the client-side view_only setting;
-// toggling control reconnects the iframe (via the src key) in the new mode after the
-// server records controlOwner. A branded splash covers every (re)connect — initial,
+// Xvnc via /kasm-view. The data plane passes this viewer's input on only while they
+// hold control; view_only keeps the client from sending any. Toggling control
+// reconnects the iframe (via the src key) in the new mode after the server records
+// controlOwner. A branded splash covers every (re)connect — initial,
 // take-control, and release — until the KasmVNC client actually connects, so its own
 // loading splash never shows through.
 export function KasmLiveViewer({ sessionId, canControl }: { sessionId: string; canControl: boolean }) {

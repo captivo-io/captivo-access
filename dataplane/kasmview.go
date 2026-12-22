@@ -8,8 +8,9 @@ import (
 
 // serveKasmView attaches an admin viewer to an active ISOLATED (KasmVNC) session by
 // opening a SECOND shared client to the same per-session Xvnc (the vendor stays
-// connected thanks to Xvnc -AlwaysShared). Read-only vs control is the client-side
-// view_only setting on the KasmVNC web client — this relay is identical either way.
+// connected thanks to Xvnc -AlwaysShared). A viewer watches; their input goes on
+// only while they hold control (kasmviewfilter.go). The page's view_only setting
+// just keeps the client from sending any.
 // It mirrors the vendor tunnel's reverse-proxy shape but attaches to an existing hub
 // session instead of opening a new one.
 func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.ResponseWriter, r *http.Request) {
@@ -50,17 +51,18 @@ func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 		return
 	}
 
-	backendAddr := kasmAddr // static web client from the always-on hub
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		backendAddr = kasmSessionAddr(kasmAddr, kasmPort) // live RFB on the vendor's display
-		_, done := ls.watch(r.Context(), watcher{id: viewerUserID})
-		defer done()
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") { // live RFB on the vendor's display
+		addr := kasmSessionAddr(kasmAddr, kasmPort)
+		setKasmVNCAuth(r, true, vncAuth)
+		relayKasmView(ls, viewerUserID, addr, func() (net.Conn, error) { return dialGuacd(sess, addr) }, w, r)
+		return
 	}
-	proxy := newKasmProxy(backendAddr, func() (net.Conn, error) { return dialGuacd(sess, backendAddr) }) // relay through the connector
+	// The static web client, from the always-on hub, through the connector.
+	proxy := newKasmProxy(kasmAddr, func() (net.Conn, error) { return dialGuacd(sess, kasmAddr) })
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/kasm-view")
 	if r.URL.Path == "" {
 		r.URL.Path = "/"
 	}
-	setKasmVNCAuth(r, backendAddr != kasmAddr, vncAuth)
+	setKasmVNCAuth(r, false, "")
 	proxy.ServeHTTP(w, r)
 }
