@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -326,6 +327,38 @@ func TestRedisLogText(t *testing.T) {
 	for _, ok := range []*redisCmd{cmd("get", "k"), cmd("acl", "whoami"), cmd("client", "list"), cmd("select", "2"), cmd("flushdb")} {
 		if why := redisBlocked(ok); why != "" {
 			t.Errorf("%s refused: %s", ok.name(), why)
+		}
+	}
+}
+
+// An inline command is split as the server splits it and goes on as a normal
+// command, so what is checked is what runs.
+func TestRedisInlineCommands(t *testing.T) {
+	run := func(line string, p *CommandPolicy) (up, down string) {
+		var u, d bytes.Buffer
+		s := &dbSession{t: dbTarget{Commands: p}}
+		f := &redisFlow{start: time.Now(), now: time.Now, s: s, out: &myClientOut{w: bufio.NewWriter(&d)}}
+		f.relayClient(bufio.NewReader(strings.NewReader(line)), &u)
+		_ = f.out.flush()
+		return u.String(), d.String()
+	}
+	for line, want := range map[string]string{
+		"get a\r\n":                     "*2\r\n$3\r\nget\r\n$1\r\na\r\n",
+		"  SET k \"two words\\n\" \r\n": "*3\r\n$3\r\nSET\r\n$1\r\nk\r\n$10\r\ntwo words\n\r\n",
+		"set k 'it\\'s'\r\n":            "*3\r\n$3\r\nset\r\n$1\r\nk\r\n$4\r\nit's\r\n",
+		"set k \"\"\r\n":                "*3\r\n$3\r\nset\r\n$1\r\nk\r\n$0\r\n\r\n",
+		"\r\n":                          "",
+		"get \"a\r\n":                   "", // a quote left open
+		"get \"a\"b\r\n":                "",
+	} {
+		if up, down := run(line, nil); up != want || down != "" {
+			t.Errorf("%q: server got %q, client got %q", line, up, down)
+		}
+	}
+	list := &CommandPolicy{Mode: "deny", Entries: []string{"flushall"}}
+	for _, line := range []string{"CONFIG get x\r\n", "\"config\" get x\r\n", "'config' get x\r\n", "\"\\x63onfig\" get x\r\n", "\"flush\\x61ll\"\r\n"} {
+		if up, down := run(line, list); up != "" || !strings.HasPrefix(down, "-ERR Captivo Access") {
+			t.Errorf("%q: server got %q, client got %q", line, up, down)
 		}
 	}
 }

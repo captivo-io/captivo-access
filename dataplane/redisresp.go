@@ -2,7 +2,6 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -81,7 +80,8 @@ func (c *redisCmd) sub() string {
 }
 
 // readRedisCmd reads a command's header and its first keep arguments. An inline
-// command (a line of words, as a person types into telnet) is read whole.
+// command (a line of words, as a person types into telnet) is read whole and
+// carried on as a normal one, so the server sees the very words checked here.
 func readRedisCmd(r *bufio.Reader, keep int) (*redisCmd, error) {
 	line, err := readRespLine(r)
 	if err != nil {
@@ -89,8 +89,13 @@ func readRedisCmd(r *bufio.Reader, keep int) (*redisCmd, error) {
 	}
 	c := &redisCmd{head: line}
 	if line[0] != '*' {
-		for _, f := range bytes.Fields(line) {
-			c.args = append(c.args, f)
+		if c.args, err = splitRedisLine(line); err != nil {
+			return nil, err
+		}
+		c.head = append(append([]byte{'*'}, strconv.Itoa(len(c.args))...), "\r\n"...)
+		for _, a := range c.args {
+			c.head = append(append(append(c.head, '$'), strconv.Itoa(len(a))...), "\r\n"...)
+			c.head = append(append(c.head, a...), "\r\n"...)
 		}
 		return c, nil
 	}
@@ -127,6 +132,67 @@ func readRedisCmd(r *bufio.Reader, keep int) (*redisCmd, error) {
 	}
 	return c, nil
 }
+
+// splitRedisLine splits an inline command the way the server does: words between
+// blanks, "double quotes" with backslash escapes, 'single quotes' with \' only.
+// A quote that is not closed, or that text follows directly, is an error.
+func splitRedisLine(line []byte) ([][]byte, error) {
+	var out [][]byte
+	blank := func(b byte) bool { return b == ' ' || (b >= '\t' && b <= '\r') || b == 0 }
+	for i := 0; ; {
+		for i < len(line) && blank(line[i]) {
+			i++
+		}
+		if i == len(line) {
+			return out, nil
+		}
+		word := []byte{}
+		for quote := byte(0); ; i++ {
+			if i == len(line) {
+				if quote != 0 {
+					return nil, errResp
+				}
+				break
+			}
+			b := line[i]
+			switch {
+			case quote == 0 && blank(b):
+			case quote == 0 && (b == '"' || b == '\''):
+				quote = b
+				continue
+			case quote != 0 && b == quote:
+				if i+1 < len(line) && !blank(line[i+1]) {
+					return nil, errResp
+				}
+				i++
+			case quote == '\'' && b == '\\' && i+1 < len(line) && line[i+1] == '\'':
+				word = append(word, '\'')
+				i++
+				continue
+			case quote == '"' && b == '\\' && i+3 < len(line) && line[i+1] == 'x' && isHex(line[i+2]) && isHex(line[i+3]):
+				v, _ := strconv.ParseUint(string(line[i+2:i+4]), 16, 8)
+				word = append(word, byte(v))
+				i += 3
+				continue
+			case quote == '"' && b == '\\' && i+1 < len(line):
+				i++
+				if n := strings.IndexByte("nrtba", line[i]); n >= 0 {
+					word = append(word, "\n\r\t\b\a"[n])
+				} else {
+					word = append(word, line[i])
+				}
+				continue
+			default:
+				word = append(word, b)
+				continue
+			}
+			break // the word ended
+		}
+		out = append(out, word)
+	}
+}
+
+func isHex(b byte) bool { return strings.IndexByte("0123456789abcdefABCDEF", b) >= 0 }
 
 // rest copies the arguments after the leading ones to w, or drops them (w nil).
 func (c *redisCmd) rest(r *bufio.Reader, w io.Writer) error {
