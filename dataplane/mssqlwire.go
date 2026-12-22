@@ -61,6 +61,8 @@ type msTracker struct {
 	head    []byte // the start of the server's reply so far
 	tail    []byte // its end
 	inReply bool
+	seen    []byte // the end of the reply's previous packet, for databases
+	moved   string // the database the server moved to in this reply
 }
 
 func newMsTracker(start time.Time, db string) *msTracker {
@@ -122,6 +124,45 @@ func (q *msTracker) close(now time.Time) []queryEvent {
 	return out
 }
 
+// msEnvMax is the longest ENVCHANGE token that names two databases.
+const msEnvMax = 3 + 1 + 2*(1+2*128)
+
+// databases returns the databases one packet of the server's reply says the
+// connection moved to (ENVCHANGE). It is the server's own word, whatever
+// statement caused it. Rows can hold any bytes, so a token counts only when its
+// lengths add up and it names the database the connection was in.
+func (q *msTracker) databases(status byte, payload []byte) []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	b := append(q.seen, payload...)
+	var out []string
+	for i := 0; i+6 <= len(b); i++ {
+		if b[i] != tunnel.TokenEnvChange || b[i+3] != 1 {
+			continue
+		}
+		end := i + 3 + int(binary.LittleEndian.Uint16(b[i+1:]))
+		old := i + 5 + 2*int(b[i+4])
+		if end > len(b) || end <= len(q.seen) || old >= end || old+1+2*int(b[old]) != end {
+			continue
+		}
+		now := q.db
+		if q.moved != "" {
+			now = q.moved
+		}
+		if from := tunnel.FromUCS2(b[old+1 : end]); now != "" && !strings.EqualFold(from, now) {
+			continue
+		}
+		q.moved = tunnel.FromUCS2(b[i+5 : old])
+		out = append(out, q.moved)
+		i = end - 1
+	}
+	q.seen = append([]byte(nil), b[max(0, len(b)-msEnvMax):]...)
+	if status&tunnel.TDSStatusEOM != 0 {
+		q.seen = nil
+	}
+	return out
+}
+
 // events are a request's entries in the log, before its result is known.
 func (q *msTracker) events(p *msPending, now time.Time) []queryEvent {
 	var out []queryEvent
@@ -180,7 +221,10 @@ func (q *msTracker) server(status byte, payload []byte, now time.Time) []queryEv
 		n := int64(rows)
 		e.Rows = &n
 	}
-	if e.Error == "" && p.useDB != "" {
+	switch {
+	case q.moved != "":
+		q.db, q.moved = q.moved, ""
+	case e.Error == "" && p.useDB != "":
 		q.db = p.useDB
 	}
 	for i := range events {

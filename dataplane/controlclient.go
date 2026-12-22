@@ -6,10 +6,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -550,6 +553,28 @@ func (t dbTarget) engine() string {
 		return "postgres"
 	}
 	return t.Engine
+}
+
+// closedDatabase returns the first of names the resource's list of databases
+// leaves out; without a list, none. SQL Server's names usually differ by more
+// than case; the others' may not.
+func (t dbTarget) closedDatabase(names ...string) (string, bool) {
+	if len(t.Databases) == 0 {
+		return "", false
+	}
+	for _, name := range names {
+		open := name == "" || slices.ContainsFunc(t.Databases, func(d string) bool {
+			return d == name || t.engine() == "mssql" && strings.EqualFold(d, name)
+		})
+		if !open {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+func (t dbTarget) databaseRefusal(db string) string {
+	return fmt.Sprintf("Captivo Access: database %q is not open on this resource (allowed: %s)", db, strings.Join(t.Databases, ", "))
 }
 
 // DatabaseTarget resolves a connection ticket (the user name a database

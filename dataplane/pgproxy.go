@@ -376,7 +376,7 @@ func (p *pgProxy) open(conn net.Conn, r *bufio.Reader, params map[string]string,
 		db = t.Database // libpq's default database is the user name: here, the ticket
 	}
 	if len(t.Databases) > 0 && !containsStr(t.Databases, db) {
-		_, _ = conn.Write(pgFatal("3D000", fmt.Sprintf("Captivo Access: database %q is not open on this resource (allowed: %s)", db, strings.Join(t.Databases, ", "))))
+		_, _ = conn.Write(pgFatal("3D000", t.databaseRefusal(db)))
 		p.auditDeny(t, clientIP, params, "database_not_allowed")
 		return
 	}
@@ -690,6 +690,13 @@ func (p *pgProxy) auditDeny(t dbTarget, clientIP string, params map[string]strin
 		Timestamp: time.Now(), UserID: t.UserID, SiteID: t.SiteID, Host: t.Host, Method: "DB", Path: "/" + params["database"],
 		Status: 403, Decision: "DENY", Reason: reason, ClientIP: clientIP, UserAgent: params["application_name"],
 	})
+}
+
+// refuseDatabase notes that an open connection was kept from changing to a
+// database the resource's list leaves out.
+func (p *pgProxy) refuseDatabase(s *dbSession, db string) {
+	s.event(fmt.Sprintf("Refused a change to database %s", db))
+	p.auditDeny(s.t, s.clientIP, map[string]string{"database": db, "application_name": s.app}, "database_not_allowed")
 }
 
 // dbSession is one ticket's connections from one address: one session in the

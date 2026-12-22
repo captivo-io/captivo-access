@@ -78,6 +78,101 @@ func newMyTracker(start time.Time, db string) *myTracker {
 
 var myUseRE = regexp.MustCompile("(?i)^\\s*use\\s+`?([^`;\\s]+)`?\\s*;?\\s*$")
 
+// myDatabases lists the databases a command switches the connection to: a
+// COM_INIT_DB, or a USE among the statements of a query. (USE is not allowed in
+// a prepared statement or a stored program.) Comments are skipped, except those
+// the server runs: /*! ... */ and MariaDB's /*M! ... */.
+func myDatabases(body []byte) []string {
+	if len(body) == 0 {
+		return nil
+	}
+	switch body[0] {
+	case myComInitDB:
+		return []string{string(body[1:])}
+	case myComQuery:
+	default:
+		return nil
+	}
+	var out []string
+	s := string(body[1:])
+	start, use := true, false // at the start of a statement; just after its USE
+	for i := 0; i < len(s); {
+		rest := s[i:]
+		switch c := s[i]; {
+		case strings.IndexByte(" \t\r\n\v\f", c) >= 0:
+			i++
+		case c == ';':
+			start, use = true, false
+			i++
+		case c == '#', strings.HasPrefix(rest, "--") && (len(rest) == 2 || rest[2] <= ' '):
+			n := strings.IndexByte(rest, '\n')
+			if n < 0 {
+				return out
+			}
+			i += n + 1
+		case strings.HasPrefix(rest, "/*!"), strings.HasPrefix(rest, "/*M!"):
+			i += strings.IndexByte(rest, '!') + 1
+			for i < len(s) && s[i] >= '0' && s[i] <= '9' { // the version it is for
+				i++
+			}
+		case strings.HasPrefix(rest, "/*"):
+			n := strings.Index(rest[2:], "*/")
+			if n < 0 {
+				return out
+			}
+			i += n + 4
+		case strings.HasPrefix(rest, "*/"): // the end of one the server runs
+			i += 2
+		case c == '`' || c == '"' || c == '\'':
+			name, n := myQuoted(rest)
+			if use {
+				out = append(out, name)
+			}
+			start, use = false, false
+			i += n
+		default:
+			n := 1
+			for myWordByte(c) && n < len(rest) && myWordByte(rest[n]) {
+				n++
+			}
+			switch word := rest[:n]; {
+			case use:
+				out = append(out, word)
+				use = false
+			case start && strings.EqualFold(word, "use"):
+				use = true
+			}
+			start = false
+			i += n
+		}
+	}
+	return out
+}
+
+func myWordByte(c byte) bool {
+	return c == '_' || c == '$' || c == '-' || c == '.' || c >= 0x80 || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
+// myQuoted reads a quoted name or string at the start of s, and says how much
+// of s it takes. A doubled quote is one of the text; so is one after a
+// backslash, except in a name.
+func myQuoted(s string) (string, int) {
+	q := s[0]
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		switch {
+		case s[i] == '\\' && q != '`' && i+1 < len(s):
+			i++
+		case s[i] == q && i+1 < len(s) && s[i+1] == q:
+			i++
+		case s[i] == q:
+			return b.String(), i + 1
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String(), len(s)
+}
+
 // client sees the start of one command packet. Like server, it returns the
 // statements now done with.
 func (q *myTracker) client(body []byte, now time.Time) []queryEvent {

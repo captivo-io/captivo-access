@@ -128,6 +128,11 @@ func (p *pgProxy) openMSSQL(conn net.Conn, cr *bufio.Reader, login tunnel.Login7
 	if db == "" {
 		db = t.Database
 	}
+	if _, closed := t.closedDatabase(db); closed {
+		_, _ = conn.Write(msLoginError(916, t.databaseRefusal(db)))
+		p.auditDeny(t, clientIP, map[string]string{"database": db, "application_name": login.AppName}, "database_not_allowed")
+		return
+	}
 	s, err := p.join(ticket, clientIP, t, login.AppName)
 	if err != nil {
 		_, _ = conn.Write(msLoginError(18456, "Captivo Access: "+err.Error()))
@@ -162,6 +167,11 @@ func (p *pgProxy) openMSSQL(conn net.Conn, cr *bufio.Reader, login tunnel.Login7
 	}
 	defer up.Close()
 	r, _ := tunnel.ParseLoginResponse(resp.LoginReply)
+	if landed, closed := t.closedDatabase(r.Database); closed { // the account's own default
+		p.refuseDatabase(s, landed)
+		_, _ = conn.Write(msLoginError(916, t.databaseRefusal(landed)))
+		return
+	}
 	packetSize := int(login.PacketSize)
 	if n, err := strconv.Atoi(r.PacketSize); err == nil {
 		packetSize = n
@@ -201,10 +211,13 @@ func (p *pgProxy) openMSSQL(conn net.Conn, cr *bufio.Reader, login tunnel.Login7
 	s.queries(tr.close(p.d.now()))
 }
 
-// relayMsPackets copies TDS packets one way, showing each to the tracker.
+// relayMsPackets copies TDS packets one way, showing each to the tracker. When
+// the server says the connection moved to a database the resource's list leaves
+// out, the connection ends before anything from there goes to the client.
 func (p *pgProxy) relayMsPackets(r *bufio.Reader, w io.Writer, tr *msTracker, s *dbSession, fromClient bool) {
 	bw := bufio.NewWriterSize(w, 64<<10)
 	var h [tunnel.TDSHeaderLen]byte
+	begun := false // part of this reply is with the client already
 	for {
 		if _, err := io.ReadFull(r, h[:]); err != nil {
 			_ = bw.Flush()
@@ -219,6 +232,17 @@ func (p *pgProxy) relayMsPackets(r *bufio.Reader, w io.Writer, tr *msTracker, s 
 		if _, err := io.ReadFull(r, payload); err != nil {
 			_ = bw.Flush()
 			return
+		}
+		if !fromClient {
+			if db, closed := s.t.closedDatabase(tr.databases(h[1], payload)...); closed {
+				p.refuseDatabase(s, db)
+				if !begun {
+					_, _ = bw.Write(msLoginError(916, s.t.databaseRefusal(db)))
+				}
+				_ = bw.Flush()
+				return
+			}
+			begun = h[1]&tunnel.TDSStatusEOM == 0
 		}
 		if fromClient {
 			tr.client(h[0], h[1], payload, p.d.now())

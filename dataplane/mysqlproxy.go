@@ -278,8 +278,8 @@ func (p *pgProxy) openMySQL(c *myClientConn, seq byte, hello myHello, connID uin
 	if db == "" {
 		db = t.Database
 	}
-	if len(t.Databases) > 0 && db != "" && !containsStr(t.Databases, db) {
-		_, _ = conn.Write(myErr(seq, 1044, "42000", fmt.Sprintf("Captivo Access: database %q is not open on this resource (allowed: %s)", db, strings.Join(t.Databases, ", "))))
+	if _, closed := t.closedDatabase(db); closed {
+		_, _ = conn.Write(myErr(seq, 1044, "42000", t.databaseRefusal(db)))
 		p.auditDeny(t, clientIP, map[string]string{"database": db, "application_name": hello.app}, "database_not_allowed")
 		return
 	}
@@ -435,6 +435,9 @@ func (p *pgProxy) relayMyClient(r *bufio.Reader, up io.Writer, out *myClientOut,
 		}
 		n := int(h[0]) | int(h[1])<<8 | int(h[2])<<16
 		keep := min(n, myCommandKeep)
+		if len(s.t.Databases) > 0 {
+			keep = n // a USE can stand anywhere in it
+		}
 		body := make([]byte, keep)
 		if _, err := io.ReadFull(r, body); err != nil {
 			return
@@ -463,7 +466,14 @@ func (p *pgProxy) relayMyClient(r *bufio.Reader, up io.Writer, out *myClientOut,
 					}
 				}
 			}
-			if evs := tr.client(body, p.d.now()); len(evs) > 0 {
+			if db, ok := s.t.closedDatabase(myDatabases(body)...); ok {
+				p.refuseDatabase(s, db)
+				if out.write(myErr(h[3]+1, 1044, "42000", s.t.databaseRefusal(db)), true) != nil || cont {
+					return
+				}
+				continue
+			}
+			if evs := tr.client(body[:min(len(body), myCommandKeep)], p.d.now()); len(evs) > 0 {
 				s.queries(evs)
 			}
 		}
