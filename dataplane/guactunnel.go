@@ -209,9 +209,9 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	}()
 	log.Printf("guac-tunnel site=%s: live session id=%s connID=%s", siteID, sessionID, connID)
 
-	// Upgrade the browser WebSocket and bridge. The browser is same-origin behind
-	// the front nginx; skip strict origin checks (the session cookie already
-	// authenticated the request).
+	// Upgrade the browser WebSocket and bridge. consoleOrigins.guard
+	// has checked the page's origin; the library's own check compares it with the
+	// Host header, which a front proxy may have replaced.
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
 		Subprotocols:       []string{"guacamole"}, // guacamole-common-js requires this

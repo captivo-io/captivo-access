@@ -515,14 +515,17 @@ func main() {
 			next(w, r)
 		}
 	}
+	// These act with the console's cookie, so they are for the console's own pages.
+	origins := newConsoleOrigins(ctrl.ConsoleOrigin)
+	consoleGuard := func(next http.HandlerFunc) http.HandlerFunc { return rlGuard(origins.guard(next)) }
 	mux := http.NewServeMux()
-	mux.HandleFunc("/guac-tunnel", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacTunnel(ctrl, reg, hub, audit, w, r) }))
-	mux.HandleFunc("/kasm-tunnel", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
-	mux.HandleFunc("/kasm-tunnel/", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
-	mux.HandleFunc("/guac-view", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacView(hub, ctrl, reg, w, r) }))
-	mux.HandleFunc("/kasm-view", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
-	mux.HandleFunc("/kasm-view/", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
-	mux.HandleFunc("/web-view", rlGuard(func(w http.ResponseWriter, r *http.Request) { serveWebView(live, ctrl, w, r) }))
+	mux.HandleFunc("/guac-tunnel", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacTunnel(ctrl, reg, hub, audit, w, r) }))
+	mux.HandleFunc("/kasm-tunnel", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
+	mux.HandleFunc("/kasm-tunnel/", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
+	mux.HandleFunc("/guac-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacView(hub, ctrl, reg, w, r) }))
+	mux.HandleFunc("/kasm-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
+	mux.HandleFunc("/kasm-view/", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
+	mux.HandleFunc("/web-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveWebView(live, ctrl, w, r) }))
 	// RD Gateway for native Remote Desktop clients (rdpgw.go); the front proxy
 	// forwards /remoteDesktopGateway/ on the console host here.
 	rdpgw := rdpgwDeps{

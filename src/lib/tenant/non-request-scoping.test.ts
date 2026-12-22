@@ -34,6 +34,8 @@ const SCAN_DIRS = [
 const ALLOWLIST: Record<string, string> = {
   "src/app/api/internal/recorder/route.ts":
     "Serves a static JS bundle asset; no DB access, no tenant data involved.",
+  "src/app/api/internal/console-origin/route.ts":
+    "Answers from the server's configuration alone; no DB access, no tenant data involved.",
   "src/app/api/internal/connector/auth/route.ts":
     "Tenant scoping lives in src/lib/connector/enrollment.ts (validateConnectorToken); this route performs no writes of its own.",
   "src/app/api/connector/enroll/route.ts":
