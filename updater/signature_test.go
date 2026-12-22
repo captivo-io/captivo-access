@@ -18,18 +18,19 @@ import (
 	"testing"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
+	"github.com/kurtserdar/captivo-access/tunnel/releasekey"
 )
 
 func TestReleaseKeyIsThePublishedOne(t *testing.T) {
-	if _, err := releaseKeys(releaseKeysPEM); err != nil {
+	if _, err := releasekey.Parse(releasekey.PEM); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile("../docs/release-keys/cosign.pub")
 	if err != nil {
 		t.Skip("docs not here")
 	}
-	if !bytes.Equal(b, releaseKeysPEM) {
-		t.Fatal("updater/cosign.pub is not docs/release-keys/cosign.pub")
+	if !bytes.Equal(b, releasekey.PEM) {
+		t.Fatal("tunnel/releasekey/cosign.pub is not docs/release-keys/cosign.pub")
 	}
 }
 
@@ -39,14 +40,14 @@ func TestCheckBundleOfARelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	keys, _ := releaseKeys(releaseKeysPEM)
+	keys, _ := releasekey.Parse(releasekey.PEM)
 	const digest = "sha256:2cb256f057491b08170661879f7a151b01df607e80ce6096287db562ffe5a7bd"
 	// This one names the digest only, so it does not say which image it is for.
-	if err := checkBundle(b, keys, image2("updater"), digest); !errors.Is(err, errNoSignature) {
+	if err := checkBundle(b, keys, image2("updater"), digest); !errors.Is(err, releasekey.ErrNoSignature) {
 		t.Fatalf("%v", err)
 	}
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err := checkBundle(b, []*ecdsa.PublicKey{&other.PublicKey}, image2("updater"), digest); !errors.Is(err, errWrongKey) {
+	if err := checkBundle(b, []*ecdsa.PublicKey{&other.PublicKey}, image2("updater"), digest); !errors.Is(err, releasekey.ErrWrongKey) {
 		t.Fatalf("another key: %v", err)
 	}
 }
@@ -89,11 +90,11 @@ func TestVerifyReadsTheRegistry(t *testing.T) {
 		{name: "signed, found in the registry's list", bundles: [][]byte{good}, referrers: true},
 		{name: "signed with the key before", bundles: [][]byte{signBundle(t, old, name, digest)}},
 		{name: "signed, among others", bundles: [][]byte{[]byte("{}"), signBundle(t, stranger, name, digest), good}},
-		{name: "not signed", want: errNoSignature},
-		{name: "another key", bundles: [][]byte{signBundle(t, stranger, name, digest)}, want: errWrongKey},
-		{name: "another image", bundles: [][]byte{signBundle(t, key, image2("manager"), digest)}, want: errNoSignature},
-		{name: "another digest", bundles: [][]byte{signBundle(t, key, name, "sha256:"+strings.Repeat("2", 64))}, want: errNoSignature},
-		{name: "a changed statement", bundles: [][]byte{bytes.Replace(good, []byte(`"payload":"ey`), []byte(`"payload":"fy`), 1)}, want: errWrongKey},
+		{name: "not signed", want: releasekey.ErrNoSignature},
+		{name: "another key", bundles: [][]byte{signBundle(t, stranger, name, digest)}, want: releasekey.ErrWrongKey},
+		{name: "another image", bundles: [][]byte{signBundle(t, key, image2("manager"), digest)}, want: releasekey.ErrNoSignature},
+		{name: "another digest", bundles: [][]byte{signBundle(t, key, name, "sha256:"+strings.Repeat("2", 64))}, want: releasekey.ErrNoSignature},
+		{name: "a changed statement", bundles: [][]byte{bytes.Replace(good, []byte(`"payload":"ey`), []byte(`"payload":"fy`), 1)}, want: releasekey.ErrWrongKey},
 		{name: "no registry", down: true, want: errors.New("503")},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

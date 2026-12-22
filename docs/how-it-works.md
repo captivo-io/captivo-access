@@ -1679,10 +1679,14 @@ single program, installed as a Windows service or a systemd unit.
   host.
 - **Updating.** `connector update` (`sudo captivo-connector update`, or
   `connector.exe update` from an elevated shell) finds the latest release,
-  checks its checksum, replaces the program and restarts the service;
-  `--version X.Y.Z` picks one, `--check` only says whether a newer one exists.
+  checks the release's signature and the archive's checksum, replaces the
+  program and restarts the service; if either check fails it changes nothing.
+  `--version X.Y.Z` picks one (2.101.5 or later; earlier releases carry
+  no signature), `--check` only says whether a newer one exists.
   There is no updater beside it, so **Update** in the console shows this
-  command instead of a button. `CONNECTOR_RELEASE_BASE` points it at a mirror.
+  command instead of a button. `CONNECTOR_RELEASE_BASE` points it at a mirror,
+  which has to carry `SHA256SUMS` and `SHA256SUMS.sigstore.json` beside the
+  archives.
 - **Recordings.** Command logs (databases, Kubernetes) are kept as usual. There
   is no video encoder on the host, so nothing that needs one is recorded there.
 

@@ -5,8 +5,13 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +20,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/kurtserdar/captivo-access/tunnel/releasekey"
 )
 
 func TestConfigFileFillsOnlyWhatIsUnset(t *testing.T) {
@@ -108,8 +115,19 @@ func TestVersionOrder(t *testing.T) {
 	}
 }
 
+// signFile writes the bundle a release has beside its checksums.
+func signFile(t *testing.T, key *ecdsa.PrivateKey, content string) []byte {
+	t.Helper()
+	sum := sha256.Sum256([]byte(content))
+	sig, err := ecdsa.SignASN1(rand.Reader, key, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Appendf(nil, `{"messageSignature":{"signature":%q}}`, base64.StdEncoding.EncodeToString(sig))
+}
+
 // release serves a fake release: an archive of the right kind with a "binary" in
-// it, its checksums, and the "latest" redirect.
+// it, its signed checksums, and the "latest" redirect.
 func release(t *testing.T, version, content string, corrupt bool) *httptest.Server {
 	t.Helper()
 	name := assetName(version, runtime.GOOS, runtime.GOARCH)
@@ -134,7 +152,15 @@ func release(t *testing.T, version, content string, corrupt bool) *httptest.Serv
 	if corrupt {
 		sums = strings.Repeat("0", 64) + "  " + name + "\n"
 	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipped := releaseKeys
+	releaseKeys = func() ([]*ecdsa.PublicKey, error) { return []*ecdsa.PublicKey{&key.PublicKey}, nil }
+	t.Cleanup(func() { releaseKeys = shipped })
 	mux := http.NewServeMux()
+	mux.HandleFunc("/download/v"+version+"/SHA256SUMS.sigstore.json", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write(signFile(t, key, sums)) })
 	mux.HandleFunc("/latest", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/releases/tag/v"+version, http.StatusFound)
 	})
@@ -164,6 +190,60 @@ func TestUpdateRefusesADownloadThatDoesNotMatch(t *testing.T) {
 	release(t, "9.9.9", "tampered", true)
 	if _, err := fetchRelease("9.9.9", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("a bad checksum was accepted: %v", err)
+	}
+}
+
+// The release key signs the list of checksums; a list without that signature
+// installs nothing.
+func TestUpdateNeedsTheReleaseSignature(t *testing.T) {
+	srv := release(t, "9.9.9", "new connector bytes", false)
+	ours := releaseKeys
+	releaseKeys = func() ([]*ecdsa.PublicKey, error) { return releasekey.Parse(releasekey.PEM) }
+	if bin, err := fetchRelease("9.9.9", runtime.GOOS, runtime.GOARCH); !errors.Is(err, releasekey.ErrWrongKey) || bin != nil {
+		t.Fatalf("a list signed with another key was accepted: %v", err)
+	}
+	releaseKeys = ours
+
+	unsigned := http.NewServeMux()
+	unsigned.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".sigstore.json") {
+			http.NotFound(w, r)
+			return
+		}
+		srv.Config.Handler.ServeHTTP(w, r)
+	})
+	mirror := httptest.NewServer(unsigned)
+	defer mirror.Close()
+	t.Setenv("CONNECTOR_RELEASE_BASE", mirror.URL)
+	if _, err := fetchRelease("9.9.9", runtime.GOOS, runtime.GOARCH); err == nil || !strings.Contains(err.Error(), "nothing was changed") {
+		t.Fatalf("a list without a signature was accepted: %v", err)
+	}
+}
+
+// A published release's own files, checked with the key this program carries.
+func TestPublishedReleaseSignature(t *testing.T) {
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "release", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	keys, err := releaseKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums, bundle := read("SHA256SUMS"), read("SHA256SUMS.sigstore.json")
+	if err := releasekey.VerifyFile(keys, sums, bundle); err != nil {
+		t.Fatal(err)
+	}
+	if err := releasekey.VerifyFile(keys, append(sums, '\n'), bundle); !errors.Is(err, releasekey.ErrWrongKey) {
+		t.Fatalf("a changed list was accepted: %v", err)
+	}
+	for _, b := range []string{"", "{}", `{"messageSignature":{"signature":"!"}}`} {
+		if err := releasekey.VerifyFile(keys, sums, []byte(b)); !errors.Is(err, releasekey.ErrNoSignature) {
+			t.Fatalf("bundle %q: %v", b, err)
+		}
 	}
 }
 

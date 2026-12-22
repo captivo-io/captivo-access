@@ -5,12 +5,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
-	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kurtserdar/captivo-access/tunnel/releasekey"
 )
 
 // The release signature (docs/RELEASE-SIGNING.md). A release signs, for every
@@ -34,13 +33,6 @@ import (
 
 const verifyCommand = "verify-release"
 
-// cosign.pub is a copy of docs/release-keys/cosign.pub (a test compares them).
-// It may hold several keys, one after another: a new key goes here a release
-// before it is used.
-//
-//go:embed cosign.pub
-var releaseKeysPEM []byte
-
 const (
 	maxStatement  = 64 << 20 // the statement carries the image's list of parts
 	maxManifest   = 4 << 20
@@ -48,35 +40,7 @@ const (
 	verifyTimeout = 3 * time.Minute
 )
 
-var (
-	digestRe       = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	errNoSignature = errors.New("it has no release signature")
-	errWrongKey    = errors.New("its signature is not from the release key")
-)
-
-func releaseKeys(b []byte) ([]*ecdsa.PublicKey, error) {
-	var keys []*ecdsa.PublicKey
-	for {
-		block, rest := pem.Decode(b)
-		if block == nil {
-			break
-		}
-		b = rest
-		k, err := x509.ParsePKIXPublicKey(block.Bytes)
-		if err != nil {
-			return nil, err
-		}
-		ec, ok := k.(*ecdsa.PublicKey)
-		if !ok {
-			return nil, errors.New("not an ECDSA key")
-		}
-		keys = append(keys, ec)
-	}
-	if len(keys) == 0 {
-		return nil, errors.New("no release key")
-	}
-	return keys, nil
-}
+var digestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // verifyMain is the throwaway container's work; the last line it prints is the
 // reason when it fails.
@@ -85,7 +49,7 @@ func verifyMain(args []string, out io.Writer) int {
 		fmt.Fprintln(out, "usage: updater "+verifyCommand+" IMAGE@sha256:DIGEST")
 		return 2
 	}
-	keys, err := releaseKeys(releaseKeysPEM)
+	keys, err := releasekey.Parse(releasekey.PEM)
 	if err != nil {
 		fmt.Fprintln(out, err)
 		return 1
@@ -99,7 +63,7 @@ func verifyMain(args []string, out io.Writer) int {
 		if err == nil {
 			return 0
 		}
-		if errors.Is(err, errNoSignature) || errors.Is(err, errWrongKey) || try == 3 || ctx.Err() != nil {
+		if errors.Is(err, releasekey.ErrNoSignature) || errors.Is(err, releasekey.ErrWrongKey) || try == 3 || ctx.Err() != nil {
 			fmt.Fprintln(out, err)
 			return 1
 		}
@@ -202,7 +166,7 @@ func (r *registry) verify(ctx context.Context, keys []*ecdsa.PublicKey, name, di
 			break
 		}
 	}
-	result := errNoSignature
+	result := releasekey.ErrNoSignature
 	seen := 0
 	for _, m := range index.Manifests {
 		if m.ArtifactType != bundleType || !digestRe.MatchString(m.Digest) {
@@ -221,7 +185,7 @@ func (r *registry) verify(ctx context.Context, keys []*ecdsa.PublicKey, name, di
 		switch err := checkBundle(bundle, keys, name, digest); {
 		case err == nil:
 			return nil
-		case errors.Is(err, errWrongKey):
+		case errors.Is(err, releasekey.ErrWrongKey):
 			result = err
 		}
 	}
@@ -257,12 +221,12 @@ func checkBundle(b []byte, keys []*ecdsa.PublicKey, name, digest string) error {
 		} `json:"dsseEnvelope"`
 	}
 	if err := json.Unmarshal(b, &bundle); err != nil {
-		return errNoSignature
+		return releasekey.ErrNoSignature
 	}
 	e := bundle.Envelope
 	payload, err := base64.StdEncoding.DecodeString(e.Payload)
 	if err != nil || e.PayloadType != "application/vnd.in-toto+json" {
-		return errNoSignature
+		return releasekey.ErrNoSignature
 	}
 	signed := sha256.Sum256(fmt.Appendf(nil, "DSSEv1 %d %s %d %s", len(e.PayloadType), e.PayloadType, len(payload), payload))
 	valid := false
@@ -276,7 +240,7 @@ func checkBundle(b []byte, keys []*ecdsa.PublicKey, name, digest string) error {
 		}
 	}
 	if !valid {
-		return errWrongKey
+		return releasekey.ErrWrongKey
 	}
 	var statement struct {
 		Subject []struct {
@@ -285,14 +249,14 @@ func checkBundle(b []byte, keys []*ecdsa.PublicKey, name, digest string) error {
 		} `json:"subject"`
 	}
 	if json.Unmarshal(payload, &statement) != nil {
-		return errNoSignature
+		return releasekey.ErrNoSignature
 	}
 	for _, s := range statement.Subject {
 		if s.Name == name && "sha256:"+s.Digest["sha256"] == digest {
 			return nil
 		}
 	}
-	return errNoSignature
+	return releasekey.ErrNoSignature
 }
 
 // ---- the updater's side ----

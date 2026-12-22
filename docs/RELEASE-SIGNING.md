@@ -34,18 +34,19 @@ published key only (`--insecure-ignore-tlog=true`).
   - the host's encrypted off-site backup (`/root/captivo-image-signing/access`).
 
   The password is kept only by the owner.
-- **Rotation:** updaters on connector hosts accept only the keys built into them, so a new
+- **Rotation:** updaters and connectors accept only the keys built into them, so a new
   key is announced before it is used:
   1. generate a new pair (`cosign generate-key-pair`) and add its public key below the old
-     one in `docs/release-keys/cosign.pub` and `updater/cosign.pub` (the same file; a test
-     compares them);
+     one in `docs/release-keys/cosign.pub` and `tunnel/releasekey/cosign.pub` (the same
+     file; a test compares them);
   2. publish at least one release with both keys in it, still signed with the old key, and
      let connectors update to it;
   3. replace both secrets, take the old key out of the two files, and publish the new
      file's digest in the customer docs.
 
   A connector that skipped the release of step 2 can't check a later one: it is updated once
-  with the console's command. If the old key is lost or no longer trusted, every connector is.
+  with the console's command (a connector installed as a program: with its install command).
+  If the old key is lost or no longer trusted, every connector is.
   `cosign verify` reads one key per file: while two are listed, customers use the one that
   signed the release. Images signed earlier keep verifying against the old key only.
 
@@ -58,6 +59,14 @@ release publishes, so these must stay as they are:
 - the `org.opencontainers.image.version` label, which says which version it is;
 - both stored beside the image as cosign 3 does (a Sigstore bundle, found through the
   registry's referrers or the `sha256-<digest>` tag), before the version tag is added.
+
+## A connector installed as a program
+`connector update` (`connector/selfupdate.go`) reads `SHA256SUMS` and
+`SHA256SUMS.sigstore.json` from the GitHub release, checks the signature with the key it
+carries, and only then trusts the list for the archive. Without a valid signature it says so
+and changes nothing. A mirror (`CONNECTOR_RELEASE_BASE`) has to carry both files unchanged
+beside the archives. The archive names in the list must keep the version in them: that is
+what ties a list to its release.
 
 ## Verifying (customers and operators)
 With Docker installed:

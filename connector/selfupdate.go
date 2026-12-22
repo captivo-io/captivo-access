@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"crypto/ecdsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -20,14 +21,20 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kurtserdar/captivo-access/tunnel/releasekey"
 )
 
 // `connector update` for a program install (the Docker image is updated by the
 // updater beside it, updater/). It downloads the release's archive for this
-// operating system, checks it against the release's SHA256SUMS, swaps the
-// installed binary and restarts the service. Both files come from the project's
-// public GitHub releases over TLS; CONNECTOR_RELEASE_BASE points it at a mirror
-// for a network that cannot reach GitHub.
+// operating system, checks it against the release's SHA256SUMS, which has to
+// carry the release key's signature, swaps the installed binary and restarts
+// the service. The files come from the project's public GitHub releases;
+// CONNECTOR_RELEASE_BASE points it at a mirror for a network that cannot reach
+// GitHub.
+
+// releaseKeys is the release key this program carries.
+var releaseKeys = func() ([]*ecdsa.PublicKey, error) { return releasekey.Parse(releasekey.PEM) }
 
 var releaseBase = func() string {
 	return strings.TrimRight(envOr("CONNECTOR_RELEASE_BASE", "https://github.com/captivo-io/captivo-access/releases"), "/")
@@ -158,13 +165,25 @@ func extractBinary(archive []byte, goos string) ([]byte, error) {
 }
 
 // fetchRelease downloads the connector binary of a release and checks it
-// against the release's checksums.
+// against the release's signed checksums. The names in that list carry the
+// version, so a list signed for another release has no entry for this one.
 func fetchRelease(version, goos, goarch string) ([]byte, error) {
 	base := fmt.Sprintf("%s/download/v%s/", releaseBase(), version)
 	name := assetName(version, goos, goarch)
 	sums, err := httpGet(base+"SHA256SUMS", 1<<20)
 	if err != nil {
 		return nil, fmt.Errorf("checksums: %w", err)
+	}
+	keys, err := releaseKeys()
+	if err != nil {
+		return nil, err
+	}
+	bundle, err := httpGet(base+"SHA256SUMS.sigstore.json", 1<<20)
+	if err != nil {
+		return nil, fmt.Errorf("the release's signature could not be read, so nothing was changed: %w", err)
+	}
+	if err := releasekey.VerifyFile(keys, sums, bundle); err != nil {
+		return nil, fmt.Errorf("release %s was not accepted, so nothing was changed: %w", version, err)
 	}
 	want, ok := checksumFor(sums, name)
 	if !ok {
