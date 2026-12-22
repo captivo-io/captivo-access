@@ -462,10 +462,11 @@ func (p *pgProxy) open(conn net.Conn, r *bufio.Reader, params map[string]string,
 		})
 		done <- struct{}{}
 	}()
-	go func() { p.relayClient(r, up, tr); done <- struct{}{} }()
+	go func() { p.relayClient(r, up, tr, s); done <- struct{}{} }()
 	<-done
 	closeBoth()
 	<-done
+	s.queries(tr.close(p.d.now()))
 	if myKey != 0 {
 		p.mu.Lock()
 		delete(p.cancels, myKey)
@@ -545,6 +546,7 @@ func (p *pgProxy) cancel(body []byte) {
 func (p *pgProxy) relayServer(r *bufio.Reader, out io.Writer, tr *queryTracker, s *dbSession, rekey func(pid, secret uint32) uint64) {
 	w := bufio.NewWriterSize(out, 64<<10)
 	var h [5]byte
+	ready := false // the first ReadyForQuery ends the sign-in, not a statement
 	for {
 		if _, err := io.ReadFull(r, h[:]); err != nil {
 			_ = w.Flush()
@@ -567,12 +569,14 @@ func (p *pgProxy) relayServer(r *bufio.Reader, out io.Writer, tr *queryTracker, 
 				// The client gets a key of ours; a cancel with it reaches this server.
 				binary.BigEndian.PutUint64(body, rekey(binary.BigEndian.Uint32(body), binary.BigEndian.Uint32(body[4:])))
 			}
-			if evs := tr.server(t, body, p.d.now()); len(evs) > 0 {
+			if t == 'Z' && !ready {
+				ready = true
+			} else if evs := tr.server(t, body, p.d.now()); len(evs) > 0 {
 				s.queries(evs)
 			}
 			_, _ = w.Write(pgMsg(t, body))
 		default:
-			if t == 'D' {
+			if t == 'D' || t == 'G' {
 				tr.server(t, nil, time.Time{})
 			}
 			_, _ = w.Write(h[:])
@@ -591,7 +595,7 @@ func (p *pgProxy) relayServer(r *bufio.Reader, out io.Writer, tr *queryTracker, 
 
 // relayClient copies frontend messages to the server, reading the statements
 // (or the start of a very long one) into the tracker.
-func (p *pgProxy) relayClient(r *bufio.Reader, out io.Writer, tr *queryTracker) {
+func (p *pgProxy) relayClient(r *bufio.Reader, out io.Writer, tr *queryTracker, s *dbSession) {
 	w := bufio.NewWriterSize(out, 64<<10)
 	var h [5]byte
 	for {
@@ -605,7 +609,7 @@ func (p *pgProxy) relayClient(r *bufio.Reader, out io.Writer, tr *queryTracker) 
 		}
 		_, _ = w.Write(h[:])
 		switch t {
-		case 'Q', 'P', 'B', 'E', 'C':
+		case 'Q', 'P', 'B', 'E', 'C', 'S', 'F', 'c', 'f':
 			keep := n
 			if keep > pgMessageKeep {
 				keep = pgMessageKeep
@@ -614,7 +618,9 @@ func (p *pgProxy) relayClient(r *bufio.Reader, out io.Writer, tr *queryTracker) 
 			if _, err := io.ReadFull(r, body); err != nil {
 				return
 			}
-			tr.client(t, body, p.d.now())
+			if evs := tr.client(t, body, p.d.now()); len(evs) > 0 {
+				s.queries(evs)
+			}
 			_, _ = w.Write(body)
 			if n > keep {
 				if _, err := io.CopyN(w, r, int64(n-keep)); err != nil {
@@ -703,6 +709,7 @@ type dbSession struct {
 	conns  map[int]func() // open connections -> close
 	nextID int
 	linger *time.Timer
+	closed bool // being terminated: no connection may start any more
 	ended  bool
 	count  int // connections in progress, from the ticket check on
 }
@@ -721,7 +728,7 @@ func (p *pgProxy) join(ticket, clientIP string, t dbTarget, app string) (*dbSess
 		go s.terminate()
 	} else if s != nil {
 		s.mu.Lock()
-		if !s.ended {
+		if !s.ended && !s.closed {
 			if s.linger != nil {
 				s.linger.Stop()
 				s.linger = nil
@@ -784,6 +791,7 @@ func (p *pgProxy) leave(s *dbSession) {
 	s.linger = time.AfterFunc(dbSessionLinger, func() {
 		s.mu.Lock()
 		idle := s.count == 0
+		s.closed = s.closed || idle
 		s.mu.Unlock()
 		if idle {
 			s.end()
@@ -791,8 +799,16 @@ func (p *pgProxy) leave(s *dbSession) {
 	})
 }
 
+// addConn registers an open connection's close function. A session that was
+// terminated while the connection was still being made closes it at once:
+// nothing would find it later.
 func (s *dbSession) addConn(fn func()) int {
 	s.mu.Lock()
+	if s.closed || s.ended {
+		s.mu.Unlock()
+		fn()
+		return 0
+	}
 	defer s.mu.Unlock()
 	s.nextID++
 	s.conns[s.nextID] = fn
@@ -807,9 +823,10 @@ func (s *dbSession) dropConn(id int) {
 }
 
 // terminate closes every connection now (an admin's Terminate, a recheck)
-// and ends the session.
+// and ends the session, once they have logged what they were running.
 func (s *dbSession) terminate() {
 	s.mu.Lock()
+	s.closed = true
 	var closers []func()
 	for _, c := range s.conns {
 		closers = append(closers, c)
@@ -818,7 +835,16 @@ func (s *dbSession) terminate() {
 	for _, c := range closers {
 		c()
 	}
+	for wait := time.Now().Add(2 * time.Second); s.open() > 0 && time.Now().Before(wait); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	s.end()
+}
+
+func (s *dbSession) open() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.conns)
 }
 
 func (s *dbSession) end() {

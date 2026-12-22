@@ -198,6 +198,7 @@ func (p *pgProxy) openMSSQL(conn net.Conn, cr *bufio.Reader, login tunnel.Login7
 	<-done
 	closeBoth()
 	<-done
+	s.queries(tr.close(p.d.now()))
 }
 
 // relayMsPackets copies TDS packets one way, showing each to the tracker.

@@ -55,7 +55,7 @@ type msTracker struct {
 	mu      sync.Mutex
 	start   time.Time
 	db      string
-	pending *msPending
+	pending []*msPending // a client may send the next request before reading the last answer
 
 	req     []byte // the client's request so far
 	reqOver bool
@@ -75,8 +75,8 @@ func (q *msTracker) client(typ, status byte, payload []byte, now time.Time) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if typ == tunnel.TDSAttention {
-		if q.pending != nil {
-			q.pending.cancelled = true
+		if n := len(q.pending); n > 0 {
+			q.pending[n-1].cancelled = true
 		}
 		return
 	}
@@ -106,7 +106,21 @@ func (q *msTracker) client(typ, status byte, payload []byte, now time.Time) {
 	default:
 		return
 	}
-	q.pending = p
+	q.pending = append(q.pending, p)
+}
+
+// close logs what was sent and never answered: the connection ended first.
+func (q *msTracker) close(now time.Time) []queryEvent {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []queryEvent
+	for _, p := range q.pending {
+		if p.logged {
+			out = append(out, queryEvent{AtMs: p.at.Sub(q.start).Milliseconds(), Kind: "query", Text: maskQuery(p.text), Ms: now.Sub(p.at).Milliseconds(), Db: q.db})
+		}
+	}
+	q.pending = nil
+	return out
 }
 
 // server sees one packet of the server's reply; at its end it returns the
@@ -128,9 +142,12 @@ func (q *msTracker) server(status byte, payload []byte, now time.Time) []queryEv
 		return nil
 	}
 	q.inReply = false
-	p := q.pending
-	q.pending = nil
-	if p == nil || !p.logged {
+	if len(q.pending) == 0 {
+		return nil
+	}
+	p := q.pending[0]
+	q.pending = q.pending[1:]
+	if !p.logged {
 		return nil
 	}
 	e := queryEvent{AtMs: p.at.Sub(q.start).Milliseconds(), Kind: "query", Text: maskQuery(p.text), Ms: now.Sub(p.at).Milliseconds(), Db: q.db}

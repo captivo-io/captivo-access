@@ -349,6 +349,7 @@ func (p *pgProxy) openMySQL(c *myClientConn, seq byte, hello myHello, connID uin
 	<-done
 	closeBoth()
 	<-done
+	s.queries(tr.close(p.d.now()))
 }
 
 // myClientOut is the client's side of the connection: the server's packets
@@ -462,7 +463,9 @@ func (p *pgProxy) relayMyClient(r *bufio.Reader, up io.Writer, out *myClientOut,
 					}
 				}
 			}
-			tr.client(body, p.d.now())
+			if evs := tr.client(body, p.d.now()); len(evs) > 0 {
+				s.queries(evs)
+			}
 		}
 		_, _ = w.Write(h[:])
 		_, _ = w.Write(body)

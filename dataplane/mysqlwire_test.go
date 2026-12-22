@@ -101,7 +101,7 @@ func TestMyTrackerPreparedStatement(t *testing.T) {
 	}
 }
 
-func TestMyTrackerGivesUpOnUnknownCommands(t *testing.T) {
+func TestMyTrackerStopsPairingAfterUnknownCommands(t *testing.T) {
 	tr := newMyTracker(time.Now(), "")
 	tr.client(myCom(0x12, "binlog"), time.Now())
 	tr.client(myCom(myComQuery, "select 1"), time.Now())

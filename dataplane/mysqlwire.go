@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/binary"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -61,7 +62,7 @@ type myPending struct {
 
 // myTracker pairs a MySQL client's commands with the server's answers. A
 // connection runs one command at a time, so a queue is plenty; a tracker
-// that loses its place stops logging rather than guessing.
+// that loses its place logs each command as it is sent, without its result.
 type myTracker struct {
 	mu      sync.Mutex
 	start   time.Time
@@ -77,15 +78,16 @@ func newMyTracker(start time.Time, db string) *myTracker {
 
 var myUseRE = regexp.MustCompile("(?i)^\\s*use\\s+`?([^`;\\s]+)`?\\s*;?\\s*$")
 
-// client sees the start of one command packet.
-func (q *myTracker) client(body []byte, now time.Time) {
+// client sees the start of one command packet. Like server, it returns the
+// statements now done with.
+func (q *myTracker) client(body []byte, now time.Time) []queryEvent {
 	if len(body) == 0 {
-		return
+		return nil
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.lost {
-		return
+		return q.sent(body, now)
 	}
 	p := &myPending{at: now}
 	switch body[0] {
@@ -113,17 +115,56 @@ func (q *myTracker) client(body []byte, now time.Time) {
 		if len(body) >= 5 {
 			delete(q.stmts, binary.LittleEndian.Uint32(body[1:5]))
 		}
-		return // no answer
+		return nil // no answer
 	case myComStmtLongData, myComQuit:
-		return
+		return nil
 	case myComStatistics, 0x0c /* PROCESS_KILL */, 0x0d /* DEBUG */, 0x0e /* PING */, 0x07 /* REFRESH */, 0x1a /* STMT_RESET */, 0x1b /* SET_OPTION */, 0x1f /* RESET_CONNECTION */ :
 		p.ans = myAnsOne
 	default:
 		// A command whose answer this tracker can't follow (replication, ...).
-		q.lost, q.pending = true, nil
-		return
+		return append(q.lose(now), q.sent(body, now)...)
 	}
 	q.pending = append(q.pending, p)
+	return nil
+}
+
+// sent is the log of a command whose answer is not followed.
+func (q *myTracker) sent(body []byte, now time.Time) []queryEvent {
+	p := &myPending{at: now}
+	switch body[0] {
+	case myComQuery, myComStmtPrepare:
+		p.text = string(body[1:])
+	case myComStmtExecute:
+		p.text = "(a prepared statement)"
+		if len(body) >= 5 && q.stmts[binary.LittleEndian.Uint32(body[1:5])] != "" {
+			p.text = q.stmts[binary.LittleEndian.Uint32(body[1:5])]
+		}
+	case myComStmtFetch, myComFieldList, myComProcessInfo, myComInitDB, myComStmtClose, myComStmtLongData, myComQuit, myComStatistics,
+		0x0c, 0x0d, 0x0e, 0x07, 0x1a, 0x1b, 0x1f: // not statements (see client)
+		return nil
+	default:
+		p.text = fmt.Sprintf("(command 0x%02x)", body[0])
+	}
+	return []queryEvent{q.event(p, now)}
+}
+
+// lose stops following answers and logs the statements still waiting for one.
+func (q *myTracker) lose(now time.Time) []queryEvent {
+	var out []queryEvent
+	for _, p := range q.pending {
+		if p.logged {
+			out = append(out, q.event(p, now))
+		}
+	}
+	q.lost, q.pending = true, nil
+	return out
+}
+
+// close logs what was sent and never answered: the connection ended first.
+func (q *myTracker) close(now time.Time) []queryEvent {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.lose(now)
 }
 
 // lenenc reads a length-encoded integer.
@@ -216,8 +257,7 @@ func (q *myTracker) server(head []byte, n int, now time.Time) []queryEvent {
 				return fail()
 			}
 			if head[0] != 0 || len(head) < 9 {
-				q.lost, q.pending = true, nil
-				return nil
+				return q.lose(now)
 			}
 			q.stmts[binary.LittleEndian.Uint32(head[1:5])] = p.text
 			cols, params := int(binary.LittleEndian.Uint16(head[5:7])), int(binary.LittleEndian.Uint16(head[7:9]))
@@ -273,13 +313,11 @@ func (q *myTracker) server(head []byte, n int, now time.Time) []queryEvent {
 		case 0xff:
 			return fail()
 		case 0xfb: // LOCAL INFILE: not offered to clients, so not followed
-			q.lost, q.pending = true, nil
-			return nil
+			return q.lose(now)
 		}
 		cols, k := lenenc(head)
 		if k == 0 || cols == 0 {
-			q.lost, q.pending = true, nil
-			return nil
+			return q.lose(now)
 		}
 		p.state, p.left = 1, int(cols)
 	case 1:

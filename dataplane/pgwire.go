@@ -40,7 +40,8 @@ type queryEvent struct {
 type pendingQuery struct {
 	text      string
 	at        time.Time
-	simple    bool          // a Query message: complete at ReadyForQuery
+	simple    bool          // a Query (or function call): complete at ReadyForQuery
+	sync      bool          // not a statement but the client's Sync: the batch before it ends at ReadyForQuery
 	cont      *pendingQuery // more rows of a suspended portal: counted into that statement
 	portal    string
 	rows      int64 // from the CommandComplete tags
@@ -60,6 +61,9 @@ type queryTracker struct {
 	portals   map[string]string        // portal -> statement
 	suspended map[string]*pendingQuery // portals that returned PortalSuspended -> their statement
 	pending   []*pendingQuery
+	copied    bool         // an Execute has run a COPY FROM STDIN: which Sync ends what is no longer certain
+	copying   bool         // a COPY FROM STDIN of an Execute runs: the server ignores Syncs until its data ends
+	out       []queryEvent // events for the next call to return
 }
 
 func newQueryTracker(start time.Time, db string) *queryTracker {
@@ -77,11 +81,21 @@ func cstr(b []byte) (string, []byte) {
 }
 
 // client sees one frontend message. body may be cut short (a huge statement):
-// only its beginning is needed.
-func (q *queryTracker) client(t byte, body []byte, now time.Time) {
+// only its beginning is needed. Like server, it returns the statements now done.
+func (q *queryTracker) client(t byte, body []byte, now time.Time) []queryEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	switch t {
+	case 'F':
+		if len(body) >= 4 {
+			q.pending = append(q.pending, &pendingQuery{text: "function call " + strconv.Itoa(int(binary.BigEndian.Uint32(body))), at: now, simple: true})
+		}
+	case 'S':
+		if !q.copying {
+			q.pending = append(q.pending, &pendingQuery{sync: true})
+		}
+	case 'c', 'f':
+		q.copying = false
 	case 'Q':
 		text, _ := cstr(body)
 		q.pending = append(q.pending, &pendingQuery{text: text, at: now, simple: true})
@@ -93,7 +107,7 @@ func (q *queryTracker) client(t byte, body []byte, now time.Time) {
 		portal, rest := cstr(body)
 		stmt, _ := cstr(rest)
 		q.portals[portal] = stmt
-		delete(q.suspended, portal)
+		q.endSuspended(portal, now)
 	case 'E':
 		portal, _ := cstr(body)
 		q.pending = append(q.pending, &pendingQuery{text: q.stmts[q.portals[portal]], at: now, portal: portal, cont: q.suspended[portal]})
@@ -105,35 +119,72 @@ func (q *queryTracker) client(t byte, body []byte, now time.Time) {
 				delete(q.stmts, name)
 			} else {
 				delete(q.portals, name)
+				q.endSuspended(name, now)
 			}
 		}
 	}
+	return q.take()
+}
+
+// take returns the events collected so far.
+func (q *queryTracker) take() []queryEvent {
+	out := q.out
+	q.out = nil
+	return out
+}
+
+// finish logs a statement; more rows of a suspended portal complete the
+// statement they belong to.
+func (q *queryTracker) finish(p *pendingQuery, now time.Time) {
+	if p.sync {
+		return
+	}
+	if p.cont != nil {
+		c := p.cont
+		c.rows, c.counted, c.dataRows = c.rows+p.rows, c.counted || p.counted, c.dataRows+p.dataRows
+		if p.err != "" {
+			c.err, c.code = p.err, p.code
+		}
+		p = c
+	}
+	q.out = append(q.out, q.event(p, now))
+}
+
+// endSuspended logs a statement whose remaining rows the client will not fetch.
+func (q *queryTracker) endSuspended(portal string, now time.Time) {
+	if p := q.suspended[portal]; p != nil {
+		q.finish(p, now)
+		delete(q.suspended, portal)
+	}
+}
+
+// close logs what was sent and never answered: the connection ended first.
+func (q *queryTracker) close(now time.Time) []queryEvent {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, p := range q.pending {
+		q.finish(p, now)
+	}
+	q.pending = nil
+	for portal := range q.suspended {
+		q.endSuspended(portal, now)
+	}
+	return q.take()
 }
 
 // server sees one backend message and returns the statements it completes.
 func (q *queryTracker) server(t byte, body []byte, now time.Time) []queryEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	var out []queryEvent
 	head := func() *pendingQuery {
-		if len(q.pending) == 0 {
+		if len(q.pending) == 0 || q.pending[0].sync {
 			return nil
 		}
 		return q.pending[0]
 	}
-	// pop completes the head; more rows of a suspended portal complete the
-	// statement they belong to.
-	pop := func(p *pendingQuery) {
+	pop := func(p *pendingQuery) { // completes the head
 		q.pending = q.pending[1:]
-		if p.cont != nil {
-			c := p.cont
-			c.rows, c.counted, c.dataRows = c.rows+p.rows, c.counted || p.counted, c.dataRows+p.dataRows
-			if p.err != "" {
-				c.err, c.code = p.err, p.code
-			}
-			p = c
-		}
-		out = append(out, q.event(p, now))
+		q.finish(p, now)
 	}
 	switch t {
 	case 'D': // DataRow
@@ -172,29 +223,33 @@ func (q *queryTracker) server(t byte, body []byte, now time.Time) []queryEvent {
 			if !p.simple {
 				pop(p)
 				// The server skips the rest of the batch until Sync.
-				q.pending = keepSimple(q.pending)
+				q.copying = false
+				for len(q.pending) > 0 && !q.pending[0].sync {
+					if q.copied {
+						q.finish(q.pending[0], now)
+					}
+					q.pending = q.pending[1:]
+				}
 			}
 		}
-	case 'Z': // ReadyForQuery
-		for _, p := range q.pending {
-			if p.simple {
-				out = append(out, q.event(p, now))
+	case 'G': // CopyInResponse
+		if p := head(); p != nil && !p.simple {
+			q.copying, q.copied = true, true
+			for len(q.pending) > 1 && q.pending[1].sync {
+				q.pending = append(q.pending[:1], q.pending[2:]...)
+			}
+		}
+	case 'Z': // ReadyForQuery: a Query is done, or everything up to a Sync
+		for len(q.pending) > 0 {
+			p := q.pending[0]
+			q.pending = q.pending[1:]
+			q.finish(p, now)
+			if p.simple || p.sync {
 				break
 			}
 		}
-		q.pending = nil
 	}
-	return out
-}
-
-func keepSimple(ps []*pendingQuery) []*pendingQuery {
-	var out []*pendingQuery
-	for _, p := range ps {
-		if p.simple {
-			out = append(out, p)
-		}
-	}
-	return out
+	return q.take()
 }
 
 func (q *queryTracker) event(p *pendingQuery, now time.Time) queryEvent {

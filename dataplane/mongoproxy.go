@@ -255,6 +255,7 @@ func (p *pgProxy) openMongo(conn net.Conn, r *bufio.Reader, h tunnel.MongoHeader
 	<-done
 	closeBoth()
 	<-done
+	f.close()
 }
 
 type mongoCall struct {
@@ -466,8 +467,12 @@ func (f *mongoFlow) relayClient(r *bufio.Reader, up io.Writer) {
 		}
 		if !mongoQuiet(name) && flags&tunnel.MongoMsgMoreToCome == 0 {
 			f.mu.Lock()
+			prev := f.calls[h.RequestID]
 			f.calls[h.RequestID] = &mongoCall{text: text, db: db, at: f.now()}
 			f.mu.Unlock()
+			if prev != nil { // an id used again before its answer came
+				f.unanswered(prev)
+			}
 		} else if !mongoQuiet(name) { // no answer comes: log it as it goes
 			f.s.queries([]queryEvent{{AtMs: f.now().Sub(f.start).Milliseconds(), Kind: "query", Text: text}})
 		}
@@ -532,6 +537,20 @@ func (f *mongoFlow) relayServer(r *bufio.Reader) {
 			return
 		}
 	}
+}
+
+// close logs what was sent and never answered: the connection ended first.
+func (f *mongoFlow) close() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		f.unanswered(c)
+	}
+	f.calls = nil
+}
+
+func (f *mongoFlow) unanswered(c *mongoCall) {
+	f.s.queries([]queryEvent{{AtMs: c.at.Sub(f.start).Milliseconds(), Kind: "query", Text: c.text, Ms: f.now().Sub(c.at).Milliseconds(), Db: c.db}})
 }
 
 // finish completes the request an answer belongs to; nil when it is logged

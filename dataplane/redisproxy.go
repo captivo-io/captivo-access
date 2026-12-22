@@ -168,6 +168,7 @@ func (p *pgProxy) openRedis(conn net.Conn, r *bufio.Reader, ticket, clientIP str
 	<-done
 	closeBoth()
 	<-done
+	f.lose() // what was sent and never answered
 }
 
 // redisCall is one command the client sent that the proxy is waiting on an
@@ -190,7 +191,7 @@ type redisFlow struct {
 
 	mu     sync.Mutex
 	q      []*redisCall
-	lost   bool // replies no longer pair with commands (a subscription): stop logging
+	lost   bool // replies no longer pair with commands (a subscription): log commands as they are sent
 	closed bool
 }
 
@@ -201,6 +202,8 @@ func (f *redisFlow) add(c *redisCall) {
 	if f.lost {
 		if c.local != nil {
 			_ = f.out.write(c.local, true)
+		} else {
+			f.sent(c)
 		}
 		return
 	}
@@ -209,6 +212,26 @@ func (f *redisFlow) add(c *redisCall) {
 		return
 	}
 	f.q = append(f.q, c)
+}
+
+// sent logs a command whose reply is not followed.
+func (f *redisFlow) sent(c *redisCall) {
+	if c.text != "" {
+		f.s.queries([]queryEvent{{AtMs: c.at.Sub(f.start).Milliseconds(), Kind: "query", Text: c.text, Db: f.db}})
+	}
+}
+
+// lose stops pairing replies with commands, and logs those still waiting for one.
+func (f *redisFlow) lose() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.q {
+		if c.local != nil {
+			_ = f.out.write(c.local, true)
+		}
+		f.sent(c)
+	}
+	f.lost, f.q = true, nil
 }
 
 // done is called when a reply to the oldest command has been copied.
@@ -294,14 +317,10 @@ func (f *redisFlow) relayClient(r *bufio.Reader, up io.Writer) {
 			continue
 		}
 		if redisUnpaired(c) {
-			f.mu.Lock()
-			f.lost = true
-			f.q = nil
-			f.mu.Unlock()
-			f.s.event("Subscribed to channels (commands are not logged from here on)")
-		} else {
-			f.add(&redisCall{text: redisLogText(c), at: f.now()})
+			f.lose()
+			f.s.event("Subscribed to channels (commands are logged without their result from here on)")
 		}
+		f.add(&redisCall{text: redisLogText(c), at: f.now()})
 		_, _ = w.Write(c.head)
 		if err := c.rest(r, w); err != nil {
 			return
