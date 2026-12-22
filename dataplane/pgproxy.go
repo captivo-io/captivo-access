@@ -45,7 +45,6 @@ import (
 
 const (
 	pgHandshakeLimit = 30 * time.Second
-	pgMaxPending     = 64 // handshakes and ticket checks in progress at once
 	pgStartupMax     = 10000
 	pgMessageKeep    = 1 << 20 // a frontend message read whole to log it; longer ones are streamed
 	dbSessionLinger  = 60 * time.Second
@@ -185,7 +184,7 @@ func startDbProxy(a dbAddrs, cr *certReloader, d pgProxyDeps) (on dbOn, err erro
 }
 
 func (p *pgProxy) serve(ln net.Listener, handle func(net.Conn, func())) {
-	pending := make(chan struct{}, pgMaxPending)
+	pending := newPendingGate() // handshakes and ticket checks in progress
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -195,13 +194,12 @@ func (p *pgProxy) serve(ln net.Listener, handle func(net.Conn, func())) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		select {
-		case pending <- struct{}{}:
-		default:
+		done, ok := pending.enter(c.RemoteAddr())
+		if !ok {
 			c.Close() // too many at once
 			continue
 		}
-		go handle(c, func() { <-pending })
+		go handle(c, done)
 	}
 }
 

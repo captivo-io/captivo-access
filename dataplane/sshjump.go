@@ -38,7 +38,6 @@ import (
 const (
 	sshTicketMaxAge   = 2 * time.Minute
 	sshHandshakeLimit = 30 * time.Second
-	sshMaxPending     = 64 // handshakes in progress at once
 )
 
 // The commands the portal hands out are tickets (ticketauth.go): the manager
@@ -146,7 +145,7 @@ func sshServerConfig(d sshJumpDeps, hostKey ssh.Signer) *ssh.ServerConfig {
 
 // serveSSHJump accepts connections until the listener closes.
 func serveSSHJump(ln net.Listener, d sshJumpDeps, cfg *ssh.ServerConfig) {
-	pending := make(chan struct{}, sshMaxPending)
+	pending := newPendingGate()
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -157,15 +156,12 @@ func serveSSHJump(ln net.Listener, d sshJumpDeps, cfg *ssh.ServerConfig) {
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
-		select {
-		case pending <- struct{}{}:
-		default:
+		done, ok := pending.enter(c.RemoteAddr())
+		if !ok {
 			c.Close() // too many handshakes at once
 			continue
 		}
-		go func() {
-			handleSSHJump(c, d, cfg, func() { <-pending })
-		}()
+		go handleSSHJump(c, d, cfg, done)
 	}
 }
 
