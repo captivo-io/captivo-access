@@ -268,7 +268,7 @@ func serveRdpGateway(d rdpgwDeps, w http.ResponseWriter, r *http.Request) {
 	c.SetReadLimit(tsgMaxPacket + 16)
 	r.Method = method
 	conn := websocket.NetConn(context.Background(), c, websocket.MessageBinary)
-	t := &rdpgwTunnel{d: d, r: r, conn: conn, clientIP: clientIP}
+	t := &rdpgwTunnel{d: d, r: r, conn: conn, cut: c.CloseNow, clientIP: clientIP}
 	t.run()
 }
 
@@ -276,6 +276,8 @@ type rdpgwTunnel struct {
 	d        rdpgwDeps
 	r        *http.Request
 	conn     net.Conn
+	cut      func() error // drops conn at once: conn.Close waits for the client's answer
+	hungUp   atomic.Bool  // hangUp has begun, and closes conn itself
 	clientIP string
 	wmu      sync.Mutex
 
@@ -300,6 +302,20 @@ func (t *rdpgwTunnel) ending(why string) {
 		t.end = why
 	}
 	t.endMu.Unlock()
+}
+
+// rdpgwHangUpWait is how long a client that reads nothing may delay hangUp.
+const rdpgwHangUpWait = 2 * time.Second
+
+// hangUp ends the session from this side: the server's connection first, then
+// the client is told, and its connection dropped without waiting for it.
+func (t *rdpgwTunnel) hangUp(why string) {
+	t.ending(why)
+	t.hungUp.Store(true)
+	t.remote.Close()
+	_ = t.conn.SetWriteDeadline(time.Now().Add(rdpgwHangUpWait)) // also frees a write that is stuck
+	_ = t.write(tsgPacket(tsgCloseChannel, le32(0)))
+	_ = t.cut()
 }
 
 func (t *rdpgwTunnel) live() *liveSession {
@@ -550,10 +566,7 @@ func (t *rdpgwTunnel) open() func() {
 		t.lsMu.Unlock()
 		t.d.hub.clearEnded(tk.UserID, tk.SiteID)
 		t.d.hub.SetCloser(sessionID, func() {
-			t.ending("ended from the console, by the access recheck or by a sign-out")
-			_ = t.write(tsgPacket(tsgCloseChannel, le32(0)))
-			t.remote.Close()
-			t.conn.Close()
+			t.hangUp("ended from the console, by the access recheck or by a sign-out")
 		})
 	}
 	if t.d.audit != nil {
@@ -580,7 +593,9 @@ func (t *rdpgwTunnel) open() func() {
 				break
 			}
 		}
-		t.conn.Close() // the server hung up: end the client's read loop
+		if !t.hungUp.Load() {
+			t.conn.Close() // the server hung up: end the client's read loop
+		}
 	}()
 	return func() {
 		t.remote.Close()

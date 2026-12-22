@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -247,6 +248,46 @@ func TestRdpGatewayTerminateEndsTunnel(t *testing.T) {
 		t.Fatal("terminate")
 	}
 	expect(t, conn, tsgCloseChannel)
+	waitFor(t, func() bool { return len(h.hub.List()) == 0 })
+}
+
+// Ending a session never waits for its client: not for one that reads nothing
+// while the server keeps sending, nor for its answer to the close.
+func TestRdpGatewayTerminateDoesNotWaitForTheClient(t *testing.T) {
+	auth := goodAuth()
+	h := newGwHarness(t, auth)
+	conn := h.dial(t)
+	_, _ = conn.Write(clientHandshake(tsgExtAuthPAA))
+	expect(t, conn, tsgHandshakeResponse)
+	_, _ = conn.Write(clientTunnelCreate(goodTicket()))
+	expect(t, conn, tsgTunnelResponse)
+	_, _ = conn.Write(clientTunnelAuth("x"))
+	expect(t, conn, tsgTunnelAuthResponse)
+	_, _ = conn.Write(clientChannelCreate("dc.corp.local", 3389))
+	expect(t, conn, tsgChannelResponse)
+	// The far side echoes: send until nothing moves any more, and read nothing.
+	var sent atomic.Int64
+	go func() {
+		for block := dataPacket(make([]byte, 32<<10)); ; sent.Add(1) {
+			if _, err := conn.Write(block); err != nil {
+				return
+			}
+		}
+	}()
+	for last := int64(-1); last != sent.Load(); time.Sleep(300 * time.Millisecond) {
+		last = sent.Load()
+	}
+	list := h.hub.List()
+	if len(list) != 1 {
+		t.Fatalf("hub = %+v", list)
+	}
+	done := make(chan struct{})
+	go func() { h.hub.Terminate(list[0].SessionID); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(rdpgwHangUpWait + 2*time.Second):
+		t.Fatal("Terminate waits for the client")
+	}
 	waitFor(t, func() bool { return len(h.hub.List()) == 0 })
 }
 
