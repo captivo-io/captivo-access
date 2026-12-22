@@ -720,9 +720,8 @@ control too. They see that one session and nothing else.
   Up to 5 open invites per session. Admins only (configure).
 - **Who can be invited into what.** Sessions whose view the data plane itself
   gates: browser RDP, SSH and VNC, and recorded native SSH and RDP. Not an
-  isolated browser (its view-only is a setting of the viewer's own page, fine for
-  an admin, not for an outsider), a web app, a database session or an unrecorded
-  native one.
+  isolated browser (its view opens with a console sign-in only), a web app, a
+  database session or an unrecorded native one.
 - **Joining.** The link opens a page that says who invited them, into whose
   session, for how long. They sign in with **Captivo ID** under the invited
   address; anyone can make an account there. A workspace with its own sign-in
@@ -953,13 +952,20 @@ flowchart TD
   disk**, AES-256-GCM-encrypted with a key only that connector holds; replay and
   command search reach into it on demand, so the control plane never receives the
   content (see [where recordings are stored](install.md#where-session-recordings-are-stored)).
+  A stored piece of a recording is never written over (connector 2.109.0): a piece
+  that arrives under a number already taken is kept after the others. The one
+  exception is an isolated browser's video, whose finished file replaces the live
+  one when the session ends.
   Once the session has ended the connector turns an RDP/VNC recording into a seekable
   video, a fraction of the size; SSH stays a compressed screen stream.
 - **Live view.** An admin or auditor can watch an in-progress session at
   `/admin/live`: the viewer **joins the same guacd connection by its ID**, so
   guacd sends the current screen immediately (not just future changes), and an
   admin can **take control**. The vendor sees a "being monitored" notice, and
-  every watch / take / release is audited.
+  every watch / take / release is audited. Whose keys, pointer and clipboard reach
+  the session is decided in the data plane, in gateway sessions and in isolated
+  browsers (2.109.0) alike: a viewer who doesn't hold control only watches,
+  whatever their page sends.
 - **The SSH terminal** tells the server it is an `xterm-256color` (connector
   2.58.0; guacd's own default is `linux`): 256 colours, and vim, less or top
   leave the shell's screen as it was when they end. Keys that are not text go as
@@ -1514,9 +1520,12 @@ flowchart LR
   SQL to block writes (that is easy to get around and gives false comfort); for
   read-only access, save an account with only SELECT rights. A PostgreSQL
   resource can also limit which databases open (a client naming no database
-  lands in the default one). MySQL and SQL Server have no such list: a statement
+  lands in the default one). The console offers no such list for MySQL and SQL Server: a statement
   can name any database the account can open (`crm.orders`, `crm.dbo.orders`),
-  so the account's own grants decide.
+  so the account's own grants decide. Should a resource of theirs have a list all
+  the same, the proxy holds it for the whole connection: a MySQL `USE` of another
+  database is refused, and a SQL Server connection ends when the server says it
+  moved to one.
 - **TLS** is required from the client (the proxy refuses plaintext), including
   PostgreSQL 17's direct TLS; the mysql client needs `--ssl-mode=REQUIRED` or its
   default, the MariaDB client `--ssl`. From the connector to the server it is per
@@ -1536,7 +1545,9 @@ flowchart LR
   in with the client's own options (its TDS version, packet size, language,
   application name), so the client gets the server's own answer: its version,
   collation and database. Statements come from SQL batches and from the text
-  sp_executesql, sp_prepare and sp_prepexec carry, never their parameter values;
+  sp_executesql, sp_prepare and sp_prepexec carry, never their parameter values.
+  Calls sent together in one request are each a line of their own, with the
+  request's time and error and no row count;
   a prepared statement run again shows as `EXEC sp_execute`. Cancel (Attention)
   reaches the server. From the connector, TLS Off means the login packet only
   is encrypted (SQL Server's own minimum), unless the server forces more.

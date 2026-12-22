@@ -91,8 +91,8 @@ export function inviteStatus(row: { joinedAt: Date | null; revokedAt: Date | nul
 /**
  * Sessions a guest can be invited into: those whose view the data plane
  * gates itself -- a browser session through guacd, and recorded native SSH
- * and RDP. An isolated browser's view-only is a setting of the viewer's own
- * page (fine for an admin, not for someone from outside), database sessions
+ * and RDP. An isolated browser's view has no guest sign-in (its viewer uses the
+ * console's session), database sessions
  * have no screen, and an unrecorded native session can't be watched at all.
  */
 export function invitableSession(s: { kind: string; native?: boolean; watchable?: boolean }): boolean {
