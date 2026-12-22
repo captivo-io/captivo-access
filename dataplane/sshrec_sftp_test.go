@@ -116,3 +116,61 @@ func TestSftpPacketReaderRejectsOversize(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// Reading and writing are judged apart, on the open and on each request.
+func TestSftpGateJudgesBothDirections(t *testing.T) {
+	flagsOf := func(p []byte) uint32 { r := &sftpReader{b: p[9:]}; r.str(); return r.u32() }
+
+	// no_download: a client that also asks to read what it uploads may only write it.
+	g, l := newTestGate("no_download")
+	open := sftpPkt(sftpOpen, 1, "/srv/a", uint32(0x01|0x02|0x08), uint32(0))
+	if fwd, err := g.fromClient(open); !fwd || err != nil || flagsOf(open) != 0x02|0x08 {
+		t.Fatalf("an upload: %v %v, flags %#x", fwd, err, flagsOf(open))
+	}
+	g.fromServer(sftpPkt(sftpHandle, 1, "h1"))
+	if fwd, _ := g.fromClient(sftpPkt(sftpWrite, 2, "h1", uint64(0), "hello")); !fwd {
+		t.Fatal("the upload's data was refused")
+	}
+	for _, p := range [][]byte{sftpPkt(sftpRead, 3, "h1", uint64(0), uint32(4096)), sftpPkt(sftpExtended, 4, "copy-data", "h1"), sftpPkt(33, 5)} {
+		if fwd, _ := g.fromClient(p); fwd {
+			t.Errorf("% x passed", p)
+		}
+	}
+	g.fromClient(sftpPkt(sftpClose, 6, "h1"))
+	if len(l.done) != 1 || l.done[0] != "up /srv/a 5" {
+		t.Fatalf("done %q", l.done)
+	}
+
+	// no_upload: nothing that changes the server, extensions included.
+	g, _ = newTestGate("no_upload")
+	for _, p := range [][]byte{
+		sftpPkt(sftpWrite, 1, "h", uint64(0), "x"), sftpPkt(sftpExtended, 2, "posix-rename@openssh.com", "/a", "/b"),
+		sftpPkt(sftpExtended, 3, "hardlink@openssh.com", "/a", "/b"), sftpPkt(sftpExtended, 4, "lsetstat@openssh.com", "/a"), sftpPkt(sftpExtended, 5, "vendor@example.com"),
+	} {
+		if fwd, _ := g.fromClient(p); fwd {
+			t.Errorf("% x passed", p)
+		}
+	}
+	for _, p := range [][]byte{sftpPkt(sftpExtended, 6, "statvfs@openssh.com", "/"), sftpPkt(sftpExtended, 7, "limits@openssh.com"), sftpPkt(11, 8, "/srv"), sftpPkt(sftpRead, 9, "h", uint64(0), uint32(1))} {
+		if fwd, _ := g.fromClient(p); !fwd {
+			t.Errorf("% x refused", p)
+		}
+	}
+
+	// allow: reading back from an upload's handle is reported as the download it is.
+	g, l = newTestGate("allow")
+	g.fromClient(sftpPkt(sftpOpen, 1, "/srv/a", uint32(0x03), uint32(0)))
+	g.fromServer(sftpPkt(sftpHandle, 1, "h1"))
+	g.fromClient(sftpPkt(sftpRead, 2, "h1", uint64(0), uint32(4096)))
+	g.fromServer(sftpPkt(sftpData, 2, "secret"))
+	g.fromClient(sftpPkt(sftpClose, 3, "h1"))
+	if len(l.done) != 2 || l.done[1] != "down /srv/a 6" {
+		t.Fatalf("done %q", l.done)
+	}
+
+	// The gate reads version 3 only, so that is what client and server speak.
+	init := sftpPkt(sftpInit, 6)
+	if fwd, _ := g.fromClient(init); !fwd || binary.BigEndian.Uint32(init[5:]) != 3 {
+		t.Fatalf("INIT % x", init)
+	}
+}

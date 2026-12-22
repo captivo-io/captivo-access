@@ -14,6 +14,7 @@ import (
 // here with SSH_FX_PERMISSION_DENIED and never reaches the server.
 
 const (
+	sftpInit     = 1
 	sftpOpen     = 3
 	sftpClose    = 4
 	sftpRead     = 5
@@ -25,10 +26,12 @@ const (
 	sftpRmdir    = 15
 	sftpRename   = 18
 	sftpSymlink  = 20
+	sftpExtended = 200
 	sftpStatus   = 101
 	sftpHandle   = 102
 	sftpData     = 103
 
+	sftpFxfRead   = 0x01
 	sftpFxfWrite  = 0x02
 	sftpFxfAppend = 0x04
 	sftpFxfCreat  = 0x08
@@ -36,17 +39,29 @@ const (
 
 	sftpFxPermissionDenied = 3
 
+	// The version this gate reads, and the only one OpenSSH speaks: later ones
+	// lay their packets out differently.
+	sftpVersion = 3
+
 	// OpenSSH writes up to 256 KiB per packet; anything larger is not SFTP.
 	sftpMaxPacket = 1 << 20
 )
 
 var errSftpPacket = errors.New("sftp: malformed packet")
 
-// sftpTransfer is one file a handle was opened on.
+// sftpReadOnlyExt are the extended requests that change nothing.
+var sftpReadOnlyExt = map[string]bool{
+	"statvfs@openssh.com": true, "fstatvfs@openssh.com": true, "limits@openssh.com": true, "expand-path@openssh.com": true,
+	"home-directory": true, "users-groups-by-id@openssh.com": true,
+}
+
+// sftpTransfer is one file a handle was opened on. One opened for reading and
+// writing is an upload whose reads are counted apart.
 type sftpTransfer struct {
 	path   string
 	upload bool
 	bytes  int64
+	read   int64 // bytes read back from an upload's handle
 }
 
 type sftpGate struct {
@@ -130,13 +145,16 @@ func sftpStatusPacket(id uint32, msg string) []byte {
 }
 
 // fromClient decides on one packet from the user's client: forward it (true)
-// or answer it here (false).
+// or answer it here (false). It may narrow a packet it lets through.
 func (g *sftpGate) fromClient(pkt []byte) (bool, error) {
 	if len(pkt) < 5 {
 		return false, errSftpPacket
 	}
 	typ := pkt[4]
 	if typ < sftpOpen { // INIT and the like carry no request id
+		if typ == sftpInit && len(pkt) >= 9 && binary.BigEndian.Uint32(pkt[5:]) > sftpVersion {
+			binary.BigEndian.PutUint32(pkt[5:], sftpVersion)
+		}
 		return true, nil
 	}
 	r := &sftpReader{b: pkt[5:]}
@@ -159,11 +177,18 @@ func (g *sftpGate) fromClient(pkt []byte) (bool, error) {
 		if !upload && !g.allowDownload {
 			return refuse("download", path, "Downloads are off for this resource (Captivo Access)")
 		}
+		if !g.allowDownload && flags&sftpFxfRead != 0 {
+			// Some clients ask to read what they are uploading: they may only write it.
+			binary.BigEndian.PutUint32(pkt[4+1+4+4+len(path):], flags&^sftpFxfRead)
+		}
 		g.mu.Lock()
 		g.opens[id] = &sftpTransfer{path: path, upload: upload}
 		g.mu.Unlock()
 	case sftpRead:
 		h := r.str()
+		if !g.allowDownload {
+			return refuse("download", g.pathOf(h), "Downloads are off for this resource (Captivo Access)")
+		}
 		g.mu.Lock()
 		g.reads[id] = h
 		g.mu.Unlock()
@@ -172,6 +197,9 @@ func (g *sftpGate) fromClient(pkt []byte) (bool, error) {
 		r.u32()
 		r.u32() // offset (uint64)
 		data := r.str()
+		if !g.allowUpload {
+			return refuse("upload", g.pathOf(h), "Uploads are off for this resource (Captivo Access)")
+		}
 		g.mu.Lock()
 		if t := g.handles[h]; t != nil && !r.bad {
 			t.bytes += int64(len(data))
@@ -183,8 +211,8 @@ func (g *sftpGate) fromClient(pkt []byte) (bool, error) {
 		t := g.handles[h]
 		delete(g.handles, h)
 		g.mu.Unlock()
-		if t != nil && (t.upload || t.bytes > 0) {
-			g.done(*t, false)
+		if t != nil {
+			g.report(*t, false)
 		}
 	case sftpRemove, sftpMkdir, sftpRmdir, sftpSetstat, sftpRename, sftpSymlink:
 		path := r.str()
@@ -204,8 +232,59 @@ func (g *sftpGate) fromClient(pkt []byte) (bool, error) {
 		if !g.allowUpload {
 			return refuse("setstat", "", "Changing files is off for this resource (Captivo Access)")
 		}
+	case sftpExtended:
+		name := r.str()
+		if sftpReadOnlyExt[name] {
+			break
+		}
+		op, path := "request", name // anything else, copy-data (which reads) included
+		switch name {
+		case "posix-rename@openssh.com", "hardlink@openssh.com":
+			op = map[bool]string{true: "rename", false: "hardlink"}[name == "posix-rename@openssh.com"]
+			path = r.str()
+			if to := r.str(); to != "" {
+				path += " → " + to
+			}
+		case "lsetstat@openssh.com":
+			op, path = "setstat", r.str()
+		case "fsync@openssh.com":
+			op, path = "fsync", ""
+		}
+		if !g.allowUpload {
+			return refuse(op, path, "Changing files is off for this resource (Captivo Access)")
+		}
+		if op == "rename" || op == "hardlink" {
+			g.change(op, path, false)
+		} else if op == "request" && !g.allowDownload {
+			return refuse(op, path, "This request is off for this resource (Captivo Access)")
+		}
+	default:
+		// Listing and looking (LSTAT, OPENDIR, REALPATH, ...) are never off;
+		// a type this version does not have could be anything.
+		if typ > sftpSymlink && !(g.allowUpload && g.allowDownload) {
+			return refuse("request", "", "This request is off for this resource (Captivo Access)")
+		}
 	}
 	return true, nil
+}
+
+func (g *sftpGate) pathOf(handle string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if t := g.handles[handle]; t != nil {
+		return t.path
+	}
+	return ""
+}
+
+// report tells of a finished transfer, and of what an upload's handle was read for.
+func (g *sftpGate) report(t sftpTransfer, partial bool) {
+	if t.upload || t.bytes > 0 {
+		g.done(t, partial)
+	}
+	if t.read > 0 {
+		g.done(sftpTransfer{path: t.path, bytes: t.read}, partial)
+	}
 }
 
 // fromServer notes what a server packet answers; it is always passed on.
@@ -227,7 +306,11 @@ func (g *sftpGate) fromServer(pkt []byte) {
 	case sftpData:
 		data := r.str()
 		if t := g.handles[g.reads[id]]; t != nil && !r.bad {
-			t.bytes += int64(len(data))
+			if t.upload {
+				t.read += int64(len(data))
+			} else {
+				t.bytes += int64(len(data))
+			}
 		}
 		delete(g.reads, id)
 	case sftpStatus:
@@ -246,8 +329,6 @@ func (g *sftpGate) finish() {
 	g.handles = map[string]*sftpTransfer{}
 	g.mu.Unlock()
 	for _, t := range open {
-		if t.upload || t.bytes > 0 {
-			g.done(t, true)
-		}
+		g.report(t, true)
 	}
 }

@@ -503,3 +503,59 @@ func TestRecordedSSHEnforcesTheResourcesCommandList(t *testing.T) {
 		t.Errorf("the recording does not say a command was refused")
 	}
 }
+
+// While someone else has control (or a moderator is missing), nothing the user
+// starts reaches the server; it goes on when they may act again.
+func TestRecordedSSHHoldsCommandsWhileInputIsPaused(t *testing.T) {
+	r := recordedJumpRig(t, sshTarget{Record: true, Keystrokes: true, FileTransfer: "allow", Username: "ops", Secret: "pw", SecretKind: "PASSWORD"})
+	c, _, err := r.innerClient(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(r.hub.List()) == 1 })
+	ls := r.hub.Get(r.hub.List()[0].SessionID)
+	setOwner := func(o string) { ls.mu.Lock(); ls.controlOwner = o; ls.mu.Unlock() }
+
+	setOwner("admin-1")
+	s, _ := c.NewSession()
+	type result struct {
+		out string
+		err error
+	}
+	got := make(chan result, 1)
+	go func() { b, err := s.Output("uptime"); got <- result{string(b), err} }()
+	select {
+	case g := <-got:
+		t.Fatalf("ran while input was paused: %+v", g)
+	case <-time.After(400 * time.Millisecond):
+	}
+	setOwner("")
+	select {
+	case g := <-got:
+		if g.err != nil || g.out != "ran: uptime\n" {
+			t.Fatalf("after the pause: %+v", g)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the command did not go on")
+	}
+
+	// A shell without a terminal: what a script sends waits too, and is not lost.
+	sh, _ := c.NewSession()
+	in, _ := sh.StdinPipe()
+	var out bytes.Buffer
+	var outMu sync.Mutex
+	sh.Stdout = writerFunc(func(p []byte) (int, error) { outMu.Lock(); defer outMu.Unlock(); return out.Write(p) })
+	shown := func() string { outMu.Lock(); defer outMu.Unlock(); return out.String() }
+	if err := sh.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	setOwner("admin-1")
+	_, _ = io.WriteString(in, "pwd\r")
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(shown(), "out of pwd") {
+		t.Fatal("a script's line ran while input was paused")
+	}
+	setOwner("")
+	waitFor(t, func() bool { return strings.Contains(shown(), "out of pwd") })
+	c.Close()
+}

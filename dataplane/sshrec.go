@@ -415,7 +415,7 @@ func (r *sshRecSession) channel(nc ssh.NewChannel) {
 		tch.Close()
 		return
 	}
-	c := &sshRecChannel{r: r, user: ch, server: tch, started: make(chan struct{})}
+	c := &sshRecChannel{r: r, user: ch, server: tch, started: make(chan struct{}), gone: make(chan struct{})}
 	r.mu.Lock()
 	r.chans[c] = struct{}{}
 	r.mu.Unlock()
@@ -455,6 +455,7 @@ type sshRecChannel struct {
 	gate    *sftpGate
 	moved   int64 // scp / rsync bytes
 	started chan struct{}
+	gone    chan struct{} // closed when the channel has ended
 	once    sync.Once
 	writeMu sync.Mutex
 }
@@ -483,6 +484,7 @@ func (c *sshRecChannel) run(creqs <-chan *ssh.Request, treqs <-chan *ssh.Request
 		c.begin(chanUnknown)
 	}()
 	out.Wait()
+	close(c.gone)
 	_ = c.user.CloseWrite()
 	select {
 	case <-reqsDone:
@@ -491,6 +493,33 @@ func (c *sshRecChannel) run(creqs <-chan *ssh.Request, treqs <-chan *ssh.Request
 	c.user.Close()
 	c.server.Close()
 	c.finish()
+}
+
+// inputHeld: someone else has control, or a moderated session's moderator isn't
+// watching, so nothing the user starts or sends may reach the server.
+func (c *sshRecChannel) inputHeld() bool { return c.r.ls != nil && !c.r.ls.vendorInputAllowed() }
+
+// awaitInput holds a command, a file transfer or a program's input back until
+// the user may act again; false when the channel ended first. (What is typed at
+// a terminal meanwhile is dropped instead: pumpUp.)
+func (c *sshRecChannel) awaitInput() bool {
+	for c.inputHeld() {
+		select {
+		case <-c.gone:
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return true
+}
+
+// awaitStart is awaitInput for something the user asks to start: they are told why it waits.
+func (c *sshRecChannel) awaitStart(what string) bool {
+	if c.inputHeld() {
+		c.r.term.marker(what + " held: the user's input is paused")
+		_, _ = io.WriteString(c.user.Stderr(), "Captivo Access: input is paused (the moderator is not watching yet, or someone else has control); this continues when you may type again.\r\n")
+	}
+	return c.awaitInput()
 }
 
 func (c *sshRecChannel) begin(kind int) {
@@ -597,6 +626,9 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 				c.deny(q, "file transfer is off for this resource")
 				continue
 			}
+			if !c.awaitStart("File transfer (SFTP)") {
+				continue
+			}
 			c.mu.Lock()
 			c.gate = newSftpGate(mode, c.writeUserPacket, c.transferDone, c.sftpChange)
 			c.mu.Unlock()
@@ -618,9 +650,9 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 
 // Commands that move files: scp in either direction, rsync's server side.
 var (
-	scpUpload   = regexp.MustCompile(`^\s*scp\b.*\s-[a-zA-Z]*t\b`)
-	scpDownload = regexp.MustCompile(`^\s*scp\b.*\s-[a-zA-Z]*f\b`)
-	rsyncServer = regexp.MustCompile(`^\s*rsync\s+--server\b`)
+	scpUpload   = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*t\b`)
+	scpDownload = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*f\b`)
+	rsyncServer = regexp.MustCompile(`^\s*(?:\S*/)?rsync\s+--server\b`)
 )
 
 func (c *sshRecChannel) exec(q *ssh.Request, command string) {
@@ -630,6 +662,9 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 		r.term.marker("Command refused: " + why)
 		r.j.enqueue("DENY", "native_ssh_command_denied", r.target.Host, 0)
 		c.deny(q, "Captivo Access: command refused ("+why+")")
+		return
+	}
+	if !c.awaitStart("Command") {
 		return
 	}
 	mode := r.target.FileTransfer
@@ -696,6 +731,7 @@ func (c *sshRecChannel) pumpUp() {
 	defer func() { _ = c.server.CloseWrite() }()
 	c.mu.Lock()
 	kind, gate := c.kind, c.gate
+	typed := c.pty && (kind == chanTerminal || kind == chanExec)
 	c.mu.Unlock()
 	if kind == chanSftp && gate != nil {
 		for {
@@ -704,6 +740,9 @@ func (c *sshRecChannel) pumpUp() {
 				if errors.Is(err, errSftpPacket) {
 					c.server.Close()
 				}
+				return
+			}
+			if !c.awaitInput() {
 				return
 			}
 			fwd, err := gate.fromClient(pkt)
@@ -720,8 +759,12 @@ func (c *sshRecChannel) pumpUp() {
 	buf := make([]byte, 32*1024)
 	for {
 		n, err := c.user.Read(buf)
-		if n > 0 && kind == chanTerminal && c.r.ls != nil && !c.r.ls.vendorInputAllowed() && c.isTerminal() {
-			n = 0 // an admin has control: the user's typing is dropped, not kept for later
+		if n > 0 && c.inputHeld() {
+			if typed {
+				n = 0 // the user's typing is dropped, not kept for later
+			} else if !c.awaitInput() {
+				return
+			}
 		}
 		if n > 0 {
 			c.typed(buf[:n])
