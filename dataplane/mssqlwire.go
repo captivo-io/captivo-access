@@ -20,8 +20,8 @@ import (
 // never kept.
 
 const (
-	msRequestKeep = 64 << 10 // the start of a request, enough for the log
-	msReplyKeep   = 4 << 10  // the start and the end of a reply
+	msRequestKeep = 1 << 20 // the start of a request: every call of a batched one is in the log
+	msReplyKeep   = 4 << 10 // the start and the end of a reply
 )
 
 // The RPCs that carry statement text, and which parameter holds it.
@@ -44,8 +44,7 @@ var msProcNames = map[uint16]string{
 }
 
 type msPending struct {
-	text      string
-	logged    bool
+	texts     []string // what goes in the log: one for a batch, one per call for RPCs
 	at        time.Time
 	cancelled bool
 	useDB     string
@@ -93,16 +92,18 @@ func (q *msTracker) client(typ, status byte, payload []byte, now time.Time) {
 	p := &msPending{at: now}
 	switch typ {
 	case tunnel.TDSBatch:
-		p.text, p.logged = msBatchText(req), true
-		if m := msUseRE.FindStringSubmatch(p.text); m != nil {
+		p.texts = []string{msBatchText(req)}
+		if m := msUseRE.FindStringSubmatch(p.texts[0]); m != nil {
 			p.useDB = m[1]
 		}
 	case tunnel.TDSRPC:
-		p.text, p.logged = msRPCText(req, over)
+		p.texts = msRPCTexts(req, over)
 	case tunnel.TDSTransMgr:
-		p.text, p.logged = msTransText(req)
+		if text, ok := msTransText(req); ok {
+			p.texts = []string{text}
+		}
 	case tunnel.TDSBulk:
-		p.text, p.logged = "(bulk load data: rows not logged)", true
+		p.texts = []string{"(bulk load data: rows not logged)"}
 	default:
 		return
 	}
@@ -115,16 +116,25 @@ func (q *msTracker) close(now time.Time) []queryEvent {
 	defer q.mu.Unlock()
 	var out []queryEvent
 	for _, p := range q.pending {
-		if p.logged {
-			out = append(out, queryEvent{AtMs: p.at.Sub(q.start).Milliseconds(), Kind: "query", Text: maskQuery(p.text), Ms: now.Sub(p.at).Milliseconds(), Db: q.db})
-		}
+		out = append(out, q.events(p, now)...)
 	}
 	q.pending = nil
 	return out
 }
 
+// events are a request's entries in the log, before its result is known.
+func (q *msTracker) events(p *msPending, now time.Time) []queryEvent {
+	var out []queryEvent
+	for _, text := range p.texts {
+		out = append(out, queryEvent{AtMs: p.at.Sub(q.start).Milliseconds(), Kind: "query", Text: maskQuery(text), Ms: now.Sub(p.at).Milliseconds(), Db: q.db})
+	}
+	return out
+}
+
 // server sees one packet of the server's reply; at its end it returns the
-// event for the request it answered.
+// events for the request it answered. Calls sent together are answered together:
+// each is logged with the request's time and error, and without a row count,
+// which would be one call's.
 func (q *msTracker) server(status byte, payload []byte, now time.Time) []queryEvent {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -147,12 +157,15 @@ func (q *msTracker) server(status byte, payload []byte, now time.Time) []queryEv
 	}
 	p := q.pending[0]
 	q.pending = q.pending[1:]
-	if !p.logged {
-		return nil
-	}
-	e := queryEvent{AtMs: p.at.Sub(q.start).Milliseconds(), Kind: "query", Text: maskQuery(p.text), Ms: now.Sub(p.at).Milliseconds(), Db: q.db}
+	events := q.events(p, now)
+	var e queryEvent // the result
 	done, rows, ok := msFinalDone(q.tail)
 	failed := ok && done&(tunnel.DoneError|tunnel.DoneServerError) != 0
+	if len(events) > 1 && !failed { // an earlier call's error is not in the last DONE
+		_, atHead := msFindError(q.head)
+		_, atTail := msFindError(q.tail)
+		failed = atHead || atTail
+	}
 	switch {
 	case p.cancelled || (ok && done&tunnel.DoneAttn != 0):
 		e.Error = "cancelled"
@@ -163,14 +176,17 @@ func (q *msTracker) server(status byte, payload []byte, now time.Time) []queryEv
 		} else if se, found := msFindError(q.tail); found {
 			e.Error, e.Code = se.Msg, msCode(se.Number)
 		}
-	case ok && done&tunnel.DoneCount != 0:
+	case ok && done&tunnel.DoneCount != 0 && len(events) == 1:
 		n := int64(rows)
 		e.Rows = &n
 	}
 	if e.Error == "" && p.useDB != "" {
 		q.db = p.useDB
 	}
-	return []queryEvent{e}
+	for i := range events {
+		events[i].Error, events[i].Code, events[i].Rows = e.Error, e.Code, e.Rows
+	}
+	return events
 }
 
 func msCode(n uint32) string { return strconv.FormatUint(uint64(n), 10) }
@@ -250,160 +266,6 @@ func msSkipHeaders(b []byte) []byte {
 func msBatchText(b []byte) string {
 	b = msSkipHeaders(b)
 	return strings.TrimSpace(tunnel.FromUCS2(b[:len(b)&^1]))
-}
-
-// msRPCText names an RPC for the log: the statement it runs when it carries
-// one, else EXEC and its name.
-func msRPCText(b []byte, cut bool) (string, bool) {
-	b = msSkipHeaders(b)
-	if len(b) < 4 {
-		return "", false
-	}
-	var id uint16
-	name := ""
-	if n := binary.LittleEndian.Uint16(b); n == 0xFFFF {
-		id = binary.LittleEndian.Uint16(b[2:])
-		name = msProcNames[id]
-		b = b[4:]
-	} else {
-		if 2+2*int(n) > len(b) {
-			return "", false
-		}
-		name = tunnel.FromUCS2(b[2 : 2+2*int(n)])
-		b = b[2+2*int(n):]
-	}
-	if msHousekeeping[id] {
-		return "", false
-	}
-	if name == "" {
-		name = "a system procedure"
-	}
-	want, carries := msTextParam[id]
-	if !carries {
-		if id == 4 || id == 12 {
-			return "EXEC " + name + " (a prepared statement)", true
-		}
-		return "EXEC " + name, true
-	}
-	if len(b) < 2 {
-		return "EXEC " + name, true
-	}
-	b = b[2:] // option flags
-	for i := 0; ; i++ {
-		text, rest, ok := msParam(b)
-		if !ok {
-			break
-		}
-		if i == want {
-			if text == nil {
-				break
-			}
-			return strings.TrimSpace(*text), true
-		}
-		b = rest
-	}
-	if cut {
-		return "EXEC " + name + " (statement too long to log)", true
-	}
-	return "EXEC " + name, true
-}
-
-// msParam reads one RPC parameter: its value when it is a string, and what
-// follows it. Types it can't step over end the walk.
-func msParam(b []byte) (*string, []byte, bool) {
-	if len(b) < 1 {
-		return nil, nil, false
-	}
-	nl := int(b[0])
-	if 1+2*nl+2 > len(b) {
-		return nil, nil, false
-	}
-	b = b[1+2*nl+1:] // name, status flags
-	typ := b[0]
-	b = b[1:]
-	switch typ {
-	case 0x26, 0x68, 0x6D, 0x6E, 0x6F, 0x24: // INTN, BITN, FLTN, MONEYN, DATETIMN, GUID
-		if len(b) < 2 || 2+int(b[1]) > len(b) {
-			return nil, nil, false
-		}
-		return nil, b[2+int(b[1]):], true
-	case 0x30, 0x32: // INT1, BIT
-		return msFixed(b, 1)
-	case 0x34: // INT2
-		return msFixed(b, 2)
-	case 0x38: // INT4
-		return msFixed(b, 4)
-	case 0x7F: // INT8
-		return msFixed(b, 8)
-	case 0xE7, 0xEF, 0xA7, 0xAF, 0xA5, 0xAD: // NVARCHAR, NCHAR, VARCHAR, CHAR, VARBINARY, BINARY
-		if len(b) < 2 {
-			return nil, nil, false
-		}
-		max := binary.LittleEndian.Uint16(b)
-		b = b[2:]
-		if typ != 0xA5 && typ != 0xAD {
-			if len(b) < 5 {
-				return nil, nil, false
-			}
-			b = b[5:] // collation
-		}
-		var v []byte
-		if max == 0xFFFF { // PLP: total length, then chunks up to a zero one
-			if len(b) < 8 {
-				return nil, nil, false
-			}
-			if binary.LittleEndian.Uint64(b) == ^uint64(0) {
-				return nil, b[8:], true // NULL
-			}
-			b = b[8:]
-			for {
-				if len(b) < 4 {
-					return nil, nil, false
-				}
-				n := int(binary.LittleEndian.Uint32(b))
-				b = b[4:]
-				if n == 0 {
-					break
-				}
-				if n > len(b) {
-					return nil, nil, false
-				}
-				v = append(v, b[:n]...)
-				b = b[n:]
-			}
-		} else {
-			if len(b) < 2 {
-				return nil, nil, false
-			}
-			n := binary.LittleEndian.Uint16(b)
-			b = b[2:]
-			if n == 0xFFFF {
-				return nil, b, true // NULL
-			}
-			if int(n) > len(b) {
-				return nil, nil, false
-			}
-			v, b = b[:n], b[n:]
-		}
-		var s string
-		switch typ {
-		case 0xE7, 0xEF:
-			s = tunnel.FromUCS2(v[:len(v)&^1])
-		case 0xA7, 0xAF:
-			s = string(v)
-		default:
-			return nil, b, true
-		}
-		return &s, b, true
-	}
-	return nil, nil, false
-}
-
-func msFixed(b []byte, n int) (*string, []byte, bool) {
-	if len(b) < n {
-		return nil, nil, false
-	}
-	return nil, b[n:], true
 }
 
 // msTransText names a transaction manager request.
