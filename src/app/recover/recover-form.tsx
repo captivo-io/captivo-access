@@ -8,6 +8,7 @@ import { startRegistration } from "@simplewebauthn/browser";
 // distinguished (to avoid an enumeration leak). Step 2 (new passkey
 // registration) errors fall into the same message; gives an attacker no
 // extra information.
+const RATE_LIMITED = "Too many attempts. Wait 15 minutes and try again.";
 const GENERIC_ERROR =
   "Invalid verification code or account can't be recovered — ask your admin for a new invitation.";
 // Only after a correct code: the account is managed by Captivo ID (lib/auth/id-linked.ts).
@@ -32,7 +33,7 @@ export function RecoverForm() {
       });
       const recoverResult = await recoverRes.json().catch(() => ({}));
       if (!recoverRes.ok || !recoverResult?.ok) {
-        setError(recoverResult?.error === "use_captivo" ? USE_CAPTIVO : GENERIC_ERROR);
+        setError(recoverResult?.error === "use_captivo" ? USE_CAPTIVO : recoverResult?.error === "rate_limited" ? RATE_LIMITED : GENERIC_ERROR);
         return;
       }
 

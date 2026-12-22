@@ -10,6 +10,10 @@ import { retireLocalSignIn, userLinkedNow } from "@/lib/auth/local-sign-in";
 
 // A 30-second code is accepted once: a second use inside this window is a replay.
 const TOTP_REPLAY_WINDOW_MS = 60_000;
+// Codes one account may try, from any address: six digits must not be guessable
+// by spreading the attempts out.
+const ACCOUNT_ATTEMPTS = 5;
+const ACCOUNT_WINDOW_MS = 15 * 60_000;
 
 async function recordFailure(userId: string, email: string, ip: string | undefined, why: string) {
   await recordAdminAction({
@@ -45,6 +49,10 @@ export async function POST(req: NextRequest) {
   }
 
   const user = await db.user.findFirst({ where: { email }, include: { totp: true } });
+  // The same for an address nobody has, so the answer doesn't tell which exist.
+  if (!checkRateLimit(`recover:${user?.id ?? email.slice(0, 320).toLowerCase()}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS)) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
   if (!user || user.status !== "ACTIVE" || !user.totp || !user.totp.confirmedAt) {
     return failed();
   }
