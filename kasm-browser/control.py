@@ -70,6 +70,10 @@ RECORDING_VIDEO_CRF = _positive_int_env("RECORDING_VIDEO_CRF", 36)
 
 _lock = threading.Lock()
 _sessions = {}  # id -> {"display": N, "port": p, "procs": [...], "profile": path, "started": ts}
+# Displays of closed sessions whose clean-up still runs: it ends by killing
+# whatever the display's user has left, so no new session may be on it yet.
+_closing = set()
+_display_freed = threading.Condition(_lock)
 _seq = {"n": 0}
 
 
@@ -79,7 +83,7 @@ _TOKEN_RE = re.compile(r"^[0-9a-f]{16,128}$")
 
 def _free_display():
     # Display 1 is the hub; sessions use 2..MAX_SESSIONS+1.
-    used = {s["display"] for s in _sessions.values()}
+    used = {s["display"] for s in _sessions.values()} | _closing
     for n in range(2, MAX_SESSIONS + 2):
         if n not in used:
             return n
@@ -301,7 +305,9 @@ def open_session(url, copy_out, paste_in, w=1280, h=800, watermark_text="", inse
         if len(_sessions) >= MAX_SESSIONS:
             log("capacity reached (%d active) — session refused" % MAX_SESSIONS)
             return None
-        display = _free_display()
+        # With every other display taken, one that is being cleaned up is free in a moment.
+        _display_freed.wait_for(lambda: _free_display() is not None or not _closing, timeout=5)
+        display = _free_display() if len(_sessions) < MAX_SESSIONS else None
         if display is None:
             log("no free display — session refused")
             return None
@@ -345,10 +351,27 @@ def open_session(url, copy_out, paste_in, w=1280, h=800, watermark_text="", inse
 
 def close_session(sid):
     with _lock:
-        sess = _sessions.pop(sid, None)
+        sess = _take(sid)
     if sess:
         log("session %s closed" % sid)
+        _end(sess)
+
+
+def _take(sid):
+    """Removes a session; its display stays taken until _end is done. Call with _lock held."""
+    sess = _sessions.pop(sid, None)
+    if sess:
+        _closing.add(sess["display"])
+    return sess
+
+
+def _end(sess):
+    try:
         _kill(sess)
+    finally:
+        with _lock:
+            _closing.discard(sess["display"])
+            _display_freed.notify_all()
 
 
 def _ffmpeg_args(display, recfile, w=1280, h=800):
@@ -392,9 +415,9 @@ def _reaper():
         with _lock:
             stale = [sid for sid, s in _sessions.items() if now - s["started"] > MAX_SESSION_SECONDS]
             for sid in stale:
-                sess = _sessions.pop(sid)
+                sess = _take(sid)
                 log("session %s reaped (stale)" % sid)
-                threading.Thread(target=_kill, args=(sess,), daemon=True).start()
+                threading.Thread(target=_end, args=(sess,), daemon=True).start()
 
 
 def clean_key_events(batch):

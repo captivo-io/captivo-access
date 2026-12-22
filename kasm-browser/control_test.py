@@ -1,4 +1,4 @@
-import importlib.util, os, sys
+import importlib.util, os, sys, threading, time
 
 spec = importlib.util.spec_from_file_location("control", os.path.join(os.path.dirname(__file__), "control.py"))
 control = importlib.util.module_from_spec(spec)
@@ -245,3 +245,38 @@ def test_watermark_choice_prefers_the_zoned_text_only_when_sound():
     assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": "180"}) == (utc, 0)
     assert control.watermark_choice({"watermarkText": utc, "watermarkTextZoned": zoned, "watermarkOffsetMinutes": True}) == (utc, 0)
     assert control.watermark_choice({"watermarkText": "", "watermarkTextZoned": zoned, "watermarkOffsetMinutes": 180}) == ("", 0)
+
+
+def test_a_display_is_used_again_only_after_its_clean_up(monkeypatch):
+    monkeypatch.setattr(control, "MAX_SESSIONS", 2)
+    monkeypatch.setattr(control, "_closing", set())
+    monkeypatch.setattr(control, "_sessions", {"a": {"display": 2}, "b": {"display": 3}})
+    monkeypatch.setattr(control, "_session_files", lambda d, home, profile: ("x", "pw"))
+    monkeypatch.setattr(control, "SESSION_EXT_SRC", "/nonexistent")
+    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: None)
+    cleaning, finish, order = threading.Event(), threading.Event(), []
+
+    def kill(sess):
+        cleaning.set()
+        finish.wait(5)
+        order.append(("cleaned", sess["display"]))
+
+    monkeypatch.setattr(control, "_kill", kill)
+    monkeypatch.setattr(control, "_spawn", lambda display, *a: order.append(("opened", display)) or [])
+    closer = threading.Thread(target=control.close_session, args=("a",))
+    closer.start()
+    assert cleaning.wait(5)
+    assert control._free_display() is None
+    opened = []
+    opener = threading.Thread(target=lambda: opened.append(control.open_session("https://x.test", True, True)))
+    opener.start()
+    time.sleep(0.1)
+    assert order == []
+    finish.set()
+    closer.join(5)
+    opener.join(10)
+    # The same display again, and not before the clean-up was done with it.
+    assert order == [("cleaned", 2), ("opened", 2)]
+    assert opened[0]["port"] == control.BASE_PORT + 2
+    # Full, and nothing on its way out: refused at once.
+    assert control.open_session("https://x.test", True, True) is None
