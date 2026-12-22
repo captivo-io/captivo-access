@@ -517,13 +517,24 @@ matters as little as possible:
   connector writes a request into a shared volume (`captivo_hostctl`); the most a
   request can say is "update to version X.Y.Z" or "remove the connector". Image
   names and the commands it runs are fixed in the updater image itself, and its
-  script is generated from the same code as the install command. The one other
-  thing it does is read the host's own address every ten minutes, from a short-lived
+  script is generated from the same code as the install command. Besides reading
+  release signatures (below), the one other thing it does is read the host's own address every ten minutes, from a short-lived
   container on the host network that only asks the kernel which address it would use
   to reach the network and sends nothing, so the connector page shows the address the
   machine has now.
-- **Nothing changes until everything is downloaded.** If an image can't be pulled,
-  the host is left as it was and the console says why.
+- **Nothing changes until everything is downloaded and its signature checked.**
+  Every image must carry Captivo's release signature for that image and version,
+  checked against the key built into the updater
+  ([RELEASE-SIGNING.md](RELEASE-SIGNING.md)); the containers are then started from
+  exactly the signed images. If an image can't be pulled, or its signature can't be
+  read or doesn't match, the host is left as it was and the console says why.
+  Signatures are read from `ghcr.io` by a short-lived container on the host network
+  that has no access to Docker or to any volume, through the proxy set for the
+  host's Docker. A proxy that needs a password can't be used for this, and images
+  loaded by hand (`docker load`) have no signature to read: update such a host with
+  the console's command, and check the images first with
+  `scripts/release/verify-image.sh`. An updater checks signatures from 2.109.0 on, so
+  the update that brings 2.109.0 is still made by the older one.
 - **It goes back by itself.** The images the host ran before are kept as
   `:rollback`. If the new connector has not connected within 4 minutes, the updater
   recreates the containers from them and the console shows *Rolled back*.

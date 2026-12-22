@@ -41,6 +41,7 @@ Setting it up:
    inside your network; it dials out and shows up as online. Later updates (and
    removing it) are a button in the console: a small updater beside the connector
    does the Docker work on the host, and it takes no input from the network
+   and runs only images with Captivo's release signature
    ([details](install.md#updating-a-connector-from-the-console)).
 5. **Define two things: the app, and who.** A **Resource** = which internal app
    (e.g. `jira.access.yourdomain.com` → the app's real internal address, set

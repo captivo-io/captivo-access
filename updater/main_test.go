@@ -11,6 +11,11 @@ import (
 	"github.com/kurtserdar/captivo-access/tunnel"
 )
 
+const (
+	signedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	keptID       = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+)
+
 // fakeDocker answers like the docker CLI for what the updater asks, and logs
 // every call (one per line) to $FAKE_LOG.
 const fakeDocker = `#!/bin/sh
@@ -25,13 +30,23 @@ inspect)
     *"{{.Image}} "*) echo "sha256:${4}" ;;
     *) exit 1 ;;
   esac ;;
-run) case "$*" in *"--network host"*) [ -f "$FAKE_DIR/noroute" ] && exit 1; echo "192.0.2.1 via 192.168.1.1 dev eth0 src 192.168.1.77 uid 0" ;; esac ;;
+info) echo "HTTP_PROXY="; echo "HTTPS_PROXY=$FAKE_PROXY"; echo "NO_PROXY=" ;;
+run) case "$*" in
+  *verify-release*"$FAIL_VERIFY"*) [ -n "$FAIL_VERIFY" ] && { echo "a warning"; echo "it has no release signature"; exit 1; }; exit 0 ;;
+  *verify-release*) exit 0 ;;
+  *"--network host"*) [ -f "$FAKE_DIR/noroute" ] && exit 1; echo "192.0.2.1 via 192.168.1.1 dev eth0 src 192.168.1.77 uid 0" ;; esac ;;
 pull) [ -n "$FAKE_PULLS" ] && { cat "$FAKE_DIR/hostctl/status.json"; echo; } >> "$FAKE_PULLS"
   case "$2" in *"$FAIL_PULL"*) [ -n "$FAIL_PULL" ] && { echo "${FAKE_PULL_ERR:-manifest unknown}" >&2; exit 1; } ;; esac ;;
 images) [ -n "$FAKE_IMAGES" ] && printf '%s\n' $FAKE_IMAGES ;;
 image)
   case "$2" in
-    inspect) case "$3" in *"$FAIL_INSPECT"*) [ -n "$FAIL_INSPECT" ] && exit 1 ;; esac ;;
+    inspect)
+      case "$*" in *"$FAIL_INSPECT"*) [ -n "$FAIL_INSPECT" ] && exit 1 ;; esac
+      case "$*" in
+        *RepoDigests*) [ -n "$FAKE_LOADED" ] || echo "${5%:*}@` + signedDigest + `" ;;
+        *Labels*) v="${5%@*}"; echo "${FAKE_LABEL:-${v##*:}}" ;;
+        *"{{.Id}}"*) echo "` + keptID + `" ;;
+      esac ;;
   esac ;;
 esac
 exit 0
@@ -60,6 +75,10 @@ func newRig(t *testing.T) *rig {
 	t.Setenv("FAIL_PULL", "")
 	t.Setenv("FAIL_INSPECT", "")
 	t.Setenv("FAKE_PULLS", "")
+	t.Setenv("FAIL_VERIFY", "")
+	t.Setenv("FAKE_LABEL", "")
+	t.Setenv("FAKE_LOADED", "")
+	t.Setenv("FAKE_PROXY", "")
 	t.Setenv("FAKE_PULL_ERR", "")
 	t.Setenv("FAKE_IMAGES", "")
 	r.u = &updater{dir: dir, docker: bin, now: func() time.Time { return r.now }, self: image("updater", "2.41.0")}
@@ -120,8 +139,8 @@ func TestUpdate_HappyPath(t *testing.T) {
 		"-e DATAPLANE_URL=wss://d.example",
 		"-e HOST_NAME=host-1",
 		`-e HOST_OS="Debian 13"`,
-		"-e CONNECTOR_IMAGE=" + image("connector", "2.41.0"),
-		"--entrypoint /bin/sh " + image("updater", "2.41.0") + " /usr/local/bin/recipe.sh update",
+		"-e CONNECTOR_IMAGE=" + image("connector", "2.41.0") + "@" + signedDigest,
+		"--entrypoint /bin/sh " + image("updater", "2.41.0") + "@" + signedDigest + " /usr/local/bin/recipe.sh update",
 		"--network none -v /var/run/docker.sock:/var/run/docker.sock",
 	} {
 		if !strings.Contains(calls, want) {
@@ -219,8 +238,8 @@ func TestUpdate_RollsBackWhenTheNewVersionNeverConnects(t *testing.T) {
 	}
 	calls := r.calls()
 	for _, want := range []string{
-		"-e CONNECTOR_IMAGE=" + image("connector", "rollback"),
-		"-e GUACD_IMAGE=" + image("guacd", "rollback"),
+		"-e CONNECTOR_IMAGE=" + keptID,
+		"-e GUACD_IMAGE=" + keptID,
 		"-e UPDATER_IMAGE=" + r.u.self,
 		"--entrypoint /bin/sh " + r.u.self + " /usr/local/bin/recipe.sh update",
 	} {

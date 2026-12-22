@@ -2,7 +2,8 @@
 // host with Docker access. It updates or removes the connector when the console
 // asks, and nothing else.
 //
-// It takes no input from the network (its container has none). The connector
+// It takes no input from the network (its container has none; a throwaway one
+// reads release signatures). The connector
 // writes a request into the shared hostctl volume (tunnel.HostRequest); the
 // updater reads it, and the most a request can choose is an action and a
 // release version. Image names and the commands run are fixed in this image:
@@ -17,14 +18,16 @@
 // An update:
 //  1. pulls every image of the requested version first; nothing changes if any
 //     pull fails,
-//  2. tags the images the host runs now as :rollback,
-//  3. runs recipe.sh from the NEW updater image in a one-shot container, which
+//  2. checks each one's release signature (signature.go) and from here on names
+//     it by the signed digest; nothing changes if any check fails,
+//  3. tags the images the host runs now as :rollback,
+//  4. runs recipe.sh from the NEW updater image in a one-shot container, which
 //     recreates the connector, guacd, the isolated browser and, last, this
 //     updater,
-//  4. waits for the new connector to say the data-plane took its tunnel
+//  5. waits for the new connector to say the data-plane took its tunnel
 //     (tunnel.ConnectorMark); whichever updater is alive by then (usually the
 //     new one) does the waiting,
-//  5. runs the recipe again with the :rollback images if that does not happen
+//  6. runs the recipe again with the :rollback images if that does not happen
 //     within applyTimeout.
 package main
 
@@ -90,6 +93,9 @@ type updater struct {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == verifyCommand {
+		os.Exit(verifyMain(os.Args[2:], os.Stdout))
+	}
 	log.SetFlags(log.LstdFlags | log.LUTC)
 	u := &updater{dir: envOr("HOSTCTL_DIR", "/hostctl"), docker: envOr("DOCKER_BIN", "docker"), now: time.Now}
 	u.self = u.selfImage()
@@ -248,7 +254,7 @@ func (u *updater) launch(runner, action string, env map[string]string) error {
 		return fmt.Errorf("another run is still going")
 	}
 	_, _ = u.run(30*time.Second, "rm", "-f", runnerName)
-	args := []string{"run", "-d", "--rm", "--name", runnerName, "--network", "none", "-v", dockerSock + ":" + dockerSock}
+	args := []string{"run", "-d", "--rm", "--pull=never", "--name", runnerName, "--network", "none", "-v", dockerSock + ":" + dockerSock}
 	for k, v := range env {
 		args = append(args, "-e", k+"="+v)
 	}
@@ -324,7 +330,7 @@ func (u *updater) start(req tunnel.HostRequest) {
 			"CONNECTOR_IMAGE": image("connector", "latest"),
 			"GUACD_IMAGE":     image("guacd", "latest"),
 			"KASM_IMAGE":      image("kasm-browser", "latest"),
-			"UPDATER_IMAGE":   u.self,
+			"UPDATER_IMAGE":   byTag(u.self), // the recipe finds its other versions by name
 			"KEEP_DATA":       "0",
 		}
 		if req.KeepData {
@@ -387,6 +393,16 @@ func (u *updater) start(req tunnel.HostRequest) {
 				return
 			}
 		}
+	}
+	st.Detail = "checking the release signatures of " + req.Version
+	u.setStatus(st)
+	for key, img := range targets {
+		signed, err := u.verified(img, req.Version)
+		if err != nil {
+			fail("the release signature of " + img + " could not be verified; nothing was changed: " + err.Error())
+			return
+		}
+		targets[key] = signed
 	}
 	for _, m := range managed {
 		id, err := u.run(10*time.Second, "inspect", "-f", "{{.Image}}", m.container)
@@ -452,9 +468,9 @@ func (u *updater) verify(req tunnel.HostRequest, st tunnel.HostActionStatus) {
 		return
 	}
 	env := map[string]string{
-		"CONNECTOR_IMAGE": image("connector", "rollback"),
-		"GUACD_IMAGE":     image("guacd", "rollback"),
-		"KASM_IMAGE":      image("kasm-browser", "rollback"),
+		"CONNECTOR_IMAGE": u.keptImage("connector"),
+		"GUACD_IMAGE":     u.keptImage("guacd"),
+		"KASM_IMAGE":      u.keptImage("kasm-browser"),
 		"UPDATER_IMAGE":   u.self,
 	}
 	for k, v := range facts {
@@ -479,7 +495,7 @@ func (u *updater) removeOldVersions(current, previous string) {
 	if err != nil {
 		return
 	}
-	keep := map[string]bool{current: true, u.self: true}
+	keep := map[string]bool{current: true, byTag(u.self): true}
 	if previous != "" {
 		keep[previous] = true
 	}

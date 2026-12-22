@@ -22,8 +22,8 @@ covered by a signed `SHA256SUMS`.
    - for the connector archives, `SHA256SUMS.sigstore.json`.
 
 Tools run from images pinned by digest: Syft 1.57.2, Grype 0.122.1, cosign 3.1.6. No
-transparency log or certificate authority is used. The repository is private, so signatures
-are checked against the published key only (`--insecure-ignore-tlog=true`).
+transparency log or certificate authority is used: signatures are checked against the
+published key only (`--insecure-ignore-tlog=true`).
 
 ## The key
 - **Public key:** [release-keys/cosign.pub](release-keys/cosign.pub). SHA-256 of the file:
@@ -34,9 +34,30 @@ are checked against the published key only (`--insecure-ignore-tlog=true`).
   - the host's encrypted off-site backup (`/root/captivo-image-signing/access`).
 
   The password is kept only by the owner.
-- **Rotation:** generate a new pair (`cosign generate-key-pair`) and replace both secrets.
-  Then commit the new `cosign.pub` and publish its digest in the customer docs. Images
-  signed earlier keep verifying against the old key only.
+- **Rotation:** updaters on connector hosts accept only the keys built into them, so a new
+  key is announced before it is used:
+  1. generate a new pair (`cosign generate-key-pair`) and add its public key below the old
+     one in `docs/release-keys/cosign.pub` and `updater/cosign.pub` (the same file; a test
+     compares them);
+  2. publish at least one release with both keys in it, still signed with the old key, and
+     let connectors update to it;
+  3. replace both secrets, take the old key out of the two files, and publish the new
+     file's digest in the customer docs.
+
+  A connector that skipped the release of step 2 can't check a later one: it is updated once
+  with the console's command. If the old key is lost or no longer trusted, every connector is.
+  `cosign verify` reads one key per file: while two are listed, customers use the one that
+  signed the release. Images signed earlier keep verifying against the old key only.
+
+## The updater on a connector host
+Before **Update now** touches a container, the updater (`updater/signature.go`) checks every
+image of the new version, and refuses the update if any check fails. It relies on what the
+release publishes, so these must stay as they are:
+- the signed `cyclonedx` attestation of each image, made on `ghcr.io/captivo-io/<image>` by
+  digest: its subject says which image the digest is;
+- the `org.opencontainers.image.version` label, which says which version it is;
+- both stored beside the image as cosign 3 does (a Sigstore bundle, found through the
+  registry's referrers or the `sha256-<digest>` tag), before the version tag is added.
 
 ## Verifying (customers and operators)
 With Docker installed:

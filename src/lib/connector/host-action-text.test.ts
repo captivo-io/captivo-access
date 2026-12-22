@@ -16,6 +16,11 @@ describe("update band text", () => {
     expect(hostActionText(st(), t0 + 60_000)).toBe("Updating to 2.92.2: downloading.");
   });
 
+  it("says when the signatures are being checked, and why an update stopped there", () => {
+    expect(hostActionText(st({ detail: "checking the release signatures of 2.92.2" }), t0)).toBe("Updating to 2.92.2: checking the release signatures.");
+    expect(hostActionText(st({ state: "failed", detail: "the release signature of x could not be verified; nothing was changed: it has no release signature" }), t0)).toContain("nothing was changed");
+  });
+
   it("says so when a download has not moved for a long time, instead of downloading forever", () => {
     const text = hostActionText(st(), t0 + 80 * 60_000);
     expect(text).toContain("No progress for 1 h 20 min: the updater on the host may have stopped.");

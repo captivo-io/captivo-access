@@ -19,7 +19,8 @@ const STATE_TEXT: Record<string, (v: string, s: HostActionStatus) => string> = {
   waiting_idle: (v) => `Update to ${v} waits until nobody is connected.`,
   preparing: (v, s) => {
     const m = /^downloading \S+: (\S+) \((\d+)\/(\d+)\)$/.exec(s.detail ?? "");
-    return m ? `Updating to ${v}: downloading ${m[1]} (${m[2]} of ${m[3]}).` : `Updating to ${v}: downloading.`;
+    if (m) return `Updating to ${v}: downloading ${m[1]} (${m[2]} of ${m[3]}).`;
+    return s.detail?.startsWith("checking ") ? `Updating to ${v}: checking the release signatures.` : `Updating to ${v}: downloading.`;
   },
   applying: (v) => `Updating to ${v}: replacing the containers and waiting for the new version to connect.`,
   rolling_back: (v, s) => `${v} did not connect; going back to ${s.from || "the previous version"}.`,
