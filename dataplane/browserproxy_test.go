@@ -1279,3 +1279,12 @@ func TestBrowserProxyAgentTokenIsWhoTheRequestIs(t *testing.T) {
 		}
 	}
 }
+
+// The audit log names the address the front proxy saw, not one the client wrote.
+func TestAuditEventNamesTheTrustedAddress(t *testing.T) {
+	r := httptest.NewRequest("GET", "http://x/", nil)
+	r.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.9")
+	if got := auditEvent("ALLOW", "ok", "u", "s", "h", r, 200, 0).ClientIP; got != "198.51.100.9" {
+		t.Fatalf("logged %s", got)
+	}
+}

@@ -77,7 +77,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		elev = conn.Elevate.request(conn.Hostname, conn.Port, conn.Username, picked.ElevateSealed, conn.SSHHostKey)
 	}
 	log.Printf("guac-tunnel site=%s user=%s: descriptor ok protocol=%s target=%s:%s guacd=%s connector=%s", siteID, userID, conn.Protocol, conn.Hostname, conn.Port, guacdAddr, connectorID)
-	ft := newFTObserver(userID, siteID, conn.Hostname, firstHop(r.Header.Get("X-Forwarded-For")), r.UserAgent())
+	ft := newFTObserver(userID, siteID, conn.Hostname, clientIP, r.UserAgent())
 	sess := reg.Get(connectorID)
 	if sess == nil {
 		log.Printf("guac-tunnel site=%s: connector %s offline", siteID, connectorID)

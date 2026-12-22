@@ -1202,18 +1202,9 @@ func auditEvent(decision, reason, userID, siteID, host string, r *http.Request, 
 		BytesOut:  bytes,
 		Decision:  decision,
 		Reason:    reason,
-		ClientIP:  firstHop(r.Header.Get("X-Forwarded-For")),
+		ClientIP:  trustedClientIP(r),
 		UserAgent: r.UserAgent(),
 	}
-}
-
-// firstHop returns the first (left-most, i.e. original client) address in a
-// comma-separated X-Forwarded-For header value, trimmed of whitespace.
-func firstHop(xff string) string {
-	if i := strings.IndexByte(xff, ','); i >= 0 {
-		xff = xff[:i]
-	}
-	return strings.TrimSpace(xff)
 }
 
 // accessLog emits one structured line per proxied request. log's default

@@ -222,7 +222,7 @@ func webTransferEvent(upload, allowed bool, f webFile, userID, siteID, host stri
 		BytesOut:  f.size,
 		Decision:  decision,
 		Reason:    reason,
-		ClientIP:  firstHop(r.Header.Get("X-Forwarded-For")),
+		ClientIP:  trustedClientIP(r),
 		UserAgent: r.UserAgent(),
 	}
 }
