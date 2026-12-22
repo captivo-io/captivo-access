@@ -2,15 +2,12 @@ package main
 
 import (
 	"bufio"
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -468,19 +465,15 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		}()
 	}
 
-	target, _ := url.Parse("http://" + backendAddr)
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = &http.Transport{
-		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
-			c, e := dialGuacd(sess, backendAddr) // relay to KasmVNC through the connector
-			if e == nil {
-				connMu.Lock()
-				backendConn = c
-				connMu.Unlock()
-			}
-			return c, e
-		},
-	}
+	proxy := newKasmProxy(backendAddr, func() (net.Conn, error) {
+		c, e := dialGuacd(sess, backendAddr) // relay to KasmVNC through the connector
+		if e == nil {
+			connMu.Lock()
+			backendConn = c
+			connMu.Unlock()
+		}
+		return c, e
+	})
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/kasm-tunnel")
 	if r.URL.Path == "" {
 		r.URL.Path = "/"
@@ -489,13 +482,14 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	proxy.ServeHTTP(w, r)
 }
 
-// setKasmVNCAuth prepares a request for KasmVNC. Whatever Authorization the
-// browser sent is dropped; a request for a session's own display (its RFB
+// setKasmVNCAuth prepares a request for KasmVNC. Whatever Authorization and
+// cookies the browser sent are dropped: they are the console's; a request for a session's own display (its RFB
 // websocket) carries that session's password, which only the broker and this
 // data-plane know -- neither the vendor nor a page in another isolated session
 // can attach to it. The hub's static web client needs none.
 func setKasmVNCAuth(r *http.Request, toSession bool, vncAuth string) {
 	r.Header.Del("Authorization")
+	r.Header.Del("Cookie")
 	if toSession && vncAuth != "" {
 		r.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(vncAuth)))
 	}

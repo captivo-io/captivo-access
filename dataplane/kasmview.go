@@ -1,11 +1,8 @@
 package main
 
 import (
-	"context"
 	"net"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strings"
 )
 
@@ -59,13 +56,7 @@ func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 		_, done := ls.watch(r.Context(), watcher{id: viewerUserID})
 		defer done()
 	}
-	target, _ := url.Parse("http://" + backendAddr)
-	proxy := httputil.NewSingleHostReverseProxy(target)
-	proxy.Transport = &http.Transport{
-		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
-			return dialGuacd(sess, backendAddr) // relay through the connector
-		},
-	}
+	proxy := newKasmProxy(backendAddr, func() (net.Conn, error) { return dialGuacd(sess, backendAddr) }) // relay through the connector
 	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/kasm-view")
 	if r.URL.Path == "" {
 		r.URL.Path = "/"
