@@ -182,7 +182,7 @@ export function ProfilesView({ workspace, profiles, lists }: { workspace: string
           <div>
             <span className="pr-gt"><span className="pr-tag ok">EXACT</span>Commands that arrive whole</span>
             <span className="pr-chips"><span className="pr-chip">SSH command</span><span className="pr-chip">kubectl exec</span><span className="pr-chip">Redis</span><span className="pr-chip">MongoDB</span></span>
-            <span className="pr-gd">Captivo sees the full command and matches it exactly against the list.</span>
+            <span className="pr-gd">Captivo sees the full command and checks it before it runs. An allow list is exact; a block list of shell commands is still a guardrail.</span>
           </div>
           <div>
             <span className="pr-gt"><span className="pr-tag warn">GUARDRAIL</span>Interactive shells</span>
@@ -286,7 +286,7 @@ function ListDialog({ list, onClose, onSaved }: { list: ListRow | null; onClose:
           <textarea className="textarea mono" rows={6} value={entries} onChange={(e) => setEntries(e.target.value)} spellCheck={false}
             placeholder={mode === "allow" ? "ls\nuptime\nsystemctl status *\ncat /var/log/*" : "rm\nmkfs\nshutdown\nsystemctl stop *"} />
           <span className="rq-hint">One command per line.</span></label>
-        <p className="rq-hint">A plain word names a command whatever its arguments (<span className="mono">rm</span>). Anything with a space or a <span className="mono">*</span> is matched against the whole command (<span className="mono">systemctl stop *</span>). Names are not case sensitive. In a block list, every word of a line is looked at, so <span className="mono">sudo rm</span> and <span className="mono">sh -c &apos;rm …&apos;</span> are caught too.</p>
+        <p className="rq-hint">A plain word names a command whatever its arguments (<span className="mono">rm</span>). Anything with a space or a <span className="mono">*</span> is matched against the whole command (<span className="mono">systemctl stop *</span>). Names are not case sensitive. In a block list, every word of a line is looked at, so <span className="mono">sudo rm</span> and <span className="mono">sh -c &apos;rm …&apos;</span> are caught too. In an allow list, a program outside the system directories is listed by its full path; variables set for a command and file redirections are refused unless an entry contains them.</p>
         <label className="rq-sec"><span className="rq-label"><span>Note <span className="t-muted">(optional)</span></span></span>
           <input className="input" value={description} maxLength={200} onChange={(e) => setDescription(e.target.value)} /></label>
         <div className="rq-foot">

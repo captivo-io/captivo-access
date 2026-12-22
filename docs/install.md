@@ -127,7 +127,7 @@ Now edit `.env`. Every variable, with an example value:
 |---|---|---|
 | `ACCESS_DOMAIN` | `access.acme.com` | The base domain everything is served under. |
 | `COOKIE_DOMAIN` | `.access.acme.com` | **Leading dot** — lets the login cookie from the Manager also work on every `<app>.access.acme.com`. Get this wrong and vendors log in but bounce back to login on the app. |
-| `MANAGER_PUBLIC_URL` | `https://manager.access.acme.com` | The Manager's public URL (used for login redirects and the console's "Custom domain" page). |
+| `MANAGER_PUBLIC_URL` | `https://manager.access.acme.com` | The Manager's public URL: the exact address (scheme, host and port) people open the console at. Sign-in, saving and browser sessions are accepted from this address only, also behind your own reverse proxy. |
 | `WEBAUTHN_RP_ID` | `access.acme.com` | Passkey Relying-Party ID. Use the **bare** `ACCESS_DOMAIN` (not `manager.`), so passkeys are valid across the whole domain. Must match the host the browser uses, or passkey setup/login fails. |
 | `POSTGRES_PASSWORD` | `<openssl rand -hex 32>` | Database password. |
 | `SESSION_SECRET` | `<openssl rand -hex 32>` | Signs session tokens. |
@@ -548,6 +548,7 @@ shows *The updater can't reach Docker*; use the command there too.
 | Symptom | Likely cause | Fix |
 |---|---|---|
 | Passkey setup/login fails ("Something went wrong") at `/setup` | `WEBAUTHN_RP_ID` doesn't match the host in the browser | Set `WEBAUTHN_RP_ID=access.acme.com` (the bare access domain), restart the manager, retry. It must be equal to, or a parent of, the host you actually open. |
+| Passkey sign-in or saving fails with `cross_site`, or a browser session doesn't open | The console is open at another address than `MANAGER_PUBLIC_URL` | Open the console at that address, or correct `MANAGER_PUBLIC_URL` in `.env` (scheme, host and port as in the address bar) and run `docker compose up -d`. |
 | An app hostname shows a TLS/certificate error | Wildcard `*.access` A record missing, or the hostname isn't a configured Resource | Run **Custom domain → Verify DNS** in the console. Confirm the Resource exists (Caddy only issues certs for real Resources). Fresh DNS can take a few minutes. |
 | New connector stays **Offline** | Wrong `DATAPLANE_URL` (must be `wss://connect.…`, not `ws://`), or the machine can't reach the internet outbound | Re-copy the exact command from the console; verify the connector host can reach `connect.access.acme.com:443` outbound; check `docker logs access-connector`. |
 | Opening an app returns **502** | Connector can't reach the Resource's internal address, or `ALLOWED_TARGETS` blocks it | Check the internal address is what the *connector* can reach (`http://10.0.5.20:8080`); if `ALLOWED_TARGETS` is set, ensure the target is inside it; confirm the app is up from the connector's host. |

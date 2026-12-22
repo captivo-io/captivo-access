@@ -170,7 +170,8 @@ Shipped and working today:
 - **Roles** — five fixed roles (`ADMIN`, `OPERATOR`, `AUDITOR`, `STAFF`,
   `VENDOR`) drive a capability layer across the console and APIs.
 - **Custom domains** — publish a Resource on its own hostname with automatic TLS
-  (Caddy On-Demand), configured from the console.
+  (Caddy On-Demand), configured from the console. The console's own address, and
+  on the hosted service any name under its domains, is reserved.
 - **WebSocket passthrough** — the proxy relays WebSocket upgrades transparently,
   so WS/streaming internal apps (e.g. a Proxmox noVNC console) work end-to-end.
 - **Session recording, stored on your side** — on by default (disable with
@@ -391,7 +392,9 @@ On-Demand default that needs no per-resource setup).
 If a passkey user ever loses every registered passkey, `/recover` accepts
 their email plus a TOTP code (set up in advance) and lets them register a
 new one; every failure path returns the same generic error, so the response
-never reveals whether an email exists or which check failed.
+never reveals whether an email exists or which check failed. One account takes
+five attempts in 15 minutes, whatever address they come from; after that the
+answer is "too many attempts", for unknown emails too.
 
 #### Passkeys are bound to the domain
 

@@ -1250,6 +1250,15 @@ deleted, unless it holds another workspace's sign-in, which moves when that
 workspace is opened. A custom-domain app (an address outside the workspace's
 domain) does not receive the cookie, as before.
 
+**Where the console accepts changes from.** Signing in with a passkey, saving
+anything and opening a browser session are accepted only from the console's own
+address: `MANAGER_PUBLIC_URL` when self-hosted, the workspace's
+`https://<slug>.<CONSOLE_DOMAIN>` (or the platform console's address) on Cloud. A
+console opened at another address (an IP, a second host name) shows pages but
+answers a change with `403 cross_site`. Endpoints that machines call with their
+own credentials (connectors, agent tokens, the mobile app, scheduled jobs,
+back-channel logout) are not affected.
+
 **Signing in from an app address.** A signed-out visitor of a workspace's app
 host is sent by the data plane to that workspace's own console,
 `https://<slug>.<CONSOLE_DOMAIN>/login?returnTo=<the app address>` (the manager's
@@ -1373,7 +1382,10 @@ flowchart LR
 - **File transfer follows the resource's file transfer setting**: SFTP is read
   packet by packet, so downloads, uploads and changes (remove, rename, mkdir) are
   allowed or refused one by one, and every transfer is in the audit log with its
-  path and size; legacy `scp` and `rsync` are allowed or refused as a whole.
+  path and size. Each open, read, write and extension request is judged on its
+  own: with uploads only, a file opened for writing can't be read back; with
+  downloads only, nothing that changes the server passes. SFTP version 3 is
+  spoken, as OpenSSH does. `scp` and `rsync` are allowed or refused as a whole.
 - **Refused:** port forwarding (`-L`, `-R`, `-D`), agent and X11 forwarding, since
   they can't be recorded. VS Code Remote-SSH needs port forwarding, so it works
   only on resources that aren't recorded.
@@ -1384,7 +1396,9 @@ flowchart LR
   full-screen program such as vim drawn on top). An admin with configure rights
   can **Take control** and type into the terminal on screen; the user's typing is
   dropped meanwhile (not kept for later), and leaving the view gives control
-  back. The admin's commands are in the keystroke log marked as theirs. The user
+  back. Commands (`ssh host cmd`), file transfers and what a script sends are
+  held instead: they wait, the user is told why, and they go on when the user may
+  act again. The admin's commands are in the keystroke log marked as theirs. The user
   gets a line in their terminal saying an admin is watching (once a minute at
   most), when control is taken and when it comes back, and an admin's message
   arrives the same way; while a full-screen program
@@ -1410,6 +1424,32 @@ flowchart LR
   port 2222 reachable on the console's host. Self-hosted installs publish it from
   the data-plane (`SSH_PUBLIC_PORT` changes the published port, `SSH_PUBLIC_HOST`
   the name in the command, `SSH_ADDR=off` turns the jump host off).
+
+### Command lists (which commands may run)
+
+A resource can follow a **command list** (Infrastructure → Profiles & lists): an
+**allow** list runs only the commands it names, a **block** list everything but
+those. It applies to SSH, `kubectl exec`, Redis and MongoDB resources.
+
+- **Entries.** One word names a command whatever its arguments (`ls`); an entry
+  with a space or a `*` is matched against the whole command
+  (`systemctl status *`).
+- **An allow list runs only what it can be sure of.** Every command of a line has
+  to be listed. A listed name means that command as found by the server, or by its
+  path in a system directory (`/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`,
+  `/usr/local/bin`, `/usr/local/sbin`); a program anywhere else is listed by its
+  full path (`/opt/app/report`). Refused, unless an entry spells the whole
+  command out: a variable set for a command (`LANG=C ls`) and a wrapper option
+  Captivo does not know. Common ones are known: `sudo -n`, `sudo -u <user>`,
+  `env`, `nohup`, `time`, `nice`. A file redirection needs an entry that contains
+  it (`echo * >> /var/log/notes`); `2>&1` and `/dev/null` are always fine.
+  Command substitution can't be checked and is refused.
+- **A block list is a guardrail.** It catches the commands it names, but a shell
+  has many ways to write a command. Give the account only the rights it needs on
+  the server, and use an allow list where the choice of commands matters.
+- **A typed shell line** is checked as it is typed, before the shell expands
+  aliases, history and scripts, so there either kind of list is a guardrail. A
+  command sent whole (`ssh host cmd`, `kubectl exec -- cmd`) is checked whole.
 
 ## Database resources (your own client, every query logged)
 
@@ -1455,7 +1495,8 @@ flowchart LR
   flood the Sessions page.
 - **The query log.** With the resource's **Query log** on (the recording toggle,
   on by default for a new database resource), the proxy reads each statement
-  and stores it with its time, duration, row count and error, on the connector
+  and stores it with its time, duration, row count and error (a statement whose
+  answer never came, or can't be followed, is there without its result), on the connector
   that carried the session, next to keystroke timelines (so recording search
   finds statements by their text). Results and bind parameter values are never
   stored; password literals (`PASSWORD '...'`, MySQL's `IDENTIFIED BY '...'`,
@@ -1518,8 +1559,10 @@ flowchart LR
   `PSYNC`, `REPLICAOF`, `SLAVEOF`, `FAILOVER`, `ACL` except `WHOAMI` and `CAT`,
   `CLIENT REPLY`) is refused by the proxy and never reaches the server
   (`CONFIG GET requirepass` would show the saved password). After
-  `SUBSCRIBE` the replies no longer pair with commands, so logging stops for
-  that connection (the session's feed says so). The resource's database number
+  `SUBSCRIBE` the replies no longer pair with commands, so from there on commands
+  are logged as they are sent, without their result (the session's feed says
+  so). A command typed without RESP framing (telnet) is read by the server's own
+  quoting rules and passed on as a normal command. The resource's database number
   is selected at sign-in; a client can `SELECT` another one, so the account's
   ACL decides what it reaches. Redis passwords can be rotated (see Password rotation).
 - **MongoDB specifics.** A driver signs in with `authMechanism=PLAIN` and
@@ -1534,8 +1577,9 @@ flowchart LR
   stay out. `drop`, `dropDatabase` and `dropIndexes` are marked for review.
   Signing in again, managing users and roles, `shutdown`, `setParameter`,
   `getCmdLineOpts` and replica set administration are refused by the proxy.
-  Compressed messages and the legacy opcodes (except the first `isMaster`) are
-  not relayed. MongoDB passwords can be rotated (see Password rotation).
+  Compressed messages and the legacy opcodes are not relayed, except a driver's
+  handshake (`hello`, `isMaster`): queries need `OP_MSG`, which every driver has
+  used since MongoDB 3.6. A message whose command can't be read is refused. MongoDB passwords can be rotated (see Password rotation).
 - **Requirements:** a connector on 2.46.0 or later (2.51.0 for MySQL, 2.56.0
   for SQL Server, 2.64.0 for Redis and MongoDB; it signs in), the database's
   `host:port` in the connector's `ALLOWED_TARGETS` if that is set, and port
@@ -1656,7 +1700,8 @@ while that moderator watches.
   watch as soon as it runs.
 - **While it runs.** The data plane (`dataplane/moderation.go`) passes the
   user's input only while the moderator has a view of the session open. Without
-  one, keys, pointer, clipboard and file transfer are held (protocol liveness
+  one, keys, pointer, clipboard and file transfer, and in native SSH commands and
+  SFTP too, are held (protocol liveness
   still passes, so the connection stays), the user's page says so with a
   countdown, and after 2 minutes the session ends (`session_end_policy
   moderator_left`). Another admin or operator can **Moderate** a session whose
@@ -1845,6 +1890,9 @@ flowchart TD
     class PX ok;
 ```
 
+- **The viewer gets no cookies.** The isolated browser's web client is served
+  through the connector: the browser's cookies are not passed to it, it can't set
+  any, and a content security policy keeps the page to the console's host.
 - **Nothing lands locally.** The app renders inside the server-side browser; the
   vendor only ever receives a pixel stream, so no page content, cookies, or
   downloaded files reach their machine unless **file transfer** is explicitly
