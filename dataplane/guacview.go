@@ -138,7 +138,8 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 				errc <- rerr
 				return
 			}
-			if !viewerMayForward(instructionOpcode(data), ls.viewerInputAllowed(viewerUserID)) {
+			data = viewerMessage(data, ls.viewerInputAllowed(viewerUserID))
+			if len(data) == 0 {
 				continue
 			}
 			if _, werr := guac.Write(data); werr != nil {

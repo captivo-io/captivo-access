@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -173,32 +174,112 @@ func buildConnect(argNames []string, c GuacConn) []byte {
 	return encodeInstruction(elems...)
 }
 
-// instructionOpcode returns the opcode of one raw Guacamole instruction, or "" when
-// it cannot be read. The length prefix counts RUNES, not bytes.
-func instructionOpcode(raw []byte) string {
-	dot := bytes.IndexByte(raw, '.')
-	if dot <= 0 {
-		return ""
+// guacInst is one instruction of a browser message; raw is its exact bytes.
+type guacInst struct {
+	op   string
+	args []string
+	raw  []byte
+}
+
+var errGuacMessage = errors.New("malformed Guacamole message")
+
+// splitInstructions reads a browser message into its instructions. A client may
+// send several in one message, and every rule about what may reach guacd is
+// about single instructions, so this is where a message is taken apart.
+//
+// It accepts only what this code and guacd read the same way: whole instructions
+// with plain decimal lengths (counted in characters), valid UTF-8, no NUL (guacd
+// would end the string there), and key events written as guacamole-common-js
+// writes them. Anything else is an error, and none of the message may be used.
+func splitInstructions(msg []byte) ([]guacInst, error) {
+	if !utf8.Valid(msg) || bytes.IndexByte(msg, 0) >= 0 {
+		return nil, errGuacMessage
 	}
-	n, err := strconv.Atoi(string(raw[:dot]))
-	if err != nil || n <= 0 {
-		return ""
-	}
-	s := string(raw[dot+1:])
-	runes := 0
-	for idx := range s {
-		if runes == n {
-			// A well-formed element is followed by a separator. Without this check a
-			// malformed instruction yields a bogus opcode -- and a bogus opcode that
-			// happened to read as "sync" would pass the viewer gate.
-			if s[idx] == ',' || s[idx] == ';' {
-				return s[:idx]
+	var out []guacInst
+	for len(msg) > 0 {
+		var elems []string
+		rest := msg
+		for {
+			dot := bytes.IndexByte(rest, '.')
+			if dot <= 0 || dot > 9 {
+				return nil, errGuacMessage
 			}
-			return ""
+			n, ok := plainInt(string(rest[:dot]))
+			if !ok {
+				return nil, errGuacMessage
+			}
+			rest = rest[dot+1:]
+			end := 0
+			for ; n > 0 && end < len(rest); n-- {
+				_, size := utf8.DecodeRune(rest[end:])
+				end += size
+			}
+			if n > 0 || end == len(rest) {
+				return nil, errGuacMessage
+			}
+			elems = append(elems, string(rest[:end]))
+			sep := rest[end]
+			rest = rest[end+1:]
+			if sep == ';' {
+				break
+			}
+			if sep != ',' {
+				return nil, errGuacMessage
+			}
 		}
-		runes++
+		in := guacInst{op: elems[0], args: elems[1:], raw: msg[:len(msg)-len(rest)]}
+		if in.op == "key" && !validKey(in.args) {
+			return nil, errGuacMessage
+		}
+		out = append(out, in)
+		msg = rest
 	}
-	return ""
+	return out, nil
+}
+
+// plainInt reads digits only, up to nine of them: no sign, space or overflow
+// that another reader might take differently.
+func plainInt(s string) (int, bool) {
+	if s == "" || len(s) > 9 || strings.Trim(s, "0123456789") != "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil
+}
+
+// validKey: key,<keysym>,<0|1>.
+func validKey(args []string) bool {
+	if len(args) != 2 || (args[1] != "0" && args[1] != "1") {
+		return false
+	}
+	_, ok := plainInt(args[0])
+	return ok
+}
+
+// forwardable is what of a browser message may go on: the instructions keep
+// accepts, or nothing at all when the message cannot be read.
+func forwardable(msg []byte, keep func(op string) bool) []byte {
+	insts, err := splitInstructions(msg)
+	if err != nil {
+		return nil
+	}
+	var out []byte
+	for _, in := range insts {
+		if keep(in.op) {
+			out = append(out, in.raw...)
+		}
+	}
+	return out
+}
+
+// vendorMessage is what of a message from the session's user reaches guacd.
+func vendorMessage(msg []byte, inputAllowed bool) []byte {
+	return forwardable(msg, func(op string) bool { return vendorMayForward(op, inputAllowed) })
+}
+
+// viewerMessage is what of a message from a viewer reaches guacd.
+func viewerMessage(msg []byte, hasControl bool) []byte {
+	return forwardable(msg, func(op string) bool { return viewerMayForward(op, hasControl) })
 }
 
 // viewerUpstreamAlways are the instructions a WATCHING viewer must still be able to

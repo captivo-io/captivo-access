@@ -112,3 +112,22 @@ func TestBrowserSSHGatePassesOtherInstructionsUntouched(t *testing.T) {
 		}
 	}
 }
+
+// Keys count wherever in a message they are, and pipes are text streams like the clipboard.
+func TestBrowserSSHGateReadsWholeMessages(t *testing.T) {
+	k := newGuacCmdGate(deny("rm"))
+	msg := "3.nop;" + string(keyMsg('r', true)) + string(keyMsg('m', true)) + "4.sync,1.1;" + string(keyMsg(ksReturn, true))
+	out, notes := k.process([]byte(msg))
+	if strings.Contains(string(out), string(keyMsg(ksReturn, true))) || len(notes) != 1 {
+		t.Fatalf("a refused line in a mixed message: %q %v", out, notes)
+	}
+	if !strings.HasPrefix(string(out), "3.nop;") || !strings.Contains(string(out), "4.sync,1.1;") {
+		t.Fatalf("the other instructions are gone: %q", out)
+	}
+	if out, notes = k.process(encodeInstruction("pipe", "3", "text/plain", "STDIN")); len(out) != 0 || len(notes) != 1 {
+		t.Fatalf("pipe: %q %v", out, notes)
+	}
+	if out, _ = k.process([]byte("3.nop;3.ke")); len(out) != 0 {
+		t.Fatalf("part of an unreadable message: %q", out)
+	}
+}

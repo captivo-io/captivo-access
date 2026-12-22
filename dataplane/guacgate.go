@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"strconv"
 	"sync"
@@ -14,8 +13,8 @@ import (
 // the typed line, not a boundary). When Enter would run a refused line the Enter is swallowed and
 // Ctrl-C is sent in its place.
 //
-// Pasting is turned off while a list is active: a paste arrives as a clipboard stream the
-// gate cannot read as keys, and a pasted newline would run a line unseen.
+// Pasting is turned off while a list is active: a paste arrives as a clipboard (or pipe)
+// stream the gate cannot read as keys, and a pasted newline would run a line unseen.
 type guacCmdGate struct {
 	mu        sync.Mutex
 	g         *cmdGate
@@ -112,23 +111,18 @@ func ctrlC() []byte {
 
 // process takes one browser message and returns what to forward to guacd, and the notices to show.
 func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
-	switch op := instructionOpcode(raw); op {
-	case "key", "clipboard", "blob", "end":
-	default:
-		return raw, nil
+	insts, err := splitInstructions(raw)
+	if err != nil {
+		return nil, nil
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	var out bytes.Buffer
 	var notices []string
-	br := bufio.NewReader(bytes.NewReader(raw))
-	for {
-		op, args, err := parseInstruction(br)
-		if err != nil {
-			break
-		}
+	for _, in := range insts {
+		op, args := in.op, in.args
 		switch {
-		case op == "clipboard" && len(args) >= 1:
+		case (op == "clipboard" || op == "pipe") && len(args) >= 1:
 			k.dropped[args[0]] = true
 			notices = append(notices, "pasting is off while this resource has a command list")
 			continue
@@ -137,8 +131,8 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 				delete(k.dropped, args[0])
 			}
 			continue
-		case op != "key" || len(args) < 2:
-			out.Write(encodeInstruction(append([]string{op}, args...)...))
+		case op != "key":
+			out.Write(in.raw)
 			continue
 		}
 		keysym, _ := strconv.Atoi(args[0])

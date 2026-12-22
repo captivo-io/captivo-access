@@ -271,8 +271,10 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				errc <- rerr
 				return
 			}
-			if !vendorMayForward(instructionOpcode(data), ls.vendorInputAllowed()) {
-				continue // someone else holds control, or no moderator watches: drop the user's input
+			// Someone else holds control, or no moderator watches: the user's input is dropped.
+			data = vendorMessage(data, ls.vendorInputAllowed())
+			if len(data) == 0 {
+				continue
 			}
 			ls.touch(data, time.Now())
 			up := ft.observe(dirUpload, data)
