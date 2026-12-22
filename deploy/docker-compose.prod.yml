@@ -114,6 +114,8 @@ services:
       # Isolated browser (RBI). On by default; set to 0 to hide the "Isolated
       # browser" Resource type. The connector already bundles KasmVNC.
       ISOLATED_ENABLED: ${ISOLATED_ENABLED:-}
+      # Serve the isolated browser's page on view.<ACCESS_DOMAIN>. Off by default.
+      ISOLATED_VIEWER_HOST: ${ISOLATED_VIEWER_HOST:-}
       # Credential vault. On by default; set to 0 to disable per-Resource
       # RDP/SSH/VNC credential storage (injected server-side, never shown to the vendor).
       # Required for remote-session logins.

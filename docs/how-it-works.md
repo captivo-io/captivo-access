@@ -1911,6 +1911,16 @@ flowchart TD
 - **The viewer gets no cookies.** The isolated browser's web client is served
   through the connector: the browser's cookies are not passed to it, it can't set
   any, and a content security policy keeps the page to the console's host.
+- **The page can have a host name of its own.** With `ISOLATED_VIEWER_HOST` on,
+  it is served on `view.<ACCESS_DOMAIN>` (Cloud: `view.<workspace host>`) and on
+  no other host, so it is another origin than the console. The console asks the
+  manager for an address that works once and for 30 seconds; the data plane
+  exchanges it for a cookie of that host and that one page, and does not use the
+  console's own cookie there. The sign-in is still checked on every request.
+  Only the console may frame the page, and the two talk in messages that name
+  both origins (`dataplane/viewerhost.go`, `src/lib/isolated/viewer.ts`). The
+  name is reserved: no resource can take it. Off by default; how to turn it on is
+  in [`deploy/README.md`](../deploy/README.md#isolated-browser-on-its-own-host-name).
 - **Nothing lands locally.** The app renders inside the server-side browser; the
   vendor only ever receives a pixel stream, so no page content, cookies, or
   downloaded files reach their machine unless **file transfer** is explicitly

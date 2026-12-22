@@ -316,6 +316,33 @@ Admins can watch an in-progress remote-desktop session live at `/admin/live` and
 take control; guacd's own logs appear on the connector's detail page ("Gateway
 logs") for troubleshooting connection or authentication failures.
 
+## Isolated browser on its own host name
+
+The page of an isolated browser session comes from the connector's network. By
+default the console's host serves it. With `ISOLATED_VIEWER_HOST=1` in `.env` it
+is served on `view.<ACCESS_DOMAIN>` instead: another origin than the console,
+where the console's sign-in is not used.
+
+1. If a resource has the address `view.<ACCESS_DOMAIN>`, give it another one
+   first. The name is reserved: new resources can't take it, and with the setting
+   on it no longer opens a resource.
+2. Set `ISOLATED_VIEWER_HOST=1` and run `docker compose -f docker-compose.prod.yml up -d`.
+   The manager and the data plane have to be on 2.110.0 or later.
+3. Open an isolated resource. Its first use of the name gets a certificate, as a
+   new resource's address does.
+
+DNS and the shipped `Caddyfile` need no change: the wildcard covers the name. A
+reverse proxy of your own has to send `view.<ACCESS_DOMAIN>` to the data plane
+(`:3103`) as it does the resources' addresses, with WebSocket upgrades and a
+certificate for the name. `/kasm-tunnel` and `/kasm-view` on the console's host
+are then no longer used. If the console's address is not `manager.<ACCESS_DOMAIN>`,
+the manager needs `ACCESS_DOMAIN` in its own environment too, or it keeps the
+page on the console's host. On phones the **Keyboard** button opens the on-screen
+keyboard of the session's page instead of the phone's own.
+
+To go back, remove the setting and run `up -d` again. Open sessions are
+connected again when their page is reloaded.
+
 ## Updating
 
 The images are **pinned to a release** (`CAPTIVO_VERSION`, default set in the

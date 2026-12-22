@@ -161,6 +161,9 @@ upgrades and a long read timeout; and `/k8s/`, the Kubernetes API for the user's
 kubectl, with upgrades, response buffering off and no request body limit),
 and if you set the connector's `ALLOWED_TARGETS` it must include
 `captivo-kasm:6901` and `captivo-kasm:7900`, like `captivo-guacd:4822`),
+`ISOLATED_VIEWER_HOST` (off by default; `1` serves the isolated browser on
+`view.<ACCESS_DOMAIN>` instead of the console's host, see
+[deploy/README.md](../deploy/README.md#isolated-browser-on-its-own-host-name)),
 `CONNECTOR_TUNNEL_URL` (overrides the default
 `wss://connect.<ACCESS_DOMAIN>` endpoint)) alone unless you know you need them. `DNS_API_TOKEN` is **only** for the large-scale wildcard-certificate escape
 hatch — you do not need it for a normal install.
