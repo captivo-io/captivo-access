@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
@@ -363,5 +364,77 @@ func TestMongoFinishReadsRowsAndErrors(t *testing.T) {
 	}
 	if e := f.finish(99, find, false); e != nil {
 		t.Fatalf("an answer to nothing was logged: %+v", e)
+	}
+}
+
+// Every command is checked before it is passed on, however its message is laid
+// out; one that can't be read is not passed on.
+func TestMongoChecksEveryCommand(t *testing.T) {
+	onlyFind := &CommandPolicy{Mode: "allow", Entries: []string{"find", "insert"}}
+	run := func(msg []byte, p *CommandPolicy) (up []byte, f *mongoFlow, answer string) {
+		var u, d bytes.Buffer
+		f = &mongoFlow{start: time.Now(), now: time.Now, s: &dbSession{t: dbTarget{Commands: p}}, calls: map[int32]*mongoCall{}, out: &myClientOut{w: bufio.NewWriter(&d)}}
+		f.relayClient(bufio.NewReader(bytes.NewReader(msg)), &u)
+		_ = f.out.flush()
+		return u.Bytes(), f, d.String()
+	}
+	cmd := func(name string, pad int) []byte {
+		el := []tunnel.BSONElem{tunnel.BSONStr(name, "x"), tunnel.BSONStr("$db", "shop")}
+		if pad > 0 {
+			el = append(el, tunnel.BSONStr("comment", strings.Repeat("a", pad)))
+		}
+		return tunnel.BSONDoc(el...)
+	}
+	// The same command with a document sequence before or after its body.
+	seqd := func(doc []byte, before bool) []byte {
+		sec := append([]byte("documents\x00"), tunnel.BSONDoc()...)
+		seq := append(binary.LittleEndian.AppendUint32([]byte{1}, uint32(len(sec)+4)), sec...)
+		m := tunnel.MongoMsg(1, 0, 0, doc)
+		if before {
+			m = append(append(append([]byte{}, m[:20]...), seq...), m[20:]...)
+		} else {
+			m = append(m, seq...)
+		}
+		binary.LittleEndian.PutUint32(m, uint32(len(m)))
+		return m
+	}
+	query := func(coll string, doc []byte) []byte {
+		q := append(append([]byte{0, 0, 0, 0}, coll...), 0)
+		q = append(append(q, make([]byte, 8)...), doc...)
+		return append(tunnel.MongoHeader{Len: int32(16 + len(q)), RequestID: 1, OpCode: tunnel.MongoOpQuery}.Bytes(), q...)
+	}
+	msg := func(doc []byte) []byte { return tunnel.MongoMsg(1, 0, 0, doc) }
+
+	for name, m := range map[string][]byte{
+		"a find":                       msg(cmd("find", 0)),
+		"an insert with its documents": msg(cmd("insert", 3<<20)),
+		"documents after the command":  seqd(cmd("insert", 0), false),
+		"documents before the command": seqd(cmd("insert", 0), true),
+	} {
+		up, f, answer := run(m, onlyFind)
+		if !bytes.Equal(up, m) || answer != "" || len(f.calls) != 1 || !strings.HasSuffix(f.calls[1].text, "x") {
+			t.Errorf("%s: %d of %d bytes passed, answer %q, calls %v", name, len(up), len(m), answer, f.calls)
+		}
+	}
+	hello := query("admin.$cmd", tunnel.BSONDoc(tunnel.BSONInt32Elem("isMaster", 1)))
+	if up, _, _ := run(hello, onlyFind); !bytes.Equal(up, hello) {
+		t.Error("a driver's legacy handshake was refused")
+	}
+	unread := cmd("find", 0)
+	unread[4] = 0x7a // no such type
+	for name, m := range map[string][]byte{
+		"blocked":                           msg(cmd("createUser", 0)),
+		"blocked, long":                     msg(cmd("createUser", mongoParseMax)),
+		"blocked, documents first":          seqd(cmd("createUser", 0), true),
+		"off the list, long":                msg(cmd("drop", mongoParseMax)),
+		"off the list, documents first":     seqd(cmd("drop", 0), true),
+		"unreadable":                        msg(unread),
+		"documents first, too long to hold": seqd(cmd("find", mongoPreAuthMax), true),
+		"a legacy query on a collection":    query("shop.orders", tunnel.BSONDoc(tunnel.BSONInt32Elem("isMaster", 1))),
+		"a legacy command":                  query("admin.$cmd", cmd("dropDatabase", 0)),
+	} {
+		if up, f, answer := run(m, onlyFind); len(up) != 0 || len(f.calls) != 0 || !strings.Contains(answer, "Captivo Access") {
+			t.Errorf("%s: %d bytes passed, answer %q", name, len(up), answer)
+		}
 	}
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/tls"
 	"encoding/binary"
 	"io"
@@ -310,6 +311,40 @@ func mongoBlocked(name string) string {
 	return ""
 }
 
+// mongoRefusal says why a command is refused, or "". A command whose name could
+// not be read is refused too.
+func mongoRefusal(p *CommandPolicy, name string) string {
+	if name == "" {
+		return "the command could not be read"
+	}
+	if why := mongoBlocked(name); why != "" {
+		return why
+	}
+	return mongoListRefusal(p, name)
+}
+
+// mongoHead reads a command's name, and what it names, from the beginning of its
+// document: all there is to go by when the document is too long to hold (an
+// insert that carries its documents). value is "" when it is not a string that
+// ends within head.
+func mongoHead(head []byte) (name, value string) {
+	if len(head) < 6 {
+		return "", ""
+	}
+	typ, b := head[4], head[5:]
+	end := bytes.IndexByte(b, 0)
+	if end < 0 {
+		return "", ""
+	}
+	name, b = string(b[:end]), b[end+1:]
+	if typ == tunnel.BSONString && len(b) >= 4 {
+		if n := int(binary.LittleEndian.Uint32(b)); n > 0 && n <= len(b)-4 {
+			value, _ = tunnel.BSONStringValue(b[:4+n])
+		}
+	}
+	return name, value
+}
+
 // mongoQuiet commands are handshakes and keep-alives a driver sends on its own.
 func mongoQuiet(name string) bool {
 	switch strings.ToLower(name) {
@@ -365,6 +400,13 @@ func (f *mongoFlow) relayClient(r *bufio.Reader, up io.Writer) {
 			if _, err := io.ReadFull(r, b); err != nil {
 				return
 			}
+			coll, doc, err := tunnel.MongoQueryDoc(b)
+			name, _, _, _ := tunnel.BSONFirst(doc)
+			if err != nil || !strings.HasSuffix(coll, ".$cmd") || !(strings.EqualFold(name, "hello") || strings.EqualFold(name, "ismaster")) {
+				f.s.event("Refused a legacy query")
+				_ = f.out.write(tunnel.MongoReply(0, h.RequestID, mongoErrDoc("legacy queries are not available through Captivo Access; use a current driver", 13, "Unauthorized"), true), true)
+				return
+			}
 			_, _ = w.Write(append(h.Bytes(), b...))
 			if w.Flush() != nil {
 				return
@@ -381,42 +423,53 @@ func (f *mongoFlow) relayClient(r *bufio.Reader, up io.Writer) {
 		}
 		flags := binary.LittleEndian.Uint32(pre[:4])
 		docSize := int(binary.LittleEndian.Uint32(pre[5:]))
-		head := pre[:]
-		var doc []byte
-		if pre[4] == 0 && docSize >= 5 && docSize <= mongoParseMax && docSize <= rest-5 {
-			d := make([]byte, docSize)
-			copy(d, pre[5:9])
-			if _, err := io.ReadFull(r, d[4:]); err != nil {
+		var head, doc []byte // what is read of the message, and of the command in it
+		switch {
+		case pre[4] == 0 && docSize >= 5 && docSize <= rest-5:
+			doc = make([]byte, min(docSize, mongoParseMax))
+			copy(doc, pre[5:9])
+			if _, err := io.ReadFull(r, doc[4:]); err != nil {
 				return
 			}
-			doc = d
-			head = append(append([]byte{}, pre[:5]...), d...)
+			head = append(append([]byte{}, pre[:5]...), doc...)
+		case pre[4] == 1 && rest <= mongoPreAuthMax:
+			// Its documents come before the command: legal, though drivers put them after.
+			head = append(make([]byte, 0, rest), pre[:]...)[:rest]
+			if _, err := io.ReadFull(r, head[len(pre):]); err != nil {
+				return
+			}
+			doc, _, _ = tunnel.MongoMsgBody(head)
+			docSize = len(doc)
 		}
-		if doc != nil {
-			name, _, _, _ := tunnel.BSONFirst(doc)
-			why := mongoBlocked(name)
-			if why == "" {
-				why = mongoListRefusal(f.s.t.Commands, name)
+		if doc == nil { // what can't be checked is not passed on
+			f.s.event("Refused a command that could not be read")
+			_ = f.out.write(tunnel.MongoMsg(0, h.RequestID, 0, mongoErrDoc("the command could not be read", 13, "Unauthorized")), true)
+			return
+		}
+		var name, text, db string
+		if docSize <= mongoParseMax {
+			name, _, _, _ = tunnel.BSONFirst(doc)
+			text, db = mongoLogText(doc)
+		} else {
+			name, text = mongoHead(doc)
+			text = strings.TrimSpace(name + " " + text)
+		}
+		if why := mongoRefusal(f.s.t.Commands, name); why != "" {
+			if _, err := io.CopyN(io.Discard, r, int64(rest-len(head))); err != nil {
+				return
 			}
-			if why != "" {
-				if _, err := io.CopyN(io.Discard, r, int64(rest-len(head))); err != nil {
-					return
-				}
-				f.s.event("Refused " + name)
-				if f.out.write(tunnel.MongoMsg(0, h.RequestID, 0, mongoErrDoc(why, 13, "Unauthorized")), true) != nil {
-					return
-				}
-				continue
+			f.s.event("Refused " + name)
+			if f.out.write(tunnel.MongoMsg(0, h.RequestID, 0, mongoErrDoc(why, 13, "Unauthorized")), true) != nil {
+				return
 			}
-			if !mongoQuiet(name) && flags&tunnel.MongoMsgMoreToCome == 0 {
-				text, db := mongoLogText(doc)
-				f.mu.Lock()
-				f.calls[h.RequestID] = &mongoCall{text: text, db: db, at: f.now()}
-				f.mu.Unlock()
-			} else if !mongoQuiet(name) { // no answer comes: log it as it goes
-				text, _ := mongoLogText(doc)
-				f.s.queries([]queryEvent{{AtMs: f.now().Sub(f.start).Milliseconds(), Kind: "query", Text: text}})
-			}
+			continue
+		}
+		if !mongoQuiet(name) && flags&tunnel.MongoMsgMoreToCome == 0 {
+			f.mu.Lock()
+			f.calls[h.RequestID] = &mongoCall{text: text, db: db, at: f.now()}
+			f.mu.Unlock()
+		} else if !mongoQuiet(name) { // no answer comes: log it as it goes
+			f.s.queries([]queryEvent{{AtMs: f.now().Sub(f.start).Milliseconds(), Kind: "query", Text: text}})
 		}
 		_, _ = w.Write(h.Bytes())
 		_, _ = w.Write(head)
