@@ -458,6 +458,7 @@ type sshRecChannel struct {
 	gone    chan struct{} // closed when the channel has ended
 	once    sync.Once
 	writeMu sync.Mutex
+	startMu sync.Mutex // held from a start request's way to the server until begin
 }
 
 // run carries the channel. Data flows once the user's client asked for a
@@ -481,6 +482,9 @@ func (c *sshRecChannel) run(creqs <-chan *ssh.Request, treqs <-chan *ssh.Request
 	go func() {
 		// A channel closed before it started anything still has to end.
 		<-reqsDone
+		// A short command can be over before its reply is passed on: that comes first.
+		c.startMu.Lock()
+		defer c.startMu.Unlock()
 		c.begin(chanUnknown)
 	}()
 	out.Wait()
@@ -551,6 +555,16 @@ func (c *sshRecChannel) forward(q *ssh.Request) bool {
 	return ok
 }
 
+// start passes a shell, command or subsystem request on, then lets data flow.
+func (c *sshRecChannel) start(q *ssh.Request, kind int, marker string) {
+	c.startMu.Lock()
+	defer c.startMu.Unlock()
+	if c.forward(q) && marker != "" {
+		c.r.term.marker(marker)
+	}
+	c.begin(kind)
+}
+
 func (c *sshRecChannel) deny(q *ssh.Request, msg string) {
 	if msg != "" {
 		_, _ = io.WriteString(c.user.Stderr(), "Captivo Access: "+msg+"\r\n")
@@ -604,10 +618,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 			num, cols, rows := c.num, c.cols, c.rows
 			c.mu.Unlock()
 			r.live.open(num, "Terminal", cols, rows)
-			if c.forward(q) {
-				r.term.marker("Shell opened")
-			}
-			c.begin(chanTerminal)
+			c.start(q, chanTerminal, "Shell opened")
 		case "exec":
 			var p struct{ Command string }
 			_ = ssh.Unmarshal(q.Payload, &p)
@@ -632,10 +643,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 			c.mu.Lock()
 			c.gate = newSftpGate(mode, c.writeUserPacket, c.transferDone, c.sftpChange)
 			c.mu.Unlock()
-			if c.forward(q) {
-				r.term.marker("File transfer (SFTP) started")
-			}
-			c.begin(chanSftp)
+			c.start(q, chanSftp, "File transfer (SFTP) started")
 		case "x11-req":
 			r.refuse("X11 forwarding refused: this session is recorded")
 			c.deny(q, "")
@@ -692,10 +700,7 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 		c.mu.Lock()
 		c.command, c.upload = command, upload
 		c.mu.Unlock()
-		if c.forward(q) {
-			r.term.marker(what + " started: " + command)
-		}
-		c.begin(chanTransfer)
+		c.start(q, chanTransfer, what+" started: "+command)
 		return
 	}
 	c.mu.Lock()
@@ -715,8 +720,7 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 	if r.ls != nil {
 		r.ls.keyEvents([]keyEvent{{Kind: "command", Text: command}})
 	}
-	c.forward(q)
-	c.begin(chanExec)
+	c.start(q, chanExec, "")
 }
 
 func firstWord(s string) string {
