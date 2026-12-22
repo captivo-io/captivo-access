@@ -34,7 +34,7 @@ func TestKasmProxyKeepsCookiesOnTheirSide(t *testing.T) {
 		w := httptest.NewRecorder()
 		http.SetCookie(w, &http.Cookie{Name: "ca_kasm_site", Value: "s1"}) // the data plane's own
 		setKasmVNCAuth(r, false, "")
-		newKasmProxy(addr, func() (net.Conn, error) { return net.Dial("tcp", addr) }).ServeHTTP(w, r)
+		newKasmProxy(addr, "'self'", func() (net.Conn, error) { return net.Dial("tcp", addr) }).ServeHTTP(w, r)
 		return w
 	}
 
@@ -58,7 +58,7 @@ func TestKasmProxyKeepsCookiesOnTheirSide(t *testing.T) {
 	if loc := front("/away").Header().Get("Location"); loc != "" {
 		t.Errorf("sent to %s", loc)
 	}
-	if c := kasmCSP("a.test; script-src *", ""); strings.Contains(c, "a.test") {
+	if c := kasmCSP("'self'", "a.test; script-src *", ""); strings.Contains(c, "a.test") {
 		t.Errorf("a host that is none reached the policy: %s", c)
 	}
 }

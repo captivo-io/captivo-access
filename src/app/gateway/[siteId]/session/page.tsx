@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/current-user";
 import { db } from "@/lib/db";
@@ -10,6 +10,7 @@ import type { GatewayProtocol } from "@/lib/gateway/paste-keys";
 import { GatewaySession } from "./session-client";
 import { IsolatedSession } from "./isolated-client";
 import { ConsentGate } from "./consent-gate";
+import { viewerOrigin } from "@/lib/http/viewer-host";
 import { ModerationGate } from "./moderation-gate";
 import { moderationRequired } from "@/lib/moderation/rules";
 import { withRequestTenant } from "@/lib/tenant/request";
@@ -56,11 +57,12 @@ async function GatewaySessionPageImpl({ params }: { params: Promise<{ siteId: st
   // The watermark's clock reads in the workspace's zone (shell/watermark.tsx).
   const [tz, orgTz] = await Promise.all([resolvedDisplayTimezone(user.id), workspaceTimeZone()]);
   const zoned = (node: React.ReactNode) => <TimezoneProvider tz={tz} orgTz={orgTz}>{node}</TimezoneProvider>;
+  const viewer = mode === "ISOLATED" ? viewerOrigin(await headers()) : null;
   if (consentNeeded) {
-    return zoned(<ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} moderated={moderated} />);
+    return zoned(<ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} moderated={moderated} viewerOrigin={viewer} />);
   }
   const session = mode === "ISOLATED"
-    ? <IsolatedSession siteId={siteId} siteName={site.name} recorded={recorded} fileTransferMode={fileTransferMode} />
+    ? <IsolatedSession siteId={siteId} siteName={site.name} recorded={recorded} fileTransferMode={fileTransferMode} viewerOrigin={viewer} />
     : <GatewaySession siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;
   return zoned(moderated ? <ModerationGate siteId={siteId}>{session}</ModerationGate> : session);
 }

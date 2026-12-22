@@ -1,16 +1,18 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ConnectSplash } from "./connect-splash";
 import { isolatedDims } from "@/lib/isolated/dims";
 import { keysymToDomKey } from "@/lib/session/dom-key";
 import { KEY } from "@/lib/session/keysyms";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
 import { SessionPanel } from "./shell/session-panel";
-import { RecordingNotice, MonitorNotice, AdminMessageBanner, type AdminMessage, SessionToast, DropOverlay, FirstTips, SessionEnded, type ToastState } from "./shell/notices";
+import { RecordingNotice, MonitorNotice, AdminMessageBanner, type AdminMessage, SessionToast, DropOverlay, FirstTips, SessionEnded, SessionFailed, type ToastState } from "./shell/notices";
 import { sessionEndMessage } from "@/lib/session/end-reason";
+import { ownHostViewer, sameHostViewer, viewerAddress } from "@/lib/isolated/viewer";
 
 // ?site pins the session for the data-plane; it sets a cookie so the KasmVNC
 // client's follow-up asset/WS requests (which carry no ?site) inherit it.
+// (On a host of its own the ticket says which, dataplane/viewerhost.go.)
 // path= keeps the client's RFB WebSocket under /kasm-tunnel/ (its default absolute
 // /websockify would route to the manager, not the data-plane). clipboard_* turn ON
 // the client's seamless clipboard (OFF by default); per-direction policy is still
@@ -23,7 +25,8 @@ import { sessionEndMessage } from "@/lib/session/end-reason";
 // KasmVNC hides its own side bar whenever it runs inside an iframe (which it does
 // here), so Captivo's shell is the only UI. Do NOT pass show_control_bar=false:
 // the client reads URL params as strings and "false" is truthy — it SHOWS the bar.
-const KASM_PARAMS = "path=kasm-tunnel/websockify&resize=scale&clipboard_seamless=true&clipboard_up=true&clipboard_down=true";
+const KASM_PATH = "path=kasm-tunnel/websockify";
+const KASM_PARAMS = "resize=scale&clipboard_seamless=true&clipboard_up=true&clipboard_down=true";
 
 // Streaming quality presets → KasmVNC client settings (JPEG/WebP quality ladder
 // and video-mode quality). Chosen per vendor browser; applied at connect.
@@ -40,7 +43,7 @@ function readQuality(): Quality {
   return "auto";
 }
 
-export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }: { siteId: string; siteName: string; recorded: boolean; fileTransferMode: string }) {
+export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, viewerOrigin = null }: { siteId: string; siteName: string; recorded: boolean; fileTransferMode: string; /** The isolated browser's own host, where it has one (lib/http/viewer-host.ts). */ viewerOrigin?: string | null }) {
   const canUpload = fileTransferMode === "allow" || fileTransferMode === "no_download";
   const canDownload = fileTransferMode === "allow" || fileTransferMode === "no_upload";
   const [ready, setReady] = useState(false);
@@ -69,7 +72,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
     try {
       await navigator.clipboard.writeText(text);
       setToast("Copied to your clipboard — paste inside the session (Ctrl+V)", "ok");
-      kbInput()?.focus();
+      viewer.focus();
     } catch {
       setToast("Your browser blocked clipboard access", "warn");
     }
@@ -96,7 +99,10 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
   // once this page had a session, so a reason left from an earlier one is not.
   const [endReason, setEndReason] = useState<string | null>(null);
   const endedMessage = connectedAt !== null && endReason ? sessionEndMessage(endReason) : null;
-  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [viewer] = useState(() => (viewerOrigin ? ownHostViewer(viewerOrigin) : sameHostViewer()));
+  const attachFrame = useCallback((el: HTMLIFrameElement | null) => viewer.attach(el), [viewer]);
+  const [src, setSrc] = useState<string | null>(null);
+  const [openFailed, setOpenFailed] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // Once the session was ended the remote browser must let go of the page: its
   // iframe kept keyboard focus (and could hold the pointer), so the "session
@@ -109,12 +115,9 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
     setClipOpen(false);
     setDropState("idle");
     dragDepth.current = 0;
-    try {
-      const doc = frameRef.current?.contentDocument;
-      if (doc?.pointerLockElement) doc.exitPointerLock?.();
-    } catch { /* cross-origin or gone */ }
+    viewer.release();
     if (document.pointerLockElement) document.exitPointerLock?.();
-  }, [stopped]);
+  }, [stopped, viewer]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToastState(null), 3500);
@@ -182,44 +185,25 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
     for (const f of files) await uploadFile(f);
   };
 
-  // The KasmVNC/noVNC hidden keyboard input inside the same-origin iframe. Focusing
-  // it raises the phone soft keyboard; noVNC then captures typing. KasmVNC names
-  // it noVNC_keyboardinput (upstream noVNC: noVNC_keyboard). Never fall back to
-  // "any textarea": the first one is KasmVNC's clipboard box, which swallowed
-  // every on-screen keyboard key until 2.20.1.
-  const kbInput = (): HTMLElement | null => {
-    const doc = frameRef.current?.contentDocument;
-    return (doc?.getElementById("noVNC_keyboardinput") ?? doc?.getElementById("noVNC_keyboard")) as HTMLElement | null;
-  };
-
   // Send a raw X11 keysym to the isolated session for the shared OnScreenKeyboard.
-  // KasmVNC's RFB instance is module-private (no window.rfb), but its Keyboard
-  // listens on the hidden input and does not reject synthetic events — it just
-  // needs a real `key` + `code` on both edges (keyup is matched by `code`).
   const modsRef = useRef({ shift: false, ctrl: false, alt: false, meta: false });
   const sendKeysym = (keysym: number, pressed: boolean) => {
-    const el = kbInput();
-    const win = frameRef.current?.contentWindow;
-    if (!el || !win) return;
     if (keysym === KEY.shift) modsRef.current.shift = pressed;
     if (keysym === KEY.ctrl) modsRef.current.ctrl = pressed;
     if (keysym === KEY.alt) modsRef.current.alt = pressed;
     if (keysym === KEY.super) modsRef.current.meta = pressed;
     const init = keysymToDomKey(keysym, modsRef.current.shift);
     if (!init) return;
-    if (document.activeElement !== el) el.focus({ preventScroll: true });
-    const KE = (win as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent ?? KeyboardEvent;
-    el.dispatchEvent(new KE(pressed ? "keydown" : "keyup", {
-      key: init.key, code: init.code, keyCode: init.keyCode, which: init.keyCode,
-      shiftKey: modsRef.current.shift, ctrlKey: modsRef.current.ctrl, altKey: modsRef.current.alt, metaKey: modsRef.current.meta,
-      bubbles: true, cancelable: true,
-    } as KeyboardEventInit));
+    const m = modsRef.current;
+    viewer.key(pressed, { ...init, shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt, metaKey: m.meta });
   };
-  // Touch devices: the phone's own keyboard is the best keyboard — focusing the
-  // hidden input raises it and KasmVNC captures the typing. Desktop: our OSK.
+  // Touch devices: the phone's own keyboard is the best keyboard — focusing
+  // KasmVNC's hidden input raises it and KasmVNC captures the typing. Desktop:
+  // our OSK; also when the page is on another host, where a phone raises its
+  // keyboard only for a tap inside that page.
   const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const openKeyboard = () => {
-    if (isTouch()) { const el = kbInput(); if (el) { el.focus(); return; } }
+    if (isTouch() && !viewerOrigin) { viewer.focus(); return; }
     document.querySelector<HTMLButtonElement>(".osk-handle")?.click();
   };
 
@@ -278,35 +262,40 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
     // Keep our branded splash up until the embedded KasmVNC client actually
     // CONNECTS — it adds `noVNC_connected` to its documentElement then. Dismissing
     // on iframe onLoad instead (document ready, but not yet connected) would
-    // uncover KasmVNC's own "connecting" splash underneath. The iframe is
-    // same-origin (/kasm-tunnel is under the manager host), so we can read its
-    // document. A 20 s fallback guarantees we never trap the vendor behind it.
-    const isConnected = () => {
-      try {
-        return !!frameRef.current?.contentDocument?.documentElement.classList.contains("noVNC_connected");
-      } catch {
-        return false;
-      }
-    };
-    const poll = window.setInterval(() => {
-      if (isConnected()) { window.clearInterval(poll); setReady(true); setConnectedAt((t) => t ?? Date.now()); }
-    }, 250);
-    const fallback = window.setTimeout(() => { window.clearInterval(poll); setReady(true); }, 20000);
-    return () => { window.clearInterval(poll); window.clearTimeout(fallback); };
-  }, [gen]);
+    // uncover KasmVNC's own "connecting" splash underneath. A 20 s fallback
+    // guarantees we never trap the vendor behind it.
+    const stopWaiting = viewer.onConnected(() => { setReady(true); setConnectedAt((t) => t ?? Date.now()); });
+    const fallback = window.setTimeout(() => { stopWaiting(); setReady(true); }, 20000);
+    return () => { stopWaiting(); window.clearTimeout(fallback); };
+  }, [gen, viewer]);
+
+  // Where the frame goes. On a host of its own every opening needs a new address.
+  useEffect(() => {
+    if (!dims) return;
+    const params = `w=${dims.w}&h=${dims.h}&${KASM_PARAMS}${QUALITY_PARAMS[quality]}`;
+    if (!viewerOrigin) { setSrc(`/kasm-tunnel/?site=${siteId}&${KASM_PATH}&${params}`); return; }
+    let stop = false;
+    setSrc(null);
+    void viewerAddress({ site: siteId }, params).then((url) => {
+      if (stop) return;
+      setSrc(url);
+      setOpenFailed(!url);
+    });
+    return () => { stop = true; };
+  }, [dims, gen, quality, siteId, viewerOrigin]);
 
   return (
     <>
-      {dims && (
+      {src && (
         <iframe
-          ref={frameRef}
+          ref={attachFrame}
           title="Isolated browser"
-          key={gen}
-          src={`/kasm-tunnel/?site=${siteId}&w=${dims.w}&h=${dims.h}&${KASM_PARAMS}${QUALITY_PARAMS[quality]}`}
+          key={src}
+          src={src}
           style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, pointerEvents: stopped ? "none" : undefined }}
           inert={stopped}
           tabIndex={stopped ? -1 : undefined}
-          allow="clipboard-read; clipboard-write"
+          allow={viewerOrigin ? `clipboard-read ${viewerOrigin}; clipboard-write ${viewerOrigin}` : "clipboard-read; clipboard-write"}
         />
       )}
       {/* Drag catcher: the iframe would swallow drag events, so while files are being
@@ -349,6 +338,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode }
       <AdminMessageBanner message={adminMessage} />
       <DropOverlay state={dropState} siteName={siteName} />
       <SessionEnded message={endedMessage} />
+      <SessionFailed failure={openFailed && !endedMessage ? { title: "The isolated browser did not open", hint: "Try again. If it happens again, tell your administrator.", detail: "" } : null} />
       <SessionToast toast={toast} />
       {clipOpen && (
         <div className="clip-overlay" role="dialog" aria-label="Clipboard" aria-modal="true">

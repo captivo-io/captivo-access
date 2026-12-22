@@ -479,6 +479,8 @@ func main() {
 		}
 		writeJSON(w, http.StatusOK, res)
 	})
+	viewers := newViewerStore()
+	in.HandleFunc("/viewer-ticket", serveViewerTicket(viewers, secret))
 	in.HandleFunc("/kasm-files", func(w http.ResponseWriter, r *http.Request) {
 		if !dpAuthorized(r, secret) {
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -516,15 +518,15 @@ func main() {
 		}
 	}
 	// These act with the console's cookie, so they are for the console's own pages.
-	origins := newConsoleOrigins(ctrl.ConsoleOrigin)
+	origins := newConsoleOrigins(ctrl.ConsoleHost)
 	consoleGuard := func(next http.HandlerFunc) http.HandlerFunc { return rlGuard(origins.guard(next)) }
 	mux := http.NewServeMux()
 	mux.HandleFunc("/guac-tunnel", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacTunnel(ctrl, reg, hub, audit, w, r) }))
-	mux.HandleFunc("/kasm-tunnel", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
-	mux.HandleFunc("/kasm-tunnel/", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))
+	mux.HandleFunc("/kasm-tunnel", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) })))
+	mux.HandleFunc("/kasm-tunnel/", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) })))
 	mux.HandleFunc("/guac-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacView(hub, ctrl, reg, w, r) }))
-	mux.HandleFunc("/kasm-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
-	mux.HandleFunc("/kasm-view/", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) }))
+	mux.HandleFunc("/kasm-view", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) })))
+	mux.HandleFunc("/kasm-view/", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmView(hub, ctrl, reg, w, r) })))
 	mux.HandleFunc("/web-view", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveWebView(live, ctrl, w, r) }))
 	// RD Gateway for native Remote Desktop clients (rdpgw.go); the front proxy
 	// forwards /remoteDesktopGateway/ on the console host here.
@@ -550,7 +552,9 @@ func main() {
 		pick: func(c []routeCandidate) routeCandidate { p, _ := pickLeastLoaded(reg, hub, c); return p },
 	}))
 	mux.Handle("/", proxy)
-	log.Fatal(http.ListenAndServe(env("PROXY_ADDR", ":3103"), mux))
+	// The isolated browser's page on its own host name, where the manager has one.
+	viewer := newViewerHosts(viewers, ctrl, ctrl.ViewerConsole, serveViewerKasm(ctrl, reg, hub, audit))
+	log.Fatal(http.ListenAndServe(env("PROXY_ADDR", ":3103"), viewer.wrap(rlGuard, mux)))
 }
 
 func env(k, d string) string {

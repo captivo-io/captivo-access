@@ -91,17 +91,16 @@ async function patchResource(req: NextRequest, ctx: { params: Promise<{ id: stri
   body.connectorId = choice.connectorId;
   const connectorGroupId = choice.connectorGroupId;
   const holder = { connectorId: choice.connectorId, connectorGroupId };
+  const existing = await db.site.findUnique({ where: { id }, select: { id: true, hostname: true } });
+  if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const [capGateway, capRecording, capIsolated] = await Promise.all([capabilityAllowed("gateway"), capabilityAllowed("recording"), capabilityAllowed("isolated")]);
-  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: false, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix(), reservedHost });
+  const v = validateSiteInput(body, { nativeGateway: nativeGatewayEnabled() && capGateway, requireSecret: false, recordingEnabled: recordingEnabled() && capRecording, isolationEnabled: isolationEnabled() && capIsolated, hostSuffix: await siteHostSuffix(), reservedHost: (host, custom) => reservedHost(host, custom, existing.hostname) });
   if (!v.ok) return NextResponse.json({ error: v.error }, { status: v.error === "native_gateway_disabled" || v.error === "isolation_disabled" ? 403 : 400 });
 
   const connector = await db.connector.findUnique({ where: { id: v.connectorId }, select: { id: true } });
   if (!connector) return NextResponse.json({ error: "connector_not_found" }, { status: 400 });
   const cannotServe = await connectorsThatCannotServe(v.mode, v.connectorId, connectorGroupId);
   if (cannotServe.length) return NextResponse.json({ error: "connector_platform", detail: `${cannotServe.join(", ")}: ${NO_ENGINES_TEXT}` }, { status: 409 });
-
-  const existing = await db.site.findUnique({ where: { id }, select: { id: true, hostname: true } });
-  if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   const logoResult = parseLogoUpload(body.logo, body.logoType);
   if (logoResult.action === "error") return NextResponse.json({ error: logoResult.error }, { status: 400 });

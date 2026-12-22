@@ -17,12 +17,28 @@ const consoleOriginTTL = time.Minute
 // their own on which page may open a WebSocket. So the page's origin has to be
 // the console's own.
 type consoleOrigins struct {
-	ask   func(host string) (string, error)
-	cache *answerCache[string]
+	ask   func(host string) (consoleHost, error)
+	cache *answerCache[consoleHost]
 }
 
-func newConsoleOrigins(ask func(host string) (string, error)) *consoleOrigins {
-	return &consoleOrigins{ask: ask, cache: newAnswerCache[string]()}
+// consoleHost is what the manager says about a host.
+type consoleHost struct {
+	Origin string `json:"origin"` // the console's, "" when the host is not one
+	// The isolated browser's page is on a host of its own (viewerhost.go), so
+	// it is not served here.
+	ViewerElsewhere bool `json:"viewerElsewhere"`
+}
+
+func newConsoleOrigins(ask func(host string) (consoleHost, error)) *consoleOrigins {
+	return &consoleOrigins{ask: ask, cache: newAnswerCache[consoleHost]()}
+}
+
+func (o *consoleOrigins) host(r *http.Request) (consoleHost, error) {
+	h := forwardedHost(r)
+	return o.cache.get(h, consoleOriginTTL, time.Now, func() (consoleHost, bool, error) {
+		v, err := o.ask(h)
+		return v, err == nil && (v.Origin != "" || v.ViewerElsewhere), err
+	})
 }
 
 // allows says whether r may go on. A plain read passes: it changes nothing, and
@@ -36,11 +52,20 @@ func (o *consoleOrigins) allows(r *http.Request) bool {
 	if origin == "" || origin == "null" {
 		return false
 	}
-	want, err := o.cache.get(forwardedHost(r), consoleOriginTTL, time.Now, func() (string, bool, error) {
-		v, err := o.ask(forwardedHost(r))
-		return v, err == nil && v != "", err
-	})
-	return err == nil && origin == want
+	want, err := o.host(r)
+	return err == nil && origin == want.Origin
+}
+
+// kasm is for the isolated browser's page: it is not served on this host once
+// it has one of its own.
+func (o *consoleOrigins) kasm(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h, err := o.host(r); err != nil || h.ViewerElsewhere {
+			http.Error(w, "not served here: open the session from the console", http.StatusNotFound)
+			return
+		}
+		next(w, r)
+	}
 }
 
 func (o *consoleOrigins) guard(next http.HandlerFunc) http.HandlerFunc {
@@ -53,12 +78,9 @@ func (o *consoleOrigins) guard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// ConsoleOrigin asks the manager for the console origin on host; "" when the
-// host is not a console.
-func (c *ControlClient) ConsoleOrigin(host string) (string, error) {
-	var out struct {
-		Origin string `json:"origin"`
-	}
+// ConsoleHost asks the manager about host.
+func (c *ControlClient) ConsoleHost(host string) (consoleHost, error) {
+	var out consoleHost
 	err := c.post("/api/internal/console-origin", map[string]string{"host": host}, &out)
-	return out.Origin, err
+	return out, err
 }

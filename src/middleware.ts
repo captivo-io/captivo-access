@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ACTIVITY_HEADER, isActivityRequest } from "@/lib/auth/activity-request";
 import { needsSameOrigin } from "@/lib/http/machine-paths";
 import { isSameOriginRequest } from "@/lib/http/same-origin";
+import { viewerOrigin } from "@/lib/http/viewer-host";
 import { buildCsp, framedBySelf, isPagePath, newNonce } from "@/lib/security/csp";
 
 // NOTE: SESSION_COOKIE is NOT imported here from @/lib/auth/session — that
@@ -32,7 +33,7 @@ function forward(req: NextRequest): NextResponse {
   if (isActivityRequest(req)) headers.set(ACTIVITY_HEADER, "1");
   const { pathname } = req.nextUrl;
   if (!isPagePath(pathname)) return NextResponse.next({ request: { headers } });
-  const csp = buildCsp(newNonce(), { framedBySelf: framedBySelf(pathname), dev: process.env.NODE_ENV === "development" });
+  const csp = buildCsp(newNonce(), { framedBySelf: framedBySelf(pathname), viewer: viewerOrigin(req.headers), dev: process.env.NODE_ENV === "development" });
   headers.set("Content-Security-Policy", csp);
   const res = NextResponse.next({ request: { headers } });
   res.headers.set("Content-Security-Policy", csp);

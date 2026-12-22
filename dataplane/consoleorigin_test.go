@@ -13,15 +13,15 @@ import (
 func TestSessionEndpointsAreForTheConsolesOwnPages(t *testing.T) {
 	down := false
 	asked := 0
-	o := newConsoleOrigins(func(host string) (string, error) {
+	o := newConsoleOrigins(func(host string) (consoleHost, error) {
 		asked++
 		if down {
-			return "", errors.New("manager down")
+			return consoleHost{}, errors.New("manager down")
 		}
 		if host == "acme.cloud.example.com" {
-			return "https://acme.cloud.example.com", nil
+			return consoleHost{Origin: "https://acme.cloud.example.com"}, nil
 		}
-		return "", nil
+		return consoleHost{}, nil
 	})
 	call := func(method, host, origin string, ws bool) int {
 		r := httptest.NewRequest(method, "http://dataplane:3103/guac-tunnel", nil)
@@ -68,6 +68,30 @@ func TestSessionEndpointsAreForTheConsolesOwnPages(t *testing.T) {
 	}
 }
 
+// Once the isolated browser's page has its own host, no other host serves it.
+func TestKasmPagesAreServedInOnePlace(t *testing.T) {
+	var says consoleHost
+	var down error
+	call := func() int {
+		o := newConsoleOrigins(func(string) (consoleHost, error) { return says, down })
+		w := httptest.NewRecorder()
+		o.guard(o.kasm(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))(w, httptest.NewRequest("GET", "https://manager.example.test/kasm-tunnel/?site=s1", nil))
+		return w.Code
+	}
+	says = consoleHost{Origin: "https://manager.example.test"}
+	if got := call(); got != http.StatusOK {
+		t.Errorf("no host of its own: %d", got)
+	}
+	says.ViewerElsewhere = true
+	if got := call(); got != http.StatusNotFound {
+		t.Errorf("a host of its own: %d", got)
+	}
+	says, down = consoleHost{}, errors.New("manager down")
+	if got := call(); got != http.StatusNotFound {
+		t.Errorf("no answer: %d", got)
+	}
+}
+
 // Every endpoint that acts with the console's cookie is registered behind the check.
 func TestConsoleEndpointsAreGuarded(t *testing.T) {
 	src, err := os.ReadFile("main.go")
@@ -80,6 +104,9 @@ func TestConsoleEndpointsAreGuarded(t *testing.T) {
 			found++
 			if !strings.Contains(line, "consoleGuard(") {
 				t.Errorf("not guarded: %s", strings.TrimSpace(line))
+			}
+			if strings.Contains(line, `("/kasm-`) && !strings.Contains(line, "origins.kasm(") {
+				t.Errorf("served beside the viewer host: %s", strings.TrimSpace(line))
 			}
 		}
 	}

@@ -5,7 +5,7 @@ import type { GatewayProtocol } from "@/lib/gateway/paste-keys";
 import { IsolatedSession } from "./isolated-client";
 import { ModerationGate } from "./moderation-gate";
 
-export function ConsentGate({ accessMode, siteId, siteName, recorded, clipboardMode, fileTransferMode, protocol, watermarkText = null, moderated = false }: { accessMode: "GATEWAY" | "ISOLATED"; siteId: string; siteName: string; recorded: boolean; clipboardMode: string; fileTransferMode: string; protocol?: GatewayProtocol; watermarkText?: string | null; moderated?: boolean }) {
+export function ConsentGate({ accessMode, siteId, siteName, recorded, clipboardMode, fileTransferMode, protocol, watermarkText = null, moderated = false, viewerOrigin = null }: { accessMode: "GATEWAY" | "ISOLATED"; siteId: string; siteName: string; recorded: boolean; clipboardMode: string; fileTransferMode: string; protocol?: GatewayProtocol; watermarkText?: string | null; moderated?: boolean; viewerOrigin?: string | null }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -21,7 +21,7 @@ export function ConsentGate({ accessMode, siteId, siteName, recorded, clipboardM
 
   if (accepted) {
     return accessMode === "ISOLATED"
-      ? <IsolatedSession siteId={siteId} siteName={siteName} recorded={recorded} fileTransferMode={fileTransferMode} />
+      ? <IsolatedSession siteId={siteId} siteName={siteName} recorded={recorded} fileTransferMode={fileTransferMode} viewerOrigin={viewerOrigin} />
       : moderated
         ? <ModerationGate siteId={siteId}><GatewaySession siteId={siteId} siteName={siteName} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} /></ModerationGate>
         : <GatewaySession siteId={siteId} siteName={siteName} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;

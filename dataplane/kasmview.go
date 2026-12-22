@@ -30,7 +30,11 @@ func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 	if r.URL.Query().Get("session") != "" {
 		http.SetCookie(w, &http.Cookie{Name: "ca_kasm_view", Value: sessionID, Path: "/kasm-view", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	}
+	relayKasmWatch(hub, ctrl, reg, viewerUserID, sessionID, kasmMount{prefix: "/kasm-view", framedBy: "'self'"}, w, r)
+}
 
+// relayKasmWatch relays one request of a viewer's page to the session's display.
+func relayKasmWatch(hub *SessionHub, ctrl *ControlClient, reg *Registry, viewerUserID, sessionID string, at kasmMount, w http.ResponseWriter, r *http.Request) {
 	ls := hub.Get(sessionID)
 	if ls == nil {
 		http.Error(w, "session not found", http.StatusNotFound)
@@ -58,11 +62,8 @@ func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 		return
 	}
 	// The static web client, from the always-on hub, through the connector.
-	proxy := newKasmProxy(kasmAddr, func() (net.Conn, error) { return dialGuacd(sess, kasmAddr) })
-	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/kasm-view")
-	if r.URL.Path == "" {
-		r.URL.Path = "/"
-	}
+	proxy := newKasmProxy(kasmAddr, at.framedBy, func() (net.Conn, error) { return dialGuacd(sess, kasmAddr) })
+	r.URL.Path = at.path(r)
 	setKasmVNCAuth(r, false, "")
 	proxy.ServeHTTP(w, r)
 }

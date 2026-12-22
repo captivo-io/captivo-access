@@ -14,7 +14,8 @@
  * - img-src / media-src blob: and data: for uploaded logo previews, QR codes,
  *   the remote-desktop canvas images and recording playback;
  * - frame-src 'self': the live viewer (/live) and the isolated browser
- *   (/kasm-tunnel) are framed from this origin, nothing else is;
+ *   (/kasm-tunnel) are framed from this origin, and the isolated browser from
+ *   its own host when it has one; nothing else is;
  * - form-action 'self' https: -- the sign-out form's answer is a redirect to
  *   Captivo ID or the workspace's own identity provider (lib/auth/sign-out.ts),
  *   which browsers check against form-action; any https origin, never http;
@@ -26,6 +27,8 @@
 export type CspOptions = {
   /** May this page be framed by this origin (the live viewer)? Otherwise by nobody. */
   framedBySelf?: boolean;
+  /** The isolated browser's own host, where it has one (lib/http/viewer-host.ts). */
+  viewer?: string | null;
   /** next dev evaluates code for its overlay and fast refresh. */
   dev?: boolean;
 };
@@ -42,7 +45,7 @@ export function buildCsp(nonce: string, opts: CspOptions = {}): string {
     "font-src 'self' data:",
     "connect-src 'self'",
     "worker-src 'self' blob:",
-    "frame-src 'self'",
+    `frame-src 'self'${opts.viewer ? ` ${opts.viewer}` : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self' https:",

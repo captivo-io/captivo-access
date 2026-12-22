@@ -7,6 +7,7 @@ import { clientIp } from "@/lib/request-ip";
 import { LiveViewer } from "./live-viewer";
 import { KasmLiveViewer } from "./kasm-live-viewer";
 import { TermLiveViewer } from "./term-live-viewer";
+import { viewerOrigin } from "@/lib/http/viewer-host";
 import { findOwnSession } from "@/lib/dataplane/client";
 import { withRequestTenant } from "@/lib/tenant/request";
 
@@ -46,7 +47,7 @@ async function LiveSessionPageImpl({ params }: { params: Promise<{ sessionId: st
   if (match?.native && match.watchable && (match.protocol === "ssh" || match.protocol === "kubectl")) return <TermLiveViewer sessionId={sessionId} canControl={nativeControl} />;
   if (match?.native && match.watchable) return <LiveViewer sessionId={sessionId} canControl={nativeControl} />;
   return match?.kind === "isolated"
-    ? <KasmLiveViewer sessionId={sessionId} canControl={canControl} />
+    ? <KasmLiveViewer sessionId={sessionId} canControl={canControl} viewerOrigin={viewerOrigin(h)} />
     : <LiveViewer sessionId={sessionId} canControl={canControl} />;
 }
 

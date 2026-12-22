@@ -157,6 +157,16 @@ export async function setSessionControl(
   }
 }
 
+/** Register a ticket for the isolated browser's page on its own host (dataplane/viewerhost.go). */
+export async function registerViewerTicket(t: { ticket: string; origin: string; console: string; userId: string; sessionToken: string; siteId?: string; watch?: string }): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(`${BASE()}/viewer-ticket`, { timeoutMs: DP_TIMEOUT_MS, method: "POST", headers: authHeaders(), cache: "no-store", body: JSON.stringify(t) });
+    return res.ok && ((await res.json()) as { ok?: boolean }).ok === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Close every view a viewer (an invited guest) has open on a live session of this workspace. */
 export async function kickViewer(sessionId: string, viewerId: string): Promise<boolean> {
   if (!(await findOwnSession(sessionId))) return false;

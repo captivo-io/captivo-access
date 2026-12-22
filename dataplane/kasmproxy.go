@@ -9,14 +9,15 @@ import (
 	"strings"
 )
 
-// The isolated browser's web client is served on the console's own origin, but
-// it comes from the customer's network, through a connector. Neither side of
+// The isolated browser's web client is served on the console's own origin (or on
+// a host of its own, viewerhost.go), but it comes from the customer's network, through a connector. Neither side of
 // the relay gets more than it needs: the browser's cookies stay here
 // (setKasmVNCAuth), and the answer can't set cookies, clear the console's data
 // or load and reach anything outside this host.
 
-// newKasmProxy relays one request to KasmVNC at addr, over dial.
-func newKasmProxy(addr string, dial func() (net.Conn, error)) *httputil.ReverseProxy {
+// newKasmProxy relays one request to KasmVNC at addr, over dial. framedBy is
+// who may frame the answer, as frame-ancestors takes it.
+func newKasmProxy(addr, framedBy string, dial func() (net.Conn, error)) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
 	proxy.Transport = &http.Transport{
 		DialContext: func(context.Context, string, string) (net.Conn, error) { return dial() },
@@ -29,7 +30,7 @@ func newKasmProxy(addr string, dial func() (net.Conn, error)) *httputil.ReverseP
 		if loc := resp.Header.Get("Location"); loc != "" && !localPath(loc) {
 			resp.Header.Del("Location")
 		}
-		resp.Header.Set("Content-Security-Policy", kasmCSP(resp.Request.Header.Get("X-Forwarded-Host"), resp.Request.Host))
+		resp.Header.Set("Content-Security-Policy", kasmCSP(framedBy, resp.Request.Header.Get("X-Forwarded-Host"), resp.Request.Host))
 		resp.Header.Set("X-Content-Type-Options", "nosniff")
 		return nil
 	}
@@ -44,7 +45,7 @@ func localPath(loc string) bool {
 
 // kasmCSP lets the KasmVNC client do what it does (inline scripts, WebAssembly
 // decoders, workers, data and blob images, its WebSocket) on this host only.
-func kasmCSP(hosts ...string) string {
+func kasmCSP(framedBy string, hosts ...string) string {
 	ws := ""
 	for _, h := range hosts {
 		// Browsers that don't take 'self' to include WebSockets need it by name.
@@ -54,5 +55,5 @@ func kasmCSP(hosts ...string) string {
 		}
 	}
 	return "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src 'self' data: blob:" + ws +
-		"; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		"; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors " + framedBy
 }

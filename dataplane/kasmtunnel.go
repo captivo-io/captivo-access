@@ -221,20 +221,14 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	// Captured relay conn for the (WS) isolated session, so the terminate closer can
-	// close it. Populated on the reverse proxy's first dial (below); read under the
-	// mutex by the closer running on another goroutine.
-	var connMu sync.Mutex
-	var backendConn net.Conn
-
 	siteID := r.URL.Query().Get("site")
 	if siteID == "" {
 		if c, e := r.Cookie("ca_kasm_site"); e == nil {
 			siteID = c.Value
 		}
 	}
-	var d kasmDesc
-	if err := ctrl.post("/api/internal/gateway/descriptor", map[string]string{"userId": userID, "siteId": siteID}, &d); err != nil || d.Transport != "kasm" {
+	d, ok := kasmDescriptor(ctrl, userID, siteID)
+	if !ok {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -262,6 +256,26 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	if r.URL.Query().Get("w") != "" && r.URL.Query().Get("h") != "" {
 		http.SetCookie(w, &http.Cookie{Name: "ca_kasm_size", Value: strconv.Itoa(kasmW) + "x" + strconv.Itoa(kasmH), Path: "/kasm-tunnel", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	}
+	relayKasmSession(ctrl, reg, hub, audit, kasmCaller{token: sessionToken, userID: userID, siteID: siteID, w: kasmW, h: kasmH}, d, kasmMount{prefix: "/kasm-tunnel", framedBy: "'self'"}, w, r)
+}
+
+// kasmDescriptor asks the manager for the isolated session a user may open on a
+// resource; false when they may not.
+func kasmDescriptor(ctrl *ControlClient, userID, siteID string) (kasmDesc, bool) {
+	var d kasmDesc
+	err := ctrl.post("/api/internal/gateway/descriptor", map[string]string{"userId": userID, "siteId": siteID}, &d)
+	return d, err == nil && d.Transport == "kasm"
+}
+
+// relayKasmSession relays one request of a user's page: KasmVNC's files, or the
+// WebSocket that is the session.
+func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit *AuditQueue, by kasmCaller, d kasmDesc, at kasmMount, w http.ResponseWriter, r *http.Request) {
+	userID, siteID := by.userID, by.siteID
+	// Captured relay conn for the (WS) isolated session, so the terminate closer can
+	// close it. Populated on the reverse proxy's first dial (below); read under the
+	// mutex by the closer running on another goroutine.
+	var connMu sync.Mutex
+	var backendConn net.Conn
 	// A connector group: a new browser goes to the least loaded member; the
 	// web client's static files come from the user's usual one.
 	cands := candidatesOr(d.Connectors, d.ConnectorID)
@@ -315,8 +329,8 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		}
 		co, pi := clipboardToKasm(d.ClipboardMode)
 		if st, e := dialGuacd(sess, d.KasmControlAddr); e == nil {
-			cw := clampKasmDim(kasmW, 360, 2560, 1280)
-			ch := clampKasmDim(kasmH, 480, 1600, 800)
+			cw := clampKasmDim(by.w, 360, 2560, 1280)
+			ch := clampKasmDim(by.h, 480, 1600, 800)
 			id, port, status, vncAuth, e = openKasmSession(st, d.KasmControlAddr, kasmAuth(sess), d.NavigateUrl, co, pi, cw, ch, kasmWatermark{Text: d.WatermarkText, Zoned: d.WatermarkTextZoned, OffsetMinutes: d.WatermarkOffsetMinutes}, d.InsecureSkipVerify, d.Record && d.KeystrokeLogging, egressProxy, egressTok)
 			st.Close()
 			if e != nil {
@@ -443,7 +457,7 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		// the normal teardown path.
 		sessionID := newSessionID()
 		kls := hub.RegisterIsolated(sessionID, siteID, userID, d.NavigateUrl, time.Now(), d.ConnectorID, d.KasmAddr, port, id, d.KasmControlAddr, d.FileTransferMode, vncAuth)
-		kls.SetAuth(sessionToken, clientIP)
+		kls.SetAuth(by.token, clientIP)
 		// Typed input reaches the recording only when the session ends (the broker
 		// keeps it), so the live feed of an isolated session has no keystrokes.
 		kls.SetCapture(d.Record, false)
@@ -465,7 +479,7 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		}()
 	}
 
-	proxy := newKasmProxy(backendAddr, func() (net.Conn, error) {
+	proxy := newKasmProxy(backendAddr, at.framedBy, func() (net.Conn, error) {
 		c, e := dialGuacd(sess, backendAddr) // relay to KasmVNC through the connector
 		if e == nil {
 			connMu.Lock()
@@ -474,10 +488,7 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		}
 		return c, e
 	})
-	r.URL.Path = strings.TrimPrefix(r.URL.Path, "/kasm-tunnel")
-	if r.URL.Path == "" {
-		r.URL.Path = "/"
-	}
+	r.URL.Path = at.path(r)
 	setKasmVNCAuth(r, backendAddr != d.KasmAddr, vncAuth)
 	proxy.ServeHTTP(w, r)
 }
