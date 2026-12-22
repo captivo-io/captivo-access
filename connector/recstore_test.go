@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -366,7 +367,7 @@ func TestStoreRewritingASeqLeavesOneAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	long := bytes.Repeat([]byte("y"), 1000)
-	if _, err := s.Append("t1", "r", "guac", 0, long); err != nil { // compressed
+	if err := s.writeChunk(d, 0, long, true); err != nil { // compressed, as maintenance does
 		t.Fatal(err)
 	}
 	set, _ := chunkFiles(d)
@@ -395,5 +396,74 @@ func TestStoreIgnoresWorkInProgress(t *testing.T) {
 	os.WriteFile(filepath.Join(rd, ".video.new", "0.bin"), make([]byte, 100), 0o600)
 	if f := s.Formats("t1", "r"); len(f) != 1 || f[0] != "guac" {
 		t.Fatalf("formats %v", f)
+	}
+}
+
+func TestStoredChunksAreNeverWrittenOver(t *testing.T) {
+	s := newRecStore(t.TempDir(), testKey())
+	put := func(format string, seq int, text string) error {
+		t.Helper()
+		n, err := s.Append("t1", "r", format, seq, []byte(text))
+		if err == nil && n != len(text) {
+			t.Fatalf("%s %d: %d bytes acknowledged", format, seq, n)
+		}
+		return err
+	}
+	whole := func(format string) string {
+		var out []byte
+		_ = s.EachChunk("t1", "r", format, 0, func(b []byte) error { out = append(out, b...); return nil })
+		return string(out)
+	}
+	for _, format := range []string{"rrweb", "keys", "guac", "term"} {
+		for _, c := range []struct {
+			seq  int
+			text string
+		}{{0, "a"}, {1, "b"}, {5, "f"}, {0, "a"}, {1, "B"}, {0, strings.Repeat("z", 200)}, {2, "c"}, {5, "f"}} {
+			if err := put(format, c.seq, c.text); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got, want := whole(format), "abcfB"+strings.Repeat("z", 200); got != want {
+			t.Errorf("%s = %q, want %q", format, got, want)
+		}
+	}
+	if put("keys", -1, "x") == nil || put("keys", maxChunkSeq+1, "x") == nil {
+		t.Error("a chunk number out of range was taken")
+	}
+	// The finished file of an isolated session replaces its live relay, until
+	// the session is over.
+	for _, text := range []string{"live", "final"} {
+		if err := put("video", 0, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := whole("video"); got != "final" {
+		t.Errorf("video = %q", got)
+	}
+	s.MarkComplete("t1", "r")
+	if err := put("video", 0, "later"); err != nil || !strings.HasPrefix(whole("video"), "final") {
+		t.Errorf("a finished video was written over: %q %v", whole("video"), err)
+	}
+	// A copy that counts from an old view of the recording is told so.
+	if _, err := s.AppendCopy("t1", "r", "keys", 0, []byte("a")); err == nil {
+		t.Error("a copy wrote over a stored chunk")
+	}
+}
+
+func TestAppendsAtOnceKeepEveryChunk(t *testing.T) {
+	s := newRecStore(t.TempDir(), testKey())
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := s.Append("t1", "r", "rrweb", i%4, []byte{'0' + byte(i)}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got, _ := s.Read("t1", "r", "rrweb", 0); len(got) != 40 {
+		t.Fatalf("%d of 40 chunks kept", len(got))
 	}
 }

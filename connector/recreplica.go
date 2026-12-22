@@ -88,6 +88,15 @@ func (s *recStore) MarkComplete(tenantID, recordingKey string) {
 	_ = s.marker(tenantID, recordingKey, completeFile)
 }
 
+func (s *recStore) markedComplete(tenantID, recordingKey string) bool {
+	d, err := s.recDir(tenantID, recordingKey)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(d, completeFile))
+	return err == nil
+}
+
 // Stat says what this connector holds of a recording.
 func (s *recStore) Stat(tenantID, recordingKey string, now time.Time) tunnel.RecStatResponse {
 	d, err := s.recDir(tenantID, recordingKey)
@@ -115,8 +124,7 @@ func (s *recStore) Stat(tenantID, recordingKey string, now time.Time) tunnel.Rec
 		}
 	}
 	out.QuietSeconds = int64(quiet / time.Second)
-	_, statErr := os.Stat(filepath.Join(d, completeFile))
-	out.Complete = statErr == nil || (len(out.Streams) > 0 && quiet >= completeQuiet)
+	out.Complete = s.markedComplete(tenantID, recordingKey) || (len(out.Streams) > 0 && quiet >= completeQuiet)
 	return out
 }
 

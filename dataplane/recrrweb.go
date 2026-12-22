@@ -27,7 +27,7 @@ func (p *BrowserProxy) sendRrwebToConnector(connectorID, tenantID, userID, siteI
 		// the one line again.
 		Text *string `json:"text"`
 	}
-	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" {
+	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || !pageChunkSeq(batch.Seq) {
 		return
 	}
 	// Newline-terminated: chunks come back concatenated on replay, and
@@ -61,6 +61,9 @@ func (p *BrowserProxy) sendRrwebToConnector(connectorID, tenantID, userID, siteI
 	_ = p.ctrl.SendRecording(userID, siteID, host, mustIndexJSON(batch.RecordingKey, batch.Seq, size, connectorID))
 }
 
+// pageChunkSeq: a number a page's recorder can have counted to.
+func pageChunkSeq(n int) bool { return n >= 0 && n < 1<<31 }
+
 // maxKeyBatchBytes caps one POST /__captivo/keys body. A batch is a few
 // seconds of typing; 256 KiB is far beyond any honest one.
 const maxKeyBatchBytes = 256 << 10
@@ -89,7 +92,7 @@ func webKeyChunk(tenantID string, body []byte) (tunnel.RecWriteRequest, bool) {
 		Seq          int        `json:"seq"`
 		Events       []keyEvent `json:"events"`
 	}
-	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || batch.Seq < 0 {
+	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || !pageChunkSeq(batch.Seq) {
 		return tunnel.RecWriteRequest{}, false
 	}
 	events := make([]keyEvent, 0, len(batch.Events))

@@ -32,7 +32,11 @@ func handleRecWrite(st io.ReadWriteCloser, store *recStore, reqBytes []byte) {
 		writeRecFrame(st, tunnel.RecWriteResponse{Error: "missing format"})
 		return
 	}
-	n, err := store.Append(req.TenantID, req.RecordingKey, req.Format, req.Seq, req.Data)
+	write := store.Append
+	if req.Hold {
+		write = store.AppendCopy
+	}
+	n, err := write(req.TenantID, req.RecordingKey, req.Format, req.Seq, req.Data)
 	if err != nil {
 		writeRecFrame(st, tunnel.RecWriteResponse{Error: err.Error()})
 		return

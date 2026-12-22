@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,6 +35,9 @@ type recStore struct {
 	// maintenance worker's rewrites (recmaint.go), so a recording being erased is
 	// never written back. Chunk appends do not take it.
 	mu sync.Mutex
+	// appends orders the appends of one stream: a chunk's number is looked up
+	// and taken in one step. Streams share the locks by their path.
+	appends [32]sync.Mutex
 }
 
 type recChunk struct {
@@ -110,7 +115,31 @@ func (s *recStore) open(sealed []byte) ([]byte, error) {
 // JSON, and stored raw they took 2-10 times the disk they need. A compressed
 // chunk is <seq>-<plain length>.zst; a raw one <seq>.bin. Writing either removes
 // the other for the same seq, so a rewrite never leaves two answers for it.
+//
+// A stored chunk is never written over. One that arrives again is acknowledged
+// as it is; a different one under a number already taken is kept after the last,
+// so neither is lost: a web app's recorder numbers its own chunks, and two tabs
+// can count alike. Video is the exception until its session is over: the
+// finished file of an isolated session takes the place of its live relay.
 func (s *recStore) Append(tenantID, recordingKey, format string, seq int, plain []byte) (int, error) {
+	return s.append(tenantID, recordingKey, format, seq, plain, false)
+}
+
+// AppendCopy is Append for a copy of another connector's recording, which grows
+// by byte position: a number already taken means the sender's view of it is old.
+func (s *recStore) AppendCopy(tenantID, recordingKey, format string, seq int, plain []byte) (int, error) {
+	return s.append(tenantID, recordingKey, format, seq, plain, true)
+}
+
+// maxChunkSeq leaves room to number on after any chunk.
+const maxChunkSeq = 1 << 40
+
+var errChunkTaken = errors.New("chunk already stored")
+
+func (s *recStore) append(tenantID, recordingKey, format string, seq int, plain []byte, isCopy bool) (int, error) {
+	if seq < 0 || seq > maxChunkSeq {
+		return 0, errors.New("invalid chunk number")
+	}
 	d, err := s.dir(tenantID, recordingKey, format)
 	if err != nil {
 		return 0, err
@@ -122,6 +151,30 @@ func (s *recStore) Append(tenantID, recordingKey, format string, seq int, plain 
 	}
 	if err := os.MkdirAll(d, 0o700); err != nil {
 		return 0, err
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(d))
+	lock := &s.appends[h.Sum32()%uint32(len(s.appends))]
+	lock.Lock()
+	defer lock.Unlock()
+	if format != "video" || isCopy || s.markedComplete(tenantID, recordingKey) {
+		set, err := chunkFiles(d)
+		if err != nil {
+			return 0, err
+		}
+		for _, c := range set.byPlay {
+			if c.seq != seq {
+				continue
+			}
+			if isCopy {
+				return 0, errChunkTaken
+			}
+			if held, err := s.openChunk(c); err == nil && bytes.Equal(held, plain) {
+				return len(plain), nil
+			}
+			seq = set.byPlay[len(set.byPlay)-1].seq + 1
+			break
+		}
 	}
 	if err := s.writeChunk(d, seq, plain, compressible(format)); err != nil {
 		return 0, err

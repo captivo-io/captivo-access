@@ -37,7 +37,7 @@ func TestWebKeyChunk_ShapesAndMasks(t *testing.T) {
 	if !strings.HasSuffix(got, "\n") {
 		t.Fatal("chunk must be newline-terminated (NDJSON on replay)")
 	}
-	for _, b := range []string{`{}`, `{"recordingKey":"","seq":0,"events":[{"atMs":1,"text":"x"}]}`, `{"recordingKey":"k","seq":-1,"events":[{"atMs":1,"text":"x"}]}`, `{"recordingKey":"k","seq":0,"events":[]}`, `nope`} {
+	for _, b := range []string{`{}`, `{"recordingKey":"","seq":0,"events":[{"atMs":1,"text":"x"}]}`, `{"recordingKey":"k","seq":-1,"events":[{"atMs":1,"text":"x"}]}`, `{"recordingKey":"k","seq":4294967296,"events":[{"atMs":1,"text":"x"}]}`, `{"recordingKey":"k","seq":0,"events":[]}`, `nope`} {
 		if _, ok := webKeyChunk("acme", []byte(b)); ok {
 			t.Fatalf("accepted %s", b)
 		}
