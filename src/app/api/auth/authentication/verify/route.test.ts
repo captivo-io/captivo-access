@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (f: unknown) => f }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => true }));
 vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => "chal", clearChallenge: async () => {} }));
-vi.mock("@/lib/auth/rp", () => ({ getRpId: () => "acme.test", originMatchesRp: () => true, requestOrigin: () => "https://acme.test" }));
+vi.mock("@/lib/auth/rp", () => ({ getRpId: () => "acme.test", originMatchesRp: () => true }));
 vi.mock("@/lib/auth/webauthn", () => ({
   verifyAuthentication: async () => ({ verified: true, authenticationInfo: { newCounter: 2, userVerified: true, credentialBackedUp: false, credentialDeviceType: "singleDevice" } }),
 }));
@@ -53,7 +53,7 @@ import { POST } from "./route";
 
 const user = (over: Partial<User> = {}): User => ({ id: "u1", email: "ada@acme.test", name: "Ada", role: "ADMIN", status: "ACTIVE", directoryManaged: false, centerRole: null, captivoSub: null, ...over });
 const key = (u: User, over: Partial<Key> = {}): Key => ({ id: "pk1", userId: u.id, credentialId: "cred", publicKey: Buffer.from([1]), counter: BigInt(1), transports: [], label: "YubiKey", emergency: false, user: u, ...over });
-const call = () => POST(new NextRequest("https://acme.test/api/auth/authentication/verify", { method: "POST", body: JSON.stringify({ response: { id: "cred" } }), headers: { "content-type": "application/json" } }));
+const call = () => POST(new NextRequest("https://acme.test/api/auth/authentication/verify", { method: "POST", body: JSON.stringify({ response: { id: "cred" } }), headers: { host: "acme.test", "content-type": "application/json" } }));
 
 beforeEach(() => {
   h.key = null; h.linked = false; h.sessions = []; h.cookie = null; h.retired = []; h.audits = []; h.mails = [];

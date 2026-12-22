@@ -1,4 +1,4 @@
-import { bareHost } from "@/lib/auth/session-cookie";
+import { consoleOrigin } from "./console-origin";
 
 const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -13,9 +13,10 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
  * could otherwise act with an operator's cookie.
  *
  * Browsers send Sec-Fetch-Site on every request; it must say "same-origin".
- * Where it is missing, Origin must name this host. A request with neither is
- * refused: every browser that can hold the operator's cookie sends one of them
- * on a POST, and nothing else calls these routes (they take no bearer token).
+ * Where it is missing, Origin must be this console's own (console-origin.ts). A
+ * request with neither is refused: every browser that can hold the operator's
+ * cookie sends one of them on a POST, and the endpoints that machines call are
+ * listed in machine-paths.ts and take no cookie.
  * Safe methods pass: they change nothing, and CORS already keeps a cross-origin
  * page from reading the answer.
  */
@@ -24,12 +25,5 @@ export function isSameOriginRequest(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site) return site === "same-origin";
   const origin = req.headers.get("origin");
-  if (!origin || origin === "null") return false;
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
-  if (!host) return false;
-  try {
-    return bareHost(new URL(origin).host) === bareHost(host.split(",")[0].trim());
-  } catch {
-    return false;
-  }
+  return !!origin && origin === consoleOrigin(req.headers);
 }

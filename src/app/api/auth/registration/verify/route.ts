@@ -16,7 +16,8 @@ import { normalizeDisplayName } from "@/lib/auth/display-name";
 import { readRecoverClaims, clearRecoverToken } from "@/lib/auth/recover-token";
 import { getCurrentUser } from "@/lib/current-user";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getRpId, originMatchesRp, requestOrigin } from "@/lib/auth/rp";
+import { getRpId, originMatchesRp } from "@/lib/auth/rp";
+import { consoleOrigin } from "@/lib/http/console-origin";
 import { normalizeEmail } from "@/lib/auth/email";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -64,8 +65,8 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "challenge_expired" }, { status: 401 });
     }
 
-    const origin = requestOrigin(req);
-    if (!originMatchesRp(origin, getRpId())) {
+    const origin = consoleOrigin(req.headers);
+    if (!origin || !originMatchesRp(origin, getRpId())) {
       return NextResponse.json({ error: "origin_mismatch" }, { status: 400 });
     }
 
@@ -123,8 +124,8 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "challenge_expired" }, { status: 401 });
     }
 
-    const origin = requestOrigin(req);
-    if (!originMatchesRp(origin, getRpId())) {
+    const origin = consoleOrigin(req.headers);
+    if (!origin || !originMatchesRp(origin, getRpId())) {
       return NextResponse.json({ error: "origin_mismatch" }, { status: 400 });
     }
 
@@ -196,8 +197,8 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "challenge_expired" }, { status: 401 });
     }
 
-    const origin = requestOrigin(req);
-    if (!originMatchesRp(origin, getRpId())) {
+    const origin = consoleOrigin(req.headers);
+    if (!origin || !originMatchesRp(origin, getRpId())) {
       return NextResponse.json({ error: "origin_mismatch" }, { status: 400 });
     }
 
@@ -284,8 +285,8 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "challenge_expired" }, { status: 401 });
   }
 
-  const origin = requestOrigin(req);
-  if (!originMatchesRp(origin, getRpId())) {
+  const origin = consoleOrigin(req.headers);
+  if (!origin || !originMatchesRp(origin, getRpId())) {
     return NextResponse.json({ error: "origin_mismatch" }, { status: 400 });
   }
 

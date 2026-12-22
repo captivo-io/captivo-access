@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ACTIVITY_HEADER, isActivityRequest } from "@/lib/auth/activity-request";
+import { needsSameOrigin } from "@/lib/http/machine-paths";
+import { isSameOriginRequest } from "@/lib/http/same-origin";
 import { buildCsp, framedBySelf, isPagePath, newNonce } from "@/lib/security/csp";
 
 // NOTE: SESSION_COOKIE is NOT imported here from @/lib/auth/session — that
@@ -39,6 +41,10 @@ function forward(req: NextRequest): NextResponse {
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
+  // Anything that can act with a console cookie must come from the console itself.
+  if (needsSameOrigin(pathname) && !isSameOriginRequest(req)) {
+    return NextResponse.json({ error: "cross_site" }, { status: 403 });
+  }
   if (PUBLIC.some((p) => pathname === p || pathname.startsWith(p + "/")) || pathname.startsWith("/_next")) {
     return forward(req);
   }

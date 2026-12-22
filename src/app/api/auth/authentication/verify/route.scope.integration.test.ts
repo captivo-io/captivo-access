@@ -48,7 +48,7 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }),
 }));
 vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => "chal", clearChallenge: async () => {} }));
-vi.mock("@/lib/auth/rp", () => ({ getRpId: () => "example.test", originMatchesRp: () => true, requestOrigin: () => "https://example.test" }));
+vi.mock("@/lib/auth/rp", () => ({ getRpId: () => "example.test", originMatchesRp: () => true }));
 vi.mock("@/lib/auth/webauthn", () => ({
   verifyAuthentication: async () => ({ verified: true, authenticationInfo: { newCounter: 5, userVerified: true, credentialBackedUp: false, credentialDeviceType: "singleDevice" } }),
 }));

@@ -9,7 +9,8 @@ import { db } from "@/lib/db";
 import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 import { syncUserAtLogin } from "@/lib/directory/sync";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { getRpId, originMatchesRp, requestOrigin } from "@/lib/auth/rp";
+import { getRpId, originMatchesRp } from "@/lib/auth/rp";
+import { consoleOrigin } from "@/lib/http/console-origin";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { passkeyAmr, secondFactorGate } from "@/lib/auth/amr";
 import { getSessionPolicy } from "@/lib/policy/session-policy";
@@ -61,8 +62,8 @@ async function handler(req: NextRequest) {
     return NextResponse.json({ error: "verification_failed" }, { status: 401 });
   }
 
-  const origin = requestOrigin(req);
-  if (!originMatchesRp(origin, getRpId())) {
+  const origin = consoleOrigin(req.headers);
+  if (!origin || !originMatchesRp(origin, getRpId())) {
     return NextResponse.json({ error: "origin_mismatch" }, { status: 400 });
   }
 
