@@ -176,10 +176,16 @@ func setConsentCookie(w http.ResponseWriter) {
 // ?returnTo query if it is a site-relative path, else "/". Guards open redirects.
 func consentReturnTo(r *http.Request) string {
 	rt := r.URL.Query().Get("returnTo")
-	if strings.HasPrefix(rt, "/") && !strings.HasPrefix(rt, "//") {
-		return rt
+	if !strings.HasPrefix(rt, "/") || strings.HasPrefix(rt, "//") {
+		return "/"
 	}
-	return "/"
+	// Browsers read a backslash in the path as a slash ("/\\host" leaves the
+	// site); url.Parse refuses the control characters they drop.
+	path, _, _ := strings.Cut(rt, "?")
+	if u, err := url.Parse(rt); err != nil || u.Scheme != "" || u.Host != "" || strings.Contains(path, "\\") {
+		return "/"
+	}
+	return rt
 }
 
 type consentData struct {

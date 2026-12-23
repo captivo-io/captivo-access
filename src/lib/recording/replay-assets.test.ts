@@ -62,7 +62,7 @@ describe("replay assets", () => {
     expect(kids[1].attributes.href).toBe(style(sheet));
     expect(kids[2].attributes.href).toBe(`https://${HOST}/favicon.ico`);
     expect(kids[3].attributes.href).toBe("https://cdn.example/x.css");
-    expect(JSON.stringify(out[1])).toContain(font(`https://${HOST}/b.woff2`).replace(/\//g, "/"));
+    expect(JSON.stringify(out[1])).toContain(font(`https://${HOST}/b.woff2`));
     expect(JSON.stringify(out[2])).toContain(JSON.stringify(style(sheet)).slice(1, -1));
   });
 

@@ -144,7 +144,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		return
 	}
 	if err != nil || op != "ready" {
-		log.Printf("guac-tunnel site=%s: expected ready got op=%q args=%v err=%v", siteID, op, readyArgs, err)
+		log.Printf("guac-tunnel site=%s: expected ready got op=%q err=%v", siteID, op, err)
 		http.Error(w, "not ready", http.StatusBadGateway)
 		return
 	}

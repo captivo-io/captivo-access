@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { sha256 } from "@/lib/auth/tokens";
 
 // No 0/o, 1/l/i: the ticket may be read off a screen and typed.
@@ -6,9 +6,8 @@ const ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
 /** A connection ticket: 24 characters, about 118 bits; it starts connections for hours. */
 export function newDbTicket(): string {
-  const b = randomBytes(24);
   let s = "";
-  for (const x of b) s += ALPHABET[x % ALPHABET.length];
+  for (let i = 0; i < 24; i++) s += ALPHABET[randomInt(ALPHABET.length)];
   return s;
 }
 

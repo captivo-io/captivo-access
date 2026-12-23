@@ -75,19 +75,21 @@ func parseInstruction(r *bufio.Reader) (string, []string, error) {
 		if err != nil || n < 0 {
 			return "", nil, fmt.Errorf("bad length %q", lenStr)
 		}
-		val := make([]rune, n)
+		// The length is the sender's claim: memory grows with what arrives, never
+		// with the number (a huge one would panic and take the process down).
+		var val strings.Builder
 		for i := 0; i < n; i++ {
 			ch, _, err := r.ReadRune()
 			if err != nil {
 				return "", nil, err
 			}
-			val[i] = ch
+			val.WriteRune(ch)
 		}
 		sep, _, err := r.ReadRune()
 		if err != nil {
 			return "", nil, err
 		}
-		elems = append(elems, string(val))
+		elems = append(elems, val.String())
 		if sep == ';' {
 			break
 		}

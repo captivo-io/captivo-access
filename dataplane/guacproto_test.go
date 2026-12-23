@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInjectDrivePath(t *testing.T) {
@@ -85,4 +86,14 @@ func TestTheUsersInputIsHeldButTheirConnectionLives(t *testing.T) {
 			t.Errorf("%s held: guacd would drop the user", op)
 		}
 	}
+}
+
+func TestParseInstructionHugeLengthIsAnErrorNotAPanic(t *testing.T) {
+	for _, in := range []string{"9000000000000000000.key;", "4000000000.key;", "3.key,9000000000000000000.1;"} {
+		if _, _, err := parseInstruction(bufio.NewReader(strings.NewReader(in))); err == nil {
+			t.Fatalf("%q was accepted", in)
+		}
+	}
+	// What a viewer holding control of a live RDP session sends is parsed here.
+	newRdpControl(time.Now(), nil, nil).fromAdmin([]byte("9000000000000000000.key;"))
 }

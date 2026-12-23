@@ -72,3 +72,13 @@ describe("safeReturnTo", () => {
     });
   });
 });
+
+describe("same-site paths", () => {
+  it("keeps a path with its query", () => {
+    for (const p of ["/", "/admin/sites?x=1#a", "/app?user=DOM\\bob"]) expect(safeReturnTo(p)).toBe(p);
+  });
+
+  it("refuses paths a browser reads as another site", () => {
+    for (const p of ["//evil.com", "/\\evil.com", "/\t/evil.com", "/\n/evil.com", "\\\\evil.com"]) expect(safeReturnTo(p)).toBe("/");
+  });
+});
