@@ -20,8 +20,15 @@ import { consoleDomain } from "@/lib/tenant/console-domain";
  */
 export function safeReturnTo(raw: string | null | undefined): string {
   if (!raw) return "/";
-  // Relative path (single leading slash, not protocol-relative "//").
-  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  // Relative path. Parsed the way a browser does: it reads "\" as "/" and drops
+  // tabs and newlines, so "/\host" and "/<tab>/host" leave the site like "//host".
+  if (raw.startsWith("/")) {
+    try {
+      return new URL(raw, "https://same-site.invalid").origin === "https://same-site.invalid" ? raw : "/";
+    } catch {
+      return "/";
+    }
+  }
 
   if (multiTenantEnabled()) {
     const cd = consoleDomain()?.toLowerCase().replace(/^\./, "");

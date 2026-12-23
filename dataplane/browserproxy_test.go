@@ -1078,6 +1078,10 @@ func TestConsentReturnTo(t *testing.T) {
 		"//evil.example":       "/", // protocol-relative -> open-redirect guard
 		"https://evil.example": "/",
 		"":                     "/",
+		`/\evil.example`:       "/", // browsers read the backslash as a slash
+		`/./\evil.example`:     "/", // http.Redirect cleans this to the one above
+		"/\t/evil.example":     "/", // browsers drop the tab
+		`/app?user=DOM\bob`:    `/app?user=DOM\bob`,
 	}
 	for in, want := range cases {
 		r := httptest.NewRequest(http.MethodGet, "/__captivo/consent?returnTo="+url.QueryEscape(in), nil)
