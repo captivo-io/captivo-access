@@ -1,6 +1,6 @@
 "use client";
 import { useSyncExternalStore } from "react";
-import { DEFAULT_THEME } from "./theme-boot";
+import { SERVER_THEME } from "./theme-boot";
 
 export type ThemePref = "light" | "dark" | "system";
 
@@ -13,7 +13,8 @@ export function resolveTheme(pref: ThemePref, systemPrefersDark: boolean): "ligh
 /**
  * The theme is the Captivo family's `captivo-theme` cookie, on `.captivo.io`
  * where the host is under it: Portal, Captivo ID and this console then show
- * the same choice. Without a choice the console is light (the owner's default).
+ * the same choice. Without a choice, or with "system", the console follows the
+ * device.
  */
 export const THEME_COOKIE = "captivo-theme";
 
@@ -21,24 +22,39 @@ export function themeCookieDomain(hostname: string): string | null {
   return hostname === "captivo.io" || hostname.endsWith(".captivo.io") ? ".captivo.io" : null;
 }
 
-const listeners = new Set<() => void>();
-function subscribe(l: () => void) {
-  listeners.add(l);
-  return () => listeners.delete(l);
+// The attribute on <html> is the one truth: the before-paint script writes it, also when the device changes.
+function subscribe(onChange: () => void) {
+  const watch = new MutationObserver(onChange);
+  watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-theme-choice"] });
+  return () => watch.disconnect();
 }
-// Pure: the theme a data-theme value stands for; anything unset is the default.
+// Pure: the theme a data-theme value stands for.
 export function themeOf(value: string | undefined): "light" | "dark" {
-  return value === "light" || value === "dark" ? value : DEFAULT_THEME;
+  return value === "light" || value === "dark" ? value : SERVER_THEME;
 }
 function getSnapshot(): "light" | "dark" {
   return themeOf(document.documentElement.dataset.theme);
 }
 function getServerSnapshot(): "light" | "dark" {
-  return DEFAULT_THEME;
+  return SERVER_THEME;
 }
 
-export function setTheme(t: "light" | "dark") {
-  document.documentElement.dataset.theme = t;
+// Pure: what somebody picked; "system" when nobody picked anything.
+export function choiceOf(cookie: string, old: string | null): ThemePref {
+  const picked = /(?:^|; )captivo-theme=(light|dark|system)/.exec(cookie)?.[1] ?? old;
+  return picked === "light" || picked === "dark" ? picked : "system";
+}
+function getChoice(): ThemePref {
+  let old: string | null = null;
+  try {
+    old = localStorage.getItem("ca-theme");
+  } catch {
+    /* storage blocked */
+  }
+  return choiceOf(document.cookie, old);
+}
+
+export function setTheme(t: ThemePref) {
   const domain = themeCookieDomain(location.hostname);
   document.cookie =
     `${THEME_COOKIE}=${t}; path=/; max-age=31536000; samesite=lax` +
@@ -49,7 +65,9 @@ export function setTheme(t: "light" | "dark") {
   } catch {
     /* storage blocked: the cookie is enough */
   }
-  listeners.forEach((l) => l());
+  const root = document.documentElement;
+  root.dataset.theme = resolveTheme(t, window.matchMedia("(prefers-color-scheme: dark)").matches);
+  root.dataset.themeChoice = t;
 }
 
 /** The theme in use, following every change made through setTheme. */
@@ -57,9 +75,14 @@ export function useTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 }
 
+/** What was picked: light, dark, or system for whoever follows the device. */
+export function useThemeChoice(): ThemePref {
+  return useSyncExternalStore(subscribe, getChoice, () => "system");
+}
+
 /** One button: the icon shows the theme it switches to. */
 export function ThemeSwitcher() {
-  const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const theme = useTheme();
   const next = theme === "dark" ? "light" : "dark";
   return (
     <button

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { timeZoneList } from "@/app/(app)/_shell/timezone-select";
-import { setTheme, useTheme } from "@/components/theme-switcher";
+import { setTheme, useThemeChoice } from "@/components/theme-switcher";
 import { DISPLAY_NAME_MAX } from "@/lib/auth/display-name";
 import { AccountHead } from "../account-head";
 
@@ -40,7 +40,7 @@ export function PreferencesView({ view, workspace, recoveryOn, idLinked, account
   serverNow: string;
 }) {
   const router = useRouter();
-  const theme = useTheme();
+  const theme = useThemeChoice();
   const [saved, setSaved] = useState({ name, timezone });
   const [n, setN] = useState(name);
   const [tz, setTz] = useState(timezone);
@@ -130,11 +130,11 @@ export function PreferencesView({ view, workspace, recoveryOn, idLinked, account
           </div>
         </div>
         <div className="pol-row">
-          <div className="pol-label"><span className="pol-label-t">Theme</span><span className="pol-desc">Applies immediately; shared with Captivo Portal and Captivo ID on this browser.</span></div>
+          <div className="pol-label"><span className="pol-label-t">Theme</span><span className="pol-desc">Device follows the light or dark setting of this device. Applies immediately; shared with Captivo Portal and Captivo ID on this browser.</span></div>
           <div className="ac-ctl">
             <div className="seg" role="radiogroup" aria-label="Theme">
-              {(["light", "dark"] as const).map((t) => (
-                <button key={t} type="button" role="radio" aria-checked={theme === t} className={theme === t ? "seg-opt on" : "seg-opt"} onClick={() => setTheme(t)}>{t === "light" ? "Light" : "Dark"}</button>
+              {(["system", "light", "dark"] as const).map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={theme === t} className={theme === t ? "seg-opt on" : "seg-opt"} onClick={() => setTheme(t)}>{t === "system" ? "Device" : t === "light" ? "Light" : "Dark"}</button>
               ))}
             </div>
           </div>
