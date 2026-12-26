@@ -79,7 +79,7 @@ func TestBrowserProxyReplayAssetIsNotASession(t *testing.T) {
 
 	reg := NewRegistry()
 	reg.Set("c1", &Session{mux: srv})
-	ctrl := &fakeControl{userID: "u1", siteID: "s1", connID: "c1", upstream: "http://app.internal", allow: true, reason: "allow"}
+	ctrl := &fakeControl{mayView: true, userID: "u1", siteID: "s1", connID: "c1", upstream: "http://app.internal", allow: true, reason: "allow"}
 	web := NewWebActivityTracker()
 	p := &BrowserProxy{reg: reg, ctrl: ctrl, managerURL: "https://platform.example", audit: NewAuditQueue(100), web: web, webIdle: 5 * time.Minute}
 

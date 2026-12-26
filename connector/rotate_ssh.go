@@ -46,7 +46,7 @@ func (t *linuxTarget) hostKeyCallback(_ string, _ net.Addr, key ssh.PublicKey) e
 }
 
 func (t *linuxTarget) dial(ctx context.Context, user string, auth []ssh.AuthMethod) (*ssh.Client, error) {
-	d := net.Dialer{Timeout: 8 * time.Second}
+	d := targetDialer(8 * time.Second)
 	conn, err := d.DialContext(ctx, "tcp", t.addr)
 	if err != nil {
 		return nil, err

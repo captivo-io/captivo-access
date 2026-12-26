@@ -100,7 +100,7 @@ func forwardLogs(req tunnel.LogForwardRequest, allow *TargetMatcher) (int, error
 }
 
 func dialLogTarget(req tunnel.LogForwardRequest, host string) (net.Conn, error) {
-	d := &net.Dialer{Timeout: logForwardDialTimeout}
+	d := targetDialer(logForwardDialTimeout)
 	switch req.Transport {
 	case "udp":
 		c, err := d.Dial("udp", req.Target)

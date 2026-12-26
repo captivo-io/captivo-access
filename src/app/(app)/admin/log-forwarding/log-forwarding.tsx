@@ -33,6 +33,7 @@ const SAVE_ERRORS: Record<string, string> = {
   invalid_url: "Enter a full URL, like https://logs.example.com/ingest.",
   https_required: "The address must start with https://.",
   invalid_header: "A header name has only letters, digits and dashes.",
+  secret_again: "Enter the token or key again: the saved one was for the previous address.",
   secret_required: "Enter the token or key once; it is kept after that.",
   invalid_site: "Choose the Datadog site.",
   too_many: `A workspace can have up to ${MAX_DESTINATIONS} destinations.`,

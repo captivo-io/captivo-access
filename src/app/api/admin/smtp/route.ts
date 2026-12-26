@@ -27,8 +27,11 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     return NextResponse.json({ error: "host_port_from_required" }, { status: 400 });
   }
 
-  const existing = await db.smtpConfig.findUnique({ where: { tenantId: currentTenantId() }, select: { password: true } });
-  // Blank password on save = keep the stored one.
+  const existing = await db.smtpConfig.findUnique({ where: { tenantId: currentTenantId() }, select: { password: true, host: true, port: true, username: true } });
+  // Blank password on save = keep the stored one, for the server it was entered
+  // for: a changed address must not be handed somebody else's password.
+  const sameServer = existing && existing.host.toLowerCase() === host.toLowerCase() && existing.port === port && existing.username === username;
+  if (existing && !password && !sameServer) return NextResponse.json({ error: "password_again" }, { status: 400 });
   const encPassword = password ? encrypt(password) : existing?.password ?? "";
   if (!encPassword) return NextResponse.json({ error: "password_required" }, { status: 400 });
 

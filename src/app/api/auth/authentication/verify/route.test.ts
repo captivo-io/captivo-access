@@ -8,7 +8,7 @@ import { NextRequest } from "next/server";
 type User = { id: string; email: string; name: string; role: string; status: string; directoryManaged: boolean; centerRole: string | null; captivoSub: string | null };
 type Key = { id: string; userId: string; credentialId: string; publicKey: Buffer; counter: bigint; transports: string[]; label: string; emergency: boolean; user: User };
 
-const h = vi.hoisted(() => ({
+const h = vi.hoisted(() => ({ fresh: true,
   key: null as Key | null,
   linked: false,
   sessions: [] as { userId: string; emergency?: boolean }[],
@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (f: unknown) => f }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => true }));
-vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => "chal", clearChallenge: async () => {} }));
+vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => "chal", clearChallenge: async () => {}, spendChallenge: () => h.fresh }));
 vi.mock("@/lib/auth/rp", () => ({ getRpId: () => "acme.test", originMatchesRp: () => true }));
 vi.mock("@/lib/auth/webauthn", () => ({
   verifyAuthentication: async () => ({ verified: true, authenticationInfo: { newCounter: 2, userVerified: true, credentialBackedUp: false, credentialDeviceType: "singleDevice" } }),

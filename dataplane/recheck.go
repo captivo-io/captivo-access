@@ -74,6 +74,14 @@ func (ls *liveSession) SetTicket(tk issuedTicket) {
 	ls.mu.Unlock()
 }
 
+// SetSignIn names the workspace and console sign-in of a session whose ticket
+// the manager keeps (database, Kubernetes), so ending that sign-in ends it at once.
+func (ls *liveSession) SetSignIn(tenantID, signInID string) {
+	ls.mu.Lock()
+	ls.tenantID, ls.signInID = tenantID, signInID
+	ls.mu.Unlock()
+}
+
 type recheckTarget struct {
 	id, userID, siteID, clientIP string
 	auth                         signIn
@@ -151,6 +159,32 @@ func endBrowserSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, 
 	return n
 }
 
+// endNativeSessions ends the database and Kubernetes sessions a revocation
+// names by user, workspace or the console sign-in their ticket came from. The
+// manager's own answer about the ticket (every minute) stays the safety net.
+func endNativeSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, reason string) int {
+	if hub == nil || sel.empty() {
+		return 0
+	}
+	var hit []recheckTarget
+	hub.mu.RLock()
+	for _, ls := range hub.m {
+		ls.mu.Lock()
+		if ls.native && ls.ticket == nil && ls.signInID != "" && sel.matches(issuedTicket{TenantID: ls.tenantID, UserID: ls.userID, SignIn: signIn{ID: ls.signInID}}) {
+			hit = append(hit, recheckTarget{id: ls.id, userID: ls.userID, siteID: ls.siteID})
+		}
+		ls.mu.Unlock()
+	}
+	hub.mu.RUnlock()
+	n := 0
+	for _, t := range hit {
+		if endByPolicy(hub, audit, t.id, t.userID, t.siteID, reason) {
+			n++
+		}
+	}
+	return n
+}
+
 // endWebSockets closes a web app's open sockets for the same sign-ins and users.
 func endWebSockets(audit *AuditQueue, sel ticketSelector, reason string) int {
 	if sel.empty() {
@@ -159,7 +193,7 @@ func endWebSockets(audit *AuditQueue, sel ticketSelector, reason string) int {
 	webSockets.Lock()
 	var hit []*watchedWS
 	for _, w := range webSockets.m {
-		if sel.namesBrowser(w.userID, w.token) {
+		if sel.namesBrowser(w.userID, w.auth.Token) {
 			hit = append(hit, w)
 		}
 	}
@@ -203,8 +237,9 @@ var webSockets = struct {
 }{m: map[uint64]*watchedWS{}}
 
 type watchedWS struct {
-	userID, siteID, token, clientIP string
-	close                           func()
+	userID, siteID, clientIP string
+	auth                     signIn // a person's console sign-in, or an agent's token
+	close                    func()
 }
 
 func watchWebSocket(w *watchedWS) (forget func()) {
@@ -277,7 +312,7 @@ func recheckWebSockets(ctrl accessChecker, audit *AuditQueue) {
 	}
 	webSockets.Unlock()
 	for _, w := range list {
-		reason, ok := accessReason(ctrl, w.userID, w.siteID, signIn{Kind: signInSession, Token: w.token}, w.clientIP)
+		reason, ok := accessReason(ctrl, w.userID, w.siteID, w.auth, w.clientIP)
 		if !ok || reason == "" {
 			continue
 		}

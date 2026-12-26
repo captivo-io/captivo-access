@@ -226,7 +226,7 @@ func myRSAPassword(password string, scramble []byte, keyPEM []byte) ([]byte, err
 // before anything about the account is sent.
 func myDial(req tunnel.DbDialRequest, caps uint32) (*myConn, myGreeting, uint32, bool, error) {
 	addr := net.JoinHostPort(req.Host, req.Port)
-	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	raw, err := dialTarget(addr, 10*time.Second)
 	if err != nil {
 		return nil, myGreeting{}, 0, false, errors.New("the database server can't be reached from the connector")
 	}

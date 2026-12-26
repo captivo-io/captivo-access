@@ -5,7 +5,7 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { appendAuditEvents } from "@/lib/audit/append";
 import { clientIp } from "@/lib/request-ip";
-import { withTenantRoute } from "@/lib/tenant/request";
+import { inTenant, withDeferredTenantRoute, withTenantRoute } from "@/lib/tenant/request";
 import { requestErasure } from "@/lib/recording/erasure";
 import { pushConnectorPolicy } from "@/lib/connector/policy";
 import { connectorForRecording } from "@/lib/recording/connector-of";
@@ -33,17 +33,17 @@ export const GET = withTenantRoute(async (_req: Request, { params }: { params: P
   );
 });
 
-export const DELETE = withTenantRoute(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
+/** Marks the recording and writes the audit rows: everything that must be committed before a connector is told. */
+async function request(req: Request, id: string): Promise<{ refusal: Response } | { holders: string[] }> {
   const admin = await getCurrentUser();
-  if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (!admin) return { refusal: NextResponse.json({ error: "unauthorized" }, { status: 401 }) };
+  if (!can(admin.role, "configure")) return { refusal: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
 
-  const { id } = await params;
   const rec = await db.sessionRecording.findUnique({
     where: { id },
     select: { id: true, siteId: true, userId: true, host: true, startedAt: true, eventCount: true, bytes: true },
   });
-  if (!rec) return NextResponse.json({ error: "not_found" }, { status: 404 });
+  if (!rec) return { refusal: NextResponse.json({ error: "not_found" }, { status: 404 }) };
 
   // Resolve the vendor's email for a human-readable audit reason.
   const vendor = await db.user.findUnique({ where: { id: rec.userId }, select: { email: true } });
@@ -54,15 +54,11 @@ export const DELETE = withTenantRoute(async (req: Request, { params }: { params:
   // confirms; see src/lib/recording/erasure.ts.
   await requestErasure(id);
 
-  // Push the erasure to the owning connector now (best-effort). It carries the
-  // pending-key list + retention window; an offline connector is retried by the
-  // site-health reconcile and on its next connect. The row clears when the
-  // connector confirms (see /api/internal/recording/erasure-ack).
-  // With copies on other members of its group, every holder is asked, the copies too.
+  // The connectors that hold it. With copies on other members of its group,
+  // every holder is asked, the copies too.
   const holder = await connectorForRecording(rec);
   const copies = await db.recordingReplica.findMany({ where: { recordingId: id }, select: { connectorId: true } });
   const holders = [...new Set([...(holder ? [holder] : []), ...copies.map((c) => c.connectorId)])];
-  await Promise.all(holders.map((h) => pushConnectorPolicy(h).catch(() => null)));
 
   // Audit the deletion in the tamper-evident chain. Best-effort: the delete is
   // the primary action, so an audit failure is logged but does not fail the call.
@@ -92,6 +88,22 @@ export const DELETE = withTenantRoute(async (req: Request, { params }: { params:
     summary: `Requested erasure of recording ${id} (applied when its connector confirms)`,
     clientIp: clientIp(req.headers) ?? null,
   });
+  return { holders };
+}
+
+export const DELETE = withDeferredTenantRoute(async (tenantId, req: Request, { params }: { params: Promise<{ id: string }> }) => {
+  const { id } = await params;
+  const done = await inTenant(tenantId, () => request(req, id));
+  if ("refusal" in done) return done.refusal;
+
+  // Push the erasure to the owning connectors now (best-effort), each in a scope
+  // of its own: inside the one above, a connector that confirms at once would be
+  // confirming a request nobody else can see yet. The push carries the pending-key
+  // list + retention window; an offline connector is retried by the site-health
+  // reconcile and on its next connect. The row clears when the connector confirms
+  // (see /api/internal/recording/erasure-ack).
+  await Promise.all(done.holders.map((h) => inTenant(tenantId, () => pushConnectorPolicy(h)).catch(() => null)));
+
   // 202, not 200: accepted and queued. An offline connector delays the erasure, and
   // saying "ok" would be a compliance claim the system cannot yet support.
   return NextResponse.json(

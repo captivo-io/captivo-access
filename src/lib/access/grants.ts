@@ -56,11 +56,12 @@ export async function listGrants() {
   });
 }
 
-export async function revokeGrant(id: string, by?: { userId?: string | null; reason?: string | null }): Promise<void> {
-  await db.accessGrant.updateMany({
+export async function revokeGrant(id: string, by?: { userId?: string | null; reason?: string | null }): Promise<boolean> {
+  const r = await db.accessGrant.updateMany({
     where: { id },
     data: { status: "REVOKED", revokedAt: new Date(), revokedById: by?.userId ?? null, revokeReason: by?.reason ?? null },
   });
+  return r.count > 0;
 }
 
 export async function listUserGrants(userId: string) {

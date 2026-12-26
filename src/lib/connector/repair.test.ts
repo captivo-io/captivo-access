@@ -96,7 +96,7 @@ describe("buildConnectorUpdateCommand", () => {
   });
   it("does NOT include a pair code or wipe the token volume", () => {
     const cmd = buildConnectorUpdateCommand("https://mgr.example.com", "wss://connect.example.com");
-    expect(cmd).not.toContain("PAIR_CODE");
+    expect(cmd).not.toContain("-e PAIR_CODE");
     expect(cmd).not.toContain("docker volume rm");
   });
 });

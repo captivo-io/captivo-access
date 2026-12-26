@@ -1,8 +1,12 @@
 package main
 
 import (
+	"errors"
 	"net"
+	"strings"
 	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
 )
@@ -45,19 +49,47 @@ func policyAllowed(authority string) bool {
 // (169.254.0.0/16, fe80::/10) regardless of the egress matchers — these are
 // never legitimate resource targets and are the classic SSRF pivot to a cloud
 // instance's credential endpoint. Loopback and RFC-1918 LAN are deliberately
-// NOT blocked: those are valid on-prem resource targets. Only IP-literal
-// targets are inspected (hostnames resolve at dial time; the realistic
-// metadata vector is a literal 169.254.169.254).
+// NOT blocked: those are valid on-prem resource targets. This looks at address
+// literals, in every way they can be written; a name is checked by the address
+// it resolves to, when it is dialled (dialControl).
 func isBlockedTarget(authority string) bool {
 	host, _, err := net.SplitHostPort(authority)
 	if err != nil {
 		host = authority
 	}
-	ip := net.ParseIP(host)
+	host = strings.Trim(host, "[]")
+	host, _, _ = strings.Cut(host, "%") // fe80::1%eth0
+	return blockedIP(net.ParseIP(host))
+}
+
+func blockedIP(ip net.IP) bool {
 	if ip == nil {
 		return false
 	}
+	if v4 := ip.To4(); v4 != nil { // ::ffff:169.254.169.254 is 169.254.169.254
+		ip = v4
+	}
 	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
+var errBlockedAddress = errors.New("target not allowed: link-local address")
+
+// dialControl refuses a link-local address just before connecting to it, so a
+// name that resolves to one is refused as the address itself is.
+func dialControl(_, address string, _ syscall.RawConn) error {
+	if isBlockedTarget(address) {
+		return errBlockedAddress
+	}
+	return nil
+}
+
+// targetDialer dials a resource. Every connection to one goes through it.
+func targetDialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: timeout, Control: dialControl}
+}
+
+func dialTarget(addr string, timeout time.Duration) (net.Conn, error) {
+	return targetDialer(timeout).Dial("tcp", addr)
 }
 
 // egressAllowed is the effective boundary: link-local/metadata is always denied,

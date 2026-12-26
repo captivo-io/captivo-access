@@ -161,7 +161,8 @@ func systemResolve(ctx context.Context, host string) ([]net.IP, error) {
 
 // decide returns the address to dial for host:port under rule r, or a reason
 // it is refused. Report-only rules record what they would refuse and allow it,
-// except what is never allowed.
+// except what is never allowed and what the connector's own limits refuse: a
+// resource's trial setting does not open what the connector may not reach.
 func decide(ctx context.Context, r *egressRule, allow *TargetMatcher, resolve egressResolver, host, port string) (string, string) {
 	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
 	dest := net.JoinHostPort(host, port)
@@ -207,8 +208,12 @@ func decide(ctx context.Context, r *egressRule, allow *TargetMatcher, resolve eg
 		reason = "internal network"
 	}
 	// The connector's own egress boundary still applies to the internal network.
-	if reason == "" && internalIP(pick[0]) && !egressAllowed(allow, dest) {
-		reason = "outside the connector's allowed targets"
+	if internalIP(pick[0]) && !egressAllowed(allow, dest) {
+		if reason == "" {
+			reason = "outside the connector's allowed targets"
+		}
+		r.note(dest, reason, true)
+		return "", reason
 	}
 	if reason != "" {
 		r.note(dest, reason, !r.reportOnly)

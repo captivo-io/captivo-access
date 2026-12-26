@@ -17,6 +17,6 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const token = typeof body.token === "string" ? body.token : "";
   const reset = await verifyPasskeyReset(token);
   if (!reset || reset.user.status !== "ACTIVE") return NextResponse.json({ error: "reset_invalid" }, { status: 410 });
-  await setRecoverToken(reset.user.id, reset.id);
+  await setRecoverToken(reset.user.id, { resetId: reset.id });
   return NextResponse.json({ ok: true });
 });

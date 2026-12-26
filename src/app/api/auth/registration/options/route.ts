@@ -11,6 +11,7 @@ import { db } from "@/lib/db";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { hasAnyUser } from "@/lib/auth/bootstrap";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
+import { setupCodeMatches } from "@/lib/auth/setup-code";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { emergencyEnableRefusal, userLinkedNow } from "@/lib/auth/local-sign-in";
 
@@ -91,6 +92,9 @@ async function handler(req: NextRequest) {
   }
   if (await hasAnyUser()) {
     return NextResponse.json({ error: "already_setup" }, { status: 409 });
+  }
+  if (!setupCodeMatches(body.code)) {
+    return NextResponse.json({ error: "setup_code_wrong" }, { status: 403 });
   }
 
   const email = typeof body.email === "string" ? body.email.trim() : "";

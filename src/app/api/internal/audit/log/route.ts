@@ -33,54 +33,103 @@ function sendTicketNotes(tenantId: string | null): void {
 // since the per-tenant audit chain (appendAuditEvents keys on
 // currentTenantId()) requires each event to land under its own tenant.
 async function resolveEventTenant(e: AuditInput): Promise<string | null> {
-  if (e.siteId) {
+  // NUL is refused by PostgreSQL; neither an id nor a host has one.
+  if (e.siteId && !e.siteId.includes("\0")) {
     const tid = await resolveTenantBySite(e.siteId);
     if (tid) return tid;
   }
-  if (e.host) return resolveTenantByHostname(e.host);
+  if (e.host && !e.host.includes("\0")) return resolveTenantByHostname(e.host);
   return null;
 }
 
-async function handler(req: NextRequest) {
-  const body = (await req.json().catch(() => ({}))) as { events?: AuditInput[] };
-  const events = Array.isArray(body.events) ? body.events : [];
+// How long one call may keep trying before it hands the rest back: the data
+// plane's client gives up at 10 s, and what it does not hear about it sends again.
+const TRY_FOR_MS = 6_000;
 
-  // Flag off (self-host): a single implicit "default" tenant — collapse to the
-  // prior behavior exactly, one append call for the whole batch, no per-event
-  // resolution.
+type Indexed = { i: number; e: AuditInput };
+
+/**
+ * Appends a group; when that fails, its halves, down to the event that cannot
+ * be stored. One bad event costs itself, not the batch it came in. Returns the
+ * stored and pushes the indexes of the rest to `failed`.
+ */
+async function appendOrSplit(group: Indexed[], append: (events: AuditInput[]) => Promise<number>, failed: number[], until: number): Promise<AuditInput[]> {
+  if (Date.now() > until) {
+    failed.push(...group.map((x) => x.i));
+    return [];
+  }
+  try {
+    await append(group.map((x) => x.e));
+    return group.map((x) => x.e);
+  } catch (err) {
+    if (group.length === 1) {
+      console.error("audit: event not stored", err);
+      failed.push(group[0].i);
+      return [];
+    }
+    const mid = group.length >> 1;
+    return [
+      ...(await appendOrSplit(group.slice(0, mid), append, failed, until)),
+      ...(await appendOrSplit(group.slice(mid), append, failed, until)),
+    ];
+  }
+}
+
+async function handler(req: NextRequest) {
+  const body = (await req.json().catch(() => null)) as { events?: AuditInput[] } | null;
+  // Not JSON is not "no events": the sender keeps its batch.
+  if (!body) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+  const events = Array.isArray(body.events) ? body.events : [];
+  const failed: number[] = [];
+  const until = Date.now() + TRY_FOR_MS;
+
+  // Flag off (self-host): a single implicit "default" tenant, no per-event resolution.
   if (!multiTenantEnabled()) {
-    const inserted = await appendAuditEvents(events);
-    await noteClosed(events);
-    if (await noteTickets(events)) sendTicketNotes(null);
-    return NextResponse.json({ inserted });
+    const stored = await appendOrSplit(events.map((e, i) => ({ i, e })), appendAuditEvents, failed, until);
+    await noteClosed(stored);
+    if (await noteTickets(stored)) sendTicketNotes(null);
+    return NextResponse.json({ inserted: stored.length, failed });
   }
 
-  const groups = new Map<string, AuditInput[]>();
+  const groups = new Map<string, Indexed[]>();
   let dropped = 0;
-  for (const e of events) {
-    const tid = await resolveEventTenant(e);
+  for (const [i, e] of events.entries()) {
+    let tid: string | null;
+    try {
+      tid = await resolveEventTenant(e);
+    } catch (err) {
+      console.error("audit: event's workspace not resolved", err);
+      failed.push(i);
+      continue;
+    }
     if (!tid) {
       dropped++;
       continue;
     }
     const group = groups.get(tid);
-    if (group) group.push(e);
-    else groups.set(tid, [e]);
+    if (group) group.push({ i, e });
+    else groups.set(tid, [{ i, e }]);
   }
 
   let inserted = 0;
   for (const [tid, group] of groups) {
-    let notes = false;
-    inserted += await withTenant(tid, async () => {
-      const n = await appendAuditEvents(group);
-      await noteClosed(group);
-      notes = await noteTickets(group);
-      return n;
-    });
-    if (notes) sendTicketNotes(tid);
+    const stored = await appendOrSplit(group, (evs) => withTenant(tid, () => appendAuditEvents(evs)), failed, until);
+    inserted += stored.length;
+    if (!stored.length) continue;
+    // In a scope of its own: a statement that fails in a transaction undoes all
+    // of it, and these notes must not undo the log.
+    try {
+      const notes = await withTenant(tid, async () => {
+        await noteClosed(stored);
+        return noteTickets(stored);
+      });
+      if (notes) sendTicketNotes(tid);
+    } catch (err) {
+      console.error("audit: follow-up of closed sessions failed", err);
+    }
   }
 
-  return NextResponse.json({ inserted, dropped });
+  return NextResponse.json({ inserted, dropped, failed });
 }
 
 // requireDataplaneSecret is the outermost gate: an unauthenticated caller never

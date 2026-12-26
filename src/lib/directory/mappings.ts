@@ -63,6 +63,11 @@ export async function listGroupMappingsLite(directoryId: string): Promise<Mappin
   return out;
 }
 
+/** The resource is one of this workspace's (RLS-scoped read). */
+async function ownSite(id: string): Promise<boolean> {
+  return !!(await db.site.findUnique({ where: { id }, select: { id: true } }));
+}
+
 export async function createGroupMapping(input: {
   directoryId: string;
   groupDN: string;
@@ -80,6 +85,7 @@ export async function createGroupMapping(input: {
     }
   } else {
     if (!input.siteId) return { ok: false, error: "Choose a site." };
+    if (!(await ownSite(input.siteId))) return { ok: false, error: "That resource no longer exists." };
   }
 
   // The directory must be one of this tenant's (RLS-scoped read).
@@ -111,15 +117,19 @@ export async function createGroupMapping(input: {
 export async function updateGroupMapping(
   id: string,
   input: { groupDN?: string; role?: ConsoleRole | null; siteId?: string | null; enabled?: boolean },
-): Promise<void> {
+): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
+  if (!(await db.groupMapping.findFirst({ where: { id }, select: { id: true } }))) return { ok: false, error: "not_found", status: 404 };
+  if (input.role != null && !(CONSOLE_ROLES as readonly string[]).includes(input.role)) return { ok: false, error: "invalid_role", status: 400 };
+  if (input.siteId != null && !(typeof input.siteId === "string" && (await ownSite(input.siteId)))) return { ok: false, error: "site_not_found", status: 400 };
   const data: Record<string, unknown> = {};
   if (typeof input.groupDN === "string") data.groupDN = input.groupDN.trim();
   if (typeof input.enabled === "boolean") data.enabled = input.enabled;
   if (input.role !== undefined) data.role = input.role;
   if (input.siteId !== undefined) data.siteId = input.siteId;
   await db.groupMapping.update({ where: { id }, data });
+  return { ok: true };
 }
 
-export async function deleteGroupMapping(id: string): Promise<void> {
-  await db.groupMapping.delete({ where: { id } }).catch(() => {});
+export async function deleteGroupMapping(id: string): Promise<boolean> {
+  return (await db.groupMapping.deleteMany({ where: { id } })).count > 0;
 }

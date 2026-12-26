@@ -216,12 +216,14 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
     // Looking at an earlier password changes nothing about the current one, so it does not bring the next rotation forward.
     const again = s.method && !earlier ? new Date(Date.now() + AFTER_REVEAL_ROTATES_MS) : null;
     if (again && s.on) await db.vaultCredential.update({ where: { siteId: id }, data: { rotateDueAt: again } });
-    await recordAdminAction({
+    const recorded = await recordAdminAction({
       actor, action: "resource.password_reveal", targetType: "resource", targetId: id,
       summary: `Revealed ${earlier ? `an earlier password (${earlier.why} ${earlier.at.slice(0, 16).replace("T", " ")} UTC)` : "the saved password"} of ${shown.username}@${shown.host} on "${c.site.name}"${reason ? `: ${reason}` : " (no reason given)"}`.slice(0, 500),
       metadata: { connectorId: pick.id, reason: reason.slice(0, 500), version: earlier ? Number(b.version) : null, rotatesAt: again && s.on ? again.toISOString() : null },
       clientIp: clientIp(req.headers) ?? null,
     });
+    // The log holds admins to account: no row, no password.
+    if (!recorded) return NextResponse.json({ error: "audit_failed", detail: "The reveal could not be written to the audit log, so the password was not shown. Try again." }, { status: 503 });
     return NextResponse.json({ sealed, target: shown, rotatesAt: again && s.on ? again.toISOString() : null });
   }
 

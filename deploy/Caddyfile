@@ -7,7 +7,9 @@
 # Caddy sets X-Forwarded-For / X-Forwarded-Host / X-Forwarded-Proto on
 # reverse_proxy by default — both backends rely on these (see
 # dataplane/browserproxy.go and the repo README's "Reverse proxy access"
-# section), so do not strip or override them.
+# section), so do not strip or override them. It does not touch X-Real-IP, so
+# each block sets it: passed through as sent, a visitor could name any address
+# as their own.
 #
 # ACCESS_DOMAIN and DNS_API_TOKEN come from docker-compose.prod.yml's
 # environment (sourced from .env — see .env.prod.example).
@@ -28,13 +30,18 @@ manager.{$ACCESS_DOMAIN} {
 	# view, and the RD Gateway for native RDP clients) are served on the manager
 	# hostname but must reach the data-plane, not the Next.js manager. Caddy proxies the WebSocket upgrade transparently.
 	@guac path /guac-tunnel /guac-view /kasm-tunnel /kasm-tunnel/* /kasm-view /kasm-view/* /web-view /remoteDesktopGateway /remoteDesktopGateway/*
-	reverse_proxy @guac access-dataplane:3103
+	reverse_proxy @guac access-dataplane:3103 {
+		header_up X-Real-IP {remote_host}
+	}
 	# Kubernetes API for the user's own kubectl (watches stream, exec upgrades).
 	@k8s path /k8s/*
 	reverse_proxy @k8s access-dataplane:3103 {
 		flush_interval -1
+		header_up X-Real-IP {remote_host}
 	}
-	reverse_proxy access-manager:3100
+	reverse_proxy access-manager:3100 {
+		header_up X-Real-IP {remote_host}
+	}
 }
 
 # --- Connector tunnel (WSS): TLS termination for the data-plane's :3101 ---
@@ -46,7 +53,9 @@ manager.{$ACCESS_DOMAIN} {
 # Caddy transparently proxies the WebSocket upgrade + the long-lived yamux
 # stream that rides on it. Point connectors at wss://connect.{$ACCESS_DOMAIN}.
 connect.{$ACCESS_DOMAIN} {
-	reverse_proxy access-dataplane:3101
+	reverse_proxy access-dataplane:3101 {
+		header_up X-Real-IP {remote_host}
+	}
 }
 
 # --- Per-site vendor access: any <app>.{$ACCESS_DOMAIN} -> identity-aware proxy ---
@@ -64,5 +73,7 @@ connect.{$ACCESS_DOMAIN} {
 	tls {
 		on_demand
 	}
-	reverse_proxy access-dataplane:3103
+	reverse_proxy access-dataplane:3103 {
+		header_up X-Real-IP {remote_host}
+	}
 }

@@ -55,6 +55,12 @@ export function computeAdminHash(prevHash: string, e: AdminChainable): string {
 // Mirrors verifyChain (adjacency + hash recompute + tail-truncation via head).
 export function verifyAdminChain(events: AdminStored[], expectedHead?: ChainHead): ChainVerifyResult {
   if (events.length === 0) {
+    // Rows were written (the head moved) and none is left: only a retention run
+    // may do that, and it always leaves the newest row it knows (`purged`).
+    if (expectedHead && expectedHead.lastSeq > BigInt(0) && !expectedHead.purged) {
+      const at = expectedHead.lastSeq.toString();
+      return { ok: false, count: 0, firstSeq: null, lastSeq: null, retentionBoundary: false, brokenAtSeq: at, reason: "head_mismatch" };
+    }
     return { ok: true, count: 0, firstSeq: null, lastSeq: null, retentionBoundary: false, brokenAtSeq: null, reason: null };
   }
   const retentionBoundary = events[0].prevHash !== GENESIS_PREV_HASH;

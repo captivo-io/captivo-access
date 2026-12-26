@@ -49,7 +49,7 @@ func mssqlTLSConfig(req tunnel.DbDialRequest) (*tls.Config, error) {
 // the data plane (the server's answer to LOGIN7 in LoginReply).
 func mssqlSignIn(req tunnel.DbDialRequest, password string) (net.Conn, *bufio.Reader, tunnel.DbDialResponse, error) {
 	var resp tunnel.DbDialResponse
-	raw, err := net.DialTimeout("tcp", net.JoinHostPort(req.Host, req.Port), 10*time.Second)
+	raw, err := dialTarget(net.JoinHostPort(req.Host, req.Port), 10*time.Second)
 	if err != nil {
 		return nil, nil, resp, errors.New("the database server can't be reached from the connector")
 	}

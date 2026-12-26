@@ -20,6 +20,7 @@ import (
 // fakeControl is a stub proxyControl for tests: each field controls one of
 // the three control-plane calls' return values.
 type fakeControl struct {
+	mayView          bool
 	watermark        bool   // SiteByHost: inject the DLP watermark overlay
 	keystrokes       bool   // SiteByHost: log typed input on this site
 	fileTransferMode string // SiteByHost: web app file transfer; "" = allow
@@ -49,6 +50,8 @@ type fakeControl struct {
 	sentBody                         []byte
 	sendRecordingErr                 error
 }
+
+func (f *fakeControl) ViewAuthz(string, string) (bool, error) { return f.mayView, nil }
 
 func (f *fakeControl) ResolveAgent(token, siteID string) (string, string, error) {
 	if token == "agent-ok" {

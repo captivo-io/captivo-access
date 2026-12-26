@@ -79,7 +79,7 @@ func (t *adTarget) canReset() bool { return t.reconcile != nil }
 
 func (t *adTarget) connect(ctx context.Context) (*ldap.Conn, error) {
 	addr := net.JoinHostPort(t.dir.Host, t.dir.Port)
-	d := &net.Dialer{Timeout: 8 * time.Second}
+	d := targetDialer(8 * time.Second)
 	var c *ldap.Conn
 	var err error
 	if t.dir.Security == "LDAPS" {

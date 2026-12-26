@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MFA_REQUIRED, REVOKED } from "@/lib/auth/passkey-messages";
 import { startRegistration } from "@simplewebauthn/browser";
 
 const FAILED = "Couldn't save the new passkey. Try again, or ask your administrator for a new link.";
@@ -36,7 +37,7 @@ export function ResetPasskeyForm({ token }: { token: string }) {
         body: JSON.stringify({ mode: "recover", response }),
       });
       const result = await verifyRes.json().catch(() => ({}));
-      if (!verifyRes.ok || !result?.ok) { setError(FAILED); return; }
+      if (!verifyRes.ok || !result?.ok) { setError(result?.error === "mfa_required" ? MFA_REQUIRED : result?.error === "revoked" ? REVOKED : FAILED); return; }
       window.location.href = "/";
     } catch {
       setError(FAILED);

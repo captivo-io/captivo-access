@@ -14,9 +14,15 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
-/** `resetId` binds the cookie to an admin-issued reset link, consumed when the new passkey is saved. */
-export async function setRecoverToken(userId: string, resetId?: string): Promise<void> {
-  const jwt = await new SignJWT({ userId, purpose: "recover", ...(resetId ? { resetId } : {}) })
+/**
+ * What the cookie stands for: an admin-issued reset link, or the recovery code
+ * accepted at `codeAt` (TotpSecret.lastUsedAt). Either is consumed when the new
+ * passkey is saved, so the cookie works once, and not at all after a reset.
+ */
+export type RecoverProof = { resetId: string } | { codeAt: Date };
+
+export async function setRecoverToken(userId: string, proof: RecoverProof): Promise<void> {
+  const jwt = await new SignJWT({ userId, purpose: "recover", ...("resetId" in proof ? { resetId: proof.resetId } : { codeAt: proof.codeAt.getTime() }) })
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime("10m")
     .sign(secret());
@@ -27,13 +33,15 @@ export async function readRecoverToken(): Promise<string | null> {
   return (await readRecoverClaims())?.userId ?? null;
 }
 
-export async function readRecoverClaims(): Promise<{ userId: string; resetId: string | null } | null> {
+export async function readRecoverClaims(): Promise<{ userId: string; proof: RecoverProof } | null> {
   const c = (await cookies()).get(COOKIE)?.value;
   if (!c) return null;
   try {
     const { payload } = await jwtVerify(c, secret());
     if (payload.purpose !== "recover" || typeof payload.userId !== "string") return null;
-    return { userId: payload.userId, resetId: typeof payload.resetId === "string" ? payload.resetId : null };
+    if (typeof payload.resetId === "string") return { userId: payload.userId, proof: { resetId: payload.resetId } };
+    if (typeof payload.codeAt === "number") return { userId: payload.userId, proof: { codeAt: new Date(payload.codeAt) } };
+    return null;
   } catch {
     return null;
   }

@@ -27,7 +27,16 @@ export interface KeyEvent {
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLElement;
 
 const SECRET_AUTOCOMPLETE = /\b(username|current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp|cc-exp-month|cc-exp-year)\b/;
-const SECRET_NAME = /pass|pwd|pin\b|otp|totp|token|secret|cvv|cvc|card.?num|iban|ssn|tckn/i;
+const SECRET_NAME = /pass|pwd|pin\b|otp|totp|token|secret|cvv|cvc|card.?num|iban|ssn|tckn|parola|[sş]ifre|(?:^|[^a-z])pw(?:$|[^a-z])/i;
+
+// Fields that were a password field at any time. A "show password" button turns
+// the field into plain text; what is in it stays a password.
+const wasPassword = new WeakSet<Element>();
+
+function isPasswordField(el: HTMLInputElement): boolean {
+  if ((el.type || "text").toLowerCase() === "password") wasPassword.add(el);
+  return wasPassword.has(el);
+}
 const IGNORED_TYPES = new Set(["hidden", "checkbox", "radio", "submit", "button", "reset", "image", "file", "range", "color"]);
 export const IDLE_MS = 1500;
 const MAX_TEXT = 500;
@@ -48,7 +57,7 @@ export function fieldOf(target: EventTarget | null): Field | null {
 export function isSensitive(el: Field): boolean {
   if (el instanceof HTMLInputElement) {
     const type = (el.type || "text").toLowerCase();
-    if (type === "password") return true;
+    if (isPasswordField(el)) return true;
     if (SECRET_AUTOCOMPLETE.test((el.getAttribute("autocomplete") || "").toLowerCase())) return true;
     if (SECRET_NAME.test(`${el.name} ${el.id}`)) return true;
     // The login name: a text or e-mail field next to a password -- in the same
@@ -92,6 +101,12 @@ export function installKeyCapture(opts: {
   let current: Field | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const last = new WeakMap<Field, string>();
+
+  // A field shown as text before anything was typed in it is remembered too.
+  const types = new MutationObserver((changes) => {
+    for (const c of changes) if ((c.oldValue ?? "").toLowerCase() === "password" && c.target instanceof Element) wasPassword.add(c.target);
+  });
+  try { types.observe(doc, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true }); } catch { /* never break the app */ }
 
   const flush = () => {
     if (timer) { clearTimeout(timer); timer = null; }
@@ -143,6 +158,7 @@ export function installKeyCapture(opts: {
     flush,
     stop: () => {
       flush();
+      types.disconnect();
       doc.removeEventListener("input", onInput, true);
       doc.removeEventListener("change", onInput, true);
       doc.removeEventListener("keydown", onKey, true);

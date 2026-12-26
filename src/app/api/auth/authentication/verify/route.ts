@@ -4,7 +4,7 @@ import { clientIp } from "@/lib/request-ip";
 import { cookies } from "next/headers";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/server";
 import { verifyAuthentication } from "@/lib/auth/webauthn";
-import { readChallenge, clearChallenge } from "@/lib/auth/challenge";
+import { readChallenge, clearChallenge, spendChallenge } from "@/lib/auth/challenge";
 import { db } from "@/lib/db";
 import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
 import { syncUserAtLogin } from "@/lib/directory/sync";
@@ -82,6 +82,10 @@ async function handler(req: NextRequest) {
   if (!result.verified) {
     await recordFailure(passkey.user, requestMeta(req).ip, "verification_failed");
     return NextResponse.json({ error: "verification_failed" }, { status: 401 });
+  }
+  if (!spendChallenge(expectedChallenge)) {
+    await recordFailure(passkey.user, requestMeta(req).ip, "replayed");
+    return NextResponse.json({ error: "challenge_expired" }, { status: 401 });
   }
 
   await db.passkey.update({

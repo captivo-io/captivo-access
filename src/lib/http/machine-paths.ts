@@ -16,7 +16,9 @@ const MACHINE_PREFIXES = [
   "/api/center/", // Captivo ID service calls: x-captivo-service
 ];
 const MACHINE_PATHS = new Set(["/api/auth/oidc/backchannel"]); // signed logout token
+// A page inside a machine prefix: the app sign-in's confirmation, posted by a browser with its cookies.
+const PAGE_PATHS = new Set(["/api/mobile/auth/finish"]);
 
 export function needsSameOrigin(pathname: string): boolean {
-  return !MACHINE_PATHS.has(pathname) && !MACHINE_PREFIXES.some((p) => pathname.startsWith(p));
+  return PAGE_PATHS.has(pathname) || !MACHINE_PATHS.has(pathname) && !MACHINE_PREFIXES.some((p) => pathname.startsWith(p));
 }

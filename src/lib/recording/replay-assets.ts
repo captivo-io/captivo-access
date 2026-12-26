@@ -36,6 +36,12 @@ export function isReplayFontUrl(u: string, host: string): boolean {
   return !!url && FONT_EXT.test(url.pathname);
 }
 
+/** The content type a font file is served with: by its name, never what the app says. */
+export function replayFontType(pathname: string): string {
+  const ext = pathname.toLowerCase().split(".").pop() ?? "";
+  return { woff2: "font/woff2", woff: "font/woff", ttf: "font/ttf", otf: "font/otf" }[ext] ?? "application/octet-stream";
+}
+
 /** Whether u is an absolute https URL on host that may be served as a stylesheet. */
 export function isReplayStyleUrl(u: string, host: string): boolean {
   return !!onHost(u, host);

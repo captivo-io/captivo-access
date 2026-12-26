@@ -90,7 +90,7 @@ const RECIPE_VARS: RunVars = {
 // One function serves install (PAIR_CODE set), update (no code, token volume kept),
 // re-pair (clearVolume drops the token so the agent re-enrolls) and the updater's
 // own recipe. Pure + db-free.
-function runCommand(v: RunVars, opts: { code?: string; clearVolume?: boolean; remote: boolean }): string {
+function runCommand(v: RunVars, opts: { code?: string; clearVolume?: boolean; remote: boolean; recipe?: boolean }): string {
   const NET = GATEWAY_NETWORK;
   const { connector: CONNECTOR, guacd: GUACD, kasm: KASM, updater: UPDATER } = v;
 
@@ -122,6 +122,16 @@ function runCommand(v: RunVars, opts: { code?: string; clearVolume?: boolean; re
   // (connector/kasmtoken.go); the broker reads it from the same volume
   // (kasm-browser/control.py). Made with the guacd image just pulled above.
   const kasmSecret = `docker run --rm --user 0 --entrypoint sh -v captivo_kasm_secret:/secret ${GUACD} -c '[ -s /secret/token ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d " \\n" > /secret/token; chown 10001:10001 /secret/token; chmod 400 /secret/token; chmod 711 /secret'; `;
+  // Settings given to the running connector by hand (ALLOWED_TARGETS, a proxy, a
+  // log level) stay with it: whatever its container has beyond its image's own
+  // environment and what is set below. Read before it is removed. The updater's
+  // recipe stops when it cannot read them, rather than bring the connector back
+  // without its limits. A -e written into the pasted command still wins.
+  const ENV = "'{{range .Config.Env}}{{println .}}{{end}}'";
+  const keep =
+    `KEEP="$(mktemp -d)"; docker inspect -f ${ENV} access-connector > "$KEEP/now" 2>/dev/null${opts.recipe ? " || exit 1" : ""}; ` +
+    `docker image inspect -f ${ENV} "$(docker inspect -f '{{.Image}}' access-connector 2>/dev/null)" > "$KEEP/image" 2>/dev/null; echo PATH= >> "$KEEP/image"; ` +
+    `grep -vxFf "$KEEP/image" "$KEEP/now" | grep -E '^[A-Za-z_][A-Za-z0-9_]*=' | grep -vE '^(PATH|HOME|HOSTNAME|HOST_IP|HOST_OS|MANAGER_URL|DATAPLANE_URL|PAIR_CODE)=' > "$KEEP/env"; `;
   // Re-pair only: delete the stored token so the Go agent re-enrolls with the new
   // code. ONLY the token: the same volume holds the connector's recordings, its
   // recording key and its vault key, none of which exist anywhere else. (This
@@ -132,11 +142,11 @@ function runCommand(v: RunVars, opts: { code?: string; clearVolume?: boolean; re
   const connector =
     `docker pull ${CONNECTOR}; docker rm -f access-connector >/dev/null 2>&1; ` +
     `docker run -d --name access-connector --restart unless-stopped --network ${NET} ` +
-    `--hostname ${v.hostname} -e HOST_IP=${v.hostIp} -e HOST_OS=${v.hostOs} ` +
+    `--env-file "$KEEP/env" --hostname ${v.hostname} -e HOST_IP=${v.hostIp} -e HOST_OS=${v.hostOs} ` +
     `-e MANAGER_URL=${v.managerUrl} -e DATAPLANE_URL=${v.tunnelUrl} ` +
     (opts.code ? `-e PAIR_CODE=${opts.code} ` : "") +
     `-v ${CONNECTOR_DATA_VOLUME}:/data -v captivo_guacd_logs:/guaclog:ro -v captivo_guacd_drive:/drive:rw -v captivo_kasm_logs:/kasmlog:ro -v captivo_kasm_secret:/kasmsecret:ro -v ${HOSTCTL_VOLUME}:/hostctl ${CONNECTOR}; ` +
-    `docker network connect ${ISOLATED_NETWORK} access-connector >/dev/null 2>&1; `;
+    `rm -rf "$KEEP"; docker network connect ${ISOLATED_NETWORK} access-connector >/dev/null 2>&1; `;
   // guacd: bypass the entrypoint so our shell wrapper tees guacd's log into the volume.
   const guacd =
     `docker rm -f captivo-guacd >/dev/null 2>&1; ` +
@@ -164,7 +174,7 @@ function runCommand(v: RunVars, opts: { code?: string; clearVolume?: boolean; re
   // in-use images, and never named volumes.
   const prune = `docker image prune -f --filter ${PRUNE_LABEL_FILTER} >/dev/null 2>&1`;
 
-  return network + chown + kasmSecret + clear + connector + guacd + kasm + updater + prune;
+  return keep + network + chown + kasmSecret + clear + connector + guacd + kasm + updater + prune;
 }
 
 // `remote` (default on): install the updater, so this console can update and
@@ -255,10 +265,11 @@ export function buildUpdaterRecipe(): string {
     "#   MANAGER_URL DATAPLANE_URL HOST_NAME HOST_IP HOST_OS  (from the running connector)",
     "#   CONNECTOR_IMAGE GUACD_IMAGE KASM_IMAGE UPDATER_IMAGE (the version to run)",
     "#   KEEP_DATA                                            (uninstall: 1 keeps the data volume)",
+    "# Any other setting the running connector has is read from it and kept.",
     "set -u",
     'case "${1:-}" in',
     "update)",
-    runCommand(RECIPE_VARS, { remote: true }),
+    runCommand(RECIPE_VARS, { remote: true, recipe: true }),
     ";;",
     "uninstall)",
     uninstallRecipe(),

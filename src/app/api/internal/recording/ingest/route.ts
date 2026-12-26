@@ -1,3 +1,4 @@
+import { isRecordingKey } from "@/lib/recording/key";
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqualStr } from "@/lib/secure-compare";
 import { contentLengthExceeds } from "@/lib/request-limits";
@@ -48,6 +49,7 @@ async function handler(req: NextRequest) {
     const body = (await req.json().catch(() => ({}))) as IngestBody;
     const recordingKey = body.recordingKey;
     if (!recordingKey) return new NextResponse(null, { status: 204 });
+    if (typeof recordingKey !== "string" || !isRecordingKey(recordingKey)) return new NextResponse(null, { status: 400 });
 
     // INDEX ONLY. The bytes were written to the customer's own connector by the
     // dataplane (dataplane/recrrweb.go); what arrives here is {recordingKey, seq,
@@ -62,7 +64,13 @@ async function handler(req: NextRequest) {
     const truncated = body.truncated === true;
     const connectorId = typeof body.connectorId === "string" && body.connectorId ? body.connectorId : null;
 
-    await db.$transaction(async (tx) => {
+    const refused = await db.$transaction(async (tx) => {
+      // A recording belongs to the user and resource it was started by.
+      const known = await tx.sessionRecording.findUnique({
+        where: { tenantId_recordingKey: { tenantId: currentTenantId(), recordingKey } },
+        select: { userId: true, siteId: true },
+      });
+      if (known && (known.userId !== (body.userId ?? "") || known.siteId !== (body.siteId ?? ""))) return true;
       const row = await tx.sessionRecording.upsert({
         where: { tenantId_recordingKey: { tenantId: currentTenantId(), recordingKey } },
         create: {
@@ -102,7 +110,9 @@ async function handler(req: NextRequest) {
         });
         if (g?.ticketRef) await tx.sessionRecording.update({ where: { id: row.id }, data: { ticketRef: g.ticketRef } });
       }
+      return false;
     });
+    if (refused) return NextResponse.json({ error: "not_yours" }, { status: 409 });
 
     return new NextResponse(null, { status: 204 });
   } catch (err) {

@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
   "auth.local_sign_in_disabled": "Local sign-in disabled (Captivo ID account)",
   "auth.local_credentials_removed": "Leftover local sign-in removed",
   "auth.emergency_sign_in": "Emergency sign-in (Captivo ID bypassed)",
+  "auth.passkey_added": "Passkey added",
   "auth.emergency_passkey_on": "Emergency passkey turned on",
   "auth.emergency_passkey_off": "Emergency passkey turned off",
   "user.update": "User updated",

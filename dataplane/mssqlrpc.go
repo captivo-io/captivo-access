@@ -297,6 +297,9 @@ func (r *msReader) table() {
 			flags := r.u16()
 			t := r.typeInfo()
 			r.name()
+			if t.typ == 0x1F { // no column has the NULL type; its values take no bytes, so rows of them cost work without costing size
+				r.err = errMsRPC
+			}
 			if r.err != nil {
 				return
 			}

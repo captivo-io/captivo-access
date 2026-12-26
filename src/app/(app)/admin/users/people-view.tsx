@@ -266,6 +266,7 @@ function userError(code: string): string {
     case "cannot_change_own_role": return "You can't change your own role.";
     case "center_role_ceiling": return "Their Captivo organisation role doesn't allow that role.";
     case "managed_by_center": return "This person is managed by their Captivo organisation.";
+    case "last_admin": return "This is the last admin. Make someone else an admin first.";
     case "cannot_disable_self": return "You can't disable your own account.";
     case "cannot_delete_admin": return "Admins can't be deleted. Change the role first.";
     default: return "That didn't work. Try again.";
@@ -375,7 +376,7 @@ function UserMenu({ p, say, canEmail, onReset, directories }: { p: PersonRow; sa
               {busy ? "Resetting…" : p.passkeys > 0 ? `Sure? Remove ${p.passkeys} ${p.passkeys === 1 ? "passkey" : "passkeys"}` : "Sure? Make a passkey link"}
             </button>
           ) : (
-            <button type="button" role="menuitem" className="rs-mi" title="Removes their passkeys and signs them out; you get a one-time link for a new passkey" onClick={() => setConfirmReset(true)}>Reset passkeys</button>
+            <button type="button" role="menuitem" className="rs-mi" title="Removes their passkeys and recovery app and signs them out; you get a one-time link for a new passkey" onClick={() => setConfirmReset(true)}>Reset passkeys</button>
           ))}
           {pinnable && (
             <>

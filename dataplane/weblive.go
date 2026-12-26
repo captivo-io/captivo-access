@@ -41,10 +41,24 @@ type webLiveStream struct {
 	line []byte
 }
 
+// size is about what the stream holds in memory: a kept event costs more than
+// its bytes, which counts when a page posts very many tiny ones.
+func (s *webLiveStream) size() int {
+	return s.pageSize + len(s.page)*webLiveEventCost + len(s.line)
+}
+
 const (
 	webLiveMaxPage = 16 << 20 // bytes kept per tab for a joining viewer
 	webLiveIdle    = 2 * time.Minute
-	rrwebMeta      = 4
+	// This process serves every workspace, so what one person's pages, and all
+	// of them together, may keep here is limited. Past a limit the tab cannot be
+	// joined live until its next page; its recording is not affected.
+	webLiveEventCost   = 64
+	webLiveUserStreams = 24
+	webLiveUserBytes   = 48 << 20
+	webLiveTotalBytes  = 512 << 20
+	webLiveMaxKey      = 200
+	rrwebMeta          = 4
 )
 
 func NewWebLiveHub() *WebLiveHub {
@@ -61,35 +75,47 @@ func (h *WebLiveHub) Feed(userID, siteID, host string, body []byte) {
 		Events       []json.RawMessage `json:"events"`
 		Text         string            `json:"text"`
 	}
-	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || (len(batch.Events) == 0 && batch.Text == "") {
+	if err := json.Unmarshal(body, &batch); err != nil || batch.RecordingKey == "" || len(batch.RecordingKey) > webLiveMaxKey || (len(batch.Events) == 0 && batch.Text == "") {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := h.streams[batch.RecordingKey]
 	if s == nil {
+		if !h.makeRoom(userID) {
+			return
+		}
 		s = &webLiveStream{subs: map[chan []json.RawMessage]struct{}{}}
 		h.streams[batch.RecordingKey] = s
 	}
 	// The key is the tab's; the identity is the proxy's, never the page's.
 	s.userID, s.siteID, s.host, s.lastSeen = userID, siteID, host, h.now()
+	userLeft, totalLeft := h.left(userID)
 	if batch.Text != "" {
+		if len(batch.Text) > min(userLeft, totalLeft) {
+			s.drop()
+			return
+		}
 		batch.Events = s.takeLine(batch.Text)
 		if len(batch.Events) == 0 {
 			return
 		}
+		userLeft, totalLeft = h.left(userID)
 	}
+	room := min(userLeft, totalLeft)
 	for _, ev := range batch.Events {
 		if eventType(ev) == rrwebMeta {
+			room += s.pageSize + len(s.page)*webLiveEventCost
 			s.page, s.pageSize, s.overflow = nil, 0, false
 		}
 		if s.overflow {
 			continue
 		}
-		if s.pageSize+len(ev) > webLiveMaxPage {
-			s.page, s.pageSize, s.overflow = nil, 0, true
+		if s.pageSize+len(ev) > webLiveMaxPage || len(ev)+webLiveEventCost > room {
+			s.drop()
 			continue
 		}
+		room -= len(ev) + webLiveEventCost
 		s.page = append(s.page, ev)
 		s.pageSize += len(ev)
 	}
@@ -98,6 +124,71 @@ func (h *WebLiveHub) Feed(userID, siteID, host string, body []byte) {
 		case ch <- batch.Events:
 		default: // a viewer that cannot keep up misses a batch rather than stall the vendor
 		}
+	}
+}
+
+// drop forgets the page kept for a joining viewer, until the next one.
+func (s *webLiveStream) drop() {
+	s.line, s.page, s.pageSize, s.overflow = nil, nil, 0, true
+}
+
+// left is how many more bytes this user's streams, and all streams, may keep.
+func (h *WebLiveHub) left(userID string) (user, total int) {
+	user, total = webLiveUserBytes, webLiveTotalBytes
+	for _, s := range h.streams {
+		n := s.size()
+		total -= n
+		if s.userID == userID {
+			user -= n
+		}
+	}
+	return user, total
+}
+
+// makeRoom lets this user open one more stream, in place of the one heard from
+// longest ago when there are too many. A watched one is never given up.
+func (h *WebLiveHub) makeRoom(userID string) bool {
+	count, oldest := 0, ""
+	for key, s := range h.streams {
+		if s.userID != userID {
+			continue
+		}
+		count++
+		if len(s.subs) == 0 && (oldest == "" || s.lastSeen.Before(h.streams[oldest].lastSeen)) {
+			oldest = key
+		}
+	}
+	if count < webLiveUserStreams {
+		return true
+	}
+	if oldest == "" {
+		return false
+	}
+	delete(h.streams, oldest)
+	return true
+}
+
+// Sweep lets go of what idle streams hold. It runs on a timer: nobody opening
+// the live list must not mean that closed tabs stay in memory.
+func (h *WebLiveHub) Sweep() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for key, s := range h.streams {
+		if h.now().Sub(s.lastSeen) <= webLiveIdle {
+			continue
+		}
+		if len(s.subs) == 0 {
+			delete(h.streams, key)
+		} else {
+			s.drop()
+		}
+	}
+}
+
+// SweepLoop sweeps every half minute for as long as the process runs.
+func (h *WebLiveHub) SweepLoop() {
+	for range time.Tick(30 * time.Second) {
+		h.Sweep()
 	}
 }
 

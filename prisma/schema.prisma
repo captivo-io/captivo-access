@@ -216,7 +216,7 @@ model TotpSecret {
 
 // A one-time link an admin issues after removing someone's passkeys: the person
 // opens it and registers a new passkey for their existing account. Like an
-// invite, only the argon2 hash of the token is stored.
+// invite, only a hash of the token is stored.
 /// A back-channel logout token already acted on (OIDC Back-Channel Logout
 /// 1.0, lib/auth/backchannel.ts): the issuer and `jti`, hashed, kept until a
 /// little after the token itself expires so the same token is refused when it
@@ -260,7 +260,7 @@ model Invite {
   phone       String?
   company     String?
   role        Role
-  tokenHash   String // argon2(random 32B); plaintext only in the link
+  tokenHash   String // sha256(random 32B); plaintext only in the link (argon2 before 2.111.0)
   expiresAt   DateTime
   usedAt      DateTime?
   createdById String?

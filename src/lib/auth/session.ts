@@ -172,7 +172,7 @@ export function effectiveIdleMinutes(workspace: number | null | undefined, signI
  * connection's minute check), which Captivo ID hears of for a Captivo ID
  * sign-in (lib/auth/center-activity.ts).
  */
-export async function getSessionUser(token: string, opts: { activity?: boolean } = {}) {
+export async function getSessionUser(token: string, opts: { activity?: boolean; supportOnly?: boolean } = {}) {
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, include: { user: true } });
   if (!s || s.expiresAt < new Date()) return null;
@@ -182,6 +182,7 @@ export async function getSessionUser(token: string, opts: { activity?: boolean }
   // or that sign-in running out ends this one too, here and -- through the
   // data plane's minute check, which comes through this function -- in every
   // remote session it opened.
+  if (opts.supportOnly && !isSupportSession(s)) return null;
   if (isSupportSession(s)) {
     if (!(await supportOriginLive(s.supportOriginId))) {
       await db.session.delete({ where: { id: s.id } }).catch(() => {});
@@ -228,9 +229,12 @@ export async function destroySession(token: string, reason: TicketRevokeReason =
   if (rows.length) await revokeTickets({ signInIds: rows.map((r) => r.id), tokenHashes: [sha256(token)] }, reason);
 }
 /** An admin ends someone's sign-in; its tickets and their sessions end too. */
-export async function revokeSession(sessionId: string): Promise<void> {
+/** False when there is no such sign-in in this workspace. */
+export async function revokeSession(sessionId: string): Promise<boolean> {
   const row = await db.session.delete({ where: { id: sessionId }, select: { tokenHash: true } }).catch(() => null);
-  await revokeTickets({ signInIds: [sessionId], tokenHashes: row ? [row.tokenHash] : [] }, "session_ended");
+  if (!row) return false;
+  await revokeTickets({ signInIds: [sessionId], tokenHashes: [row.tokenHash] }, "session_ended");
+  return true;
 }
 
 // sessionCookieMaxAgeSeconds is the ca_session cookie's max-age, kept in lockstep

@@ -181,7 +181,7 @@ func (e *pgError) Error() string { return e.Message }
 // pgDial connects and, unless tlsMode is "disable", asks for TLS first.
 func pgDial(host, port, tlsMode, caPEM string) (net.Conn, bool, error) {
 	addr := net.JoinHostPort(host, port)
-	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	raw, err := dialTarget(addr, 10*time.Second)
 	if err != nil {
 		return nil, false, errors.New("the database server can't be reached from the connector")
 	}

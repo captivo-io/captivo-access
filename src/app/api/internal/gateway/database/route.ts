@@ -30,7 +30,7 @@ async function handler(req: NextRequest) {
   const now = new Date();
   const row = await db.dbTicket.findUnique({
     where: { codeHash: dbTicketHash(ticket) },
-    select: { id: true, userId: true, siteId: true, expiresAt: true, lastUsedAt: true, session: { select: { expiresAt: true } } },
+    select: { id: true, userId: true, siteId: true, sessionId: true, expiresAt: true, lastUsedAt: true, session: { select: { expiresAt: true } } },
   });
   if (!row || row.expiresAt <= now || row.session.expiresAt <= now) return NextResponse.json({ error: "unknown_ticket" }, { status: 404 });
 
@@ -48,6 +48,7 @@ async function handler(req: NextRequest) {
     ...(commands ? { commands } : {}),
     siteId: row.siteId,
     userId: row.userId,
+    signInId: row.sessionId,
     siteName: t.siteName,
     engine: t.engine,
     targetHost: t.targetHost,

@@ -41,7 +41,11 @@ export async function POST(req: NextRequest) {
       where: { timestamp: { lt: cutoff } },
       _max: { seq: true },
     });
-    const cutoffSeq = boundary._max.seq;
+    // The newest row always stays: an empty log then means someone emptied it
+    // (lib/audit/verify.ts), never that retention ran on a quiet workspace.
+    const newest = (await db.auditEvent.aggregate({ _max: { seq: true } }))._max.seq;
+    const oldEnough = boundary._max.seq;
+    const cutoffSeq = oldEnough !== null && newest !== null && oldEnough >= newest ? newest - BigInt(1) : oldEnough;
     const result = cutoffSeq === null
       ? { count: 0 }
       : await db.auditEvent.deleteMany({ where: { seq: { lte: cutoffSeq } } });

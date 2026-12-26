@@ -127,6 +127,9 @@ export function GroupMappings({ directoryId, mappings, sites }: { directoryId: s
         <form className="dr-add" onSubmit={add}>
           <div className="dr-field"><span className="dr-label" id="dr-group-label">Group name or DN</span>
             <GroupPicker directoryId={directoryId} value={groupDN} onChange={setGroupDN} mapped={mappings.map((m) => m.groupDN)} labelledBy="dr-group-label" />
+            {kind === "ROLE" && groupDN.trim() !== "" && !groupDN.includes("=") && (
+              <span className="dr-hint">Only a name: every group called this counts, in any folder of the directory. For a console role, pick the group from the list or enter its full DN.</span>
+            )}
           </div>
           <div className="dr-add-row">
             <div className="dr-field">
