@@ -48,8 +48,9 @@ type recChunk struct {
 func newRecStore(root string, key []byte) *recStore { return &recStore{root: root, key: key} }
 
 // safeSegment keeps tenant ids and recording keys from escaping the store root.
-// Both arrive over the tunnel, so neither is trusted.
-var safeSegment = regexp.MustCompile(`^[A-Za-z0-9_.:@-]{1,200}$`)
+// Both arrive over the tunnel, so neither is trusted. A segment never starts with
+// a dot: "." names the directory above it, and ".erased" is the store's own.
+var safeSegment = regexp.MustCompile(`^[A-Za-z0-9_:@-][A-Za-z0-9_.:@-]{0,199}$`)
 
 // recDir is one recording: every stream it holds lives underneath. Deletion and
 // retention work at this level, so erasing a recording erases its keystrokes too.
@@ -60,7 +61,13 @@ func (s *recStore) recDir(tenantID, recordingKey string) (string, error) {
 	if !safeSegment.MatchString(recordingKey) || strings.Contains(recordingKey, "..") {
 		return "", fmt.Errorf("invalid recording key")
 	}
-	return filepath.Join(s.root, tenantID, recordingKey), nil
+	d := filepath.Join(s.root, tenantID, recordingKey)
+	// Erasing removes this directory with all it holds, so it is checked again
+	// for what it must be: exactly two levels below the root.
+	if rel, err := filepath.Rel(s.root, d); err != nil || rel != tenantID+string(filepath.Separator)+recordingKey {
+		return "", fmt.Errorf("invalid recording key")
+	}
+	return d, nil
 }
 
 // dir is one stream of one recording. format is validated like the other segments
@@ -589,7 +596,12 @@ func (s *recStore) tombstonePath(tenantID, recordingKey string) string {
 // request), as an empty file outside the recording's own directory.
 func (s *recStore) tombstone(tenantID, recordingKey string) {
 	p := s.tombstonePath(tenantID, recordingKey)
-	if os.MkdirAll(filepath.Dir(p), 0o700) != nil {
+	dir := filepath.Dir(p)
+	// A version before 2.111.0 could leave a file where this folder belongs.
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		_ = os.Remove(dir)
+	}
+	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
 	_ = os.WriteFile(p, nil, 0o600)

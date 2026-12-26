@@ -41,6 +41,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -246,6 +247,26 @@ func (u *updater) hostFacts() (map[string]string, error) {
 	return facts, nil
 }
 
+// olderVersion reports whether a is an earlier release than b. A b that is not
+// a release version (a development build, or no connection yet) is older than none.
+func olderVersion(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(strings.TrimPrefix(b, "v"), ".")
+	if len(pa) != 3 || len(pb) != 3 {
+		return false
+	}
+	for i := range pa {
+		x, errX := strconv.Atoi(pa[i])
+		y, errY := strconv.Atoi(pb[i])
+		if errX != nil || errY != nil {
+			return false
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
+}
+
 // launch starts recipe.sh from runner (an updater image) in a one-shot,
 // detached container. Detached on purpose: the recipe replaces this updater's
 // container, and an attached client would take the run down with it.
@@ -355,6 +376,12 @@ func (u *updater) start(req tunnel.HostRequest) {
 	var mark tunnel.ConnectorMark
 	u.read(tunnel.ConnectorMarkFile, &mark)
 	st.From = mark.Version
+	// An older release brings back what a newer one fixed; its signature is as
+	// good as ever, so the signature check alone would let it through.
+	if olderVersion(req.Version, mark.Version) {
+		fail("this connector runs " + mark.Version + "; an older version is not installed from the console")
+		return
+	}
 	facts, err := u.hostFacts()
 	if err != nil {
 		fail("could not read the running connector: " + err.Error())

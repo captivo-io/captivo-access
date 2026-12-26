@@ -123,7 +123,7 @@ func sshAuthFor(kind, secret string) ([]ssh.AuthMethod, error) {
 // sshSignIn connects and signs in, returning the host key the server showed.
 func sshSignIn(addr, user string, auth []ssh.AuthMethod, pinned string) (*ssh.Client, string, error) {
 	var seen string
-	conn, err := net.DialTimeout("tcp", addr, 8*time.Second)
+	conn, err := dialTarget(addr, 8*time.Second)
 	if err != nil {
 		return nil, "", err
 	}

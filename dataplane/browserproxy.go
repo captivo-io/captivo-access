@@ -262,6 +262,8 @@ type proxyControl interface {
 	CheckAccess(userID, siteID, clientIP string) (allow bool, reason string, err error)
 	RecorderJS() ([]byte, error)
 	SendRecording(userID, siteID, host string, body []byte) error
+	// ViewAuthz: may this user watch sessions and recordings of this resource.
+	ViewAuthz(userID, siteID string) (bool, error)
 }
 
 // siteRoute is what the control plane says about the site published at a host.
@@ -302,6 +304,7 @@ type BrowserProxy struct {
 	web        *WebActivityTracker
 	webIdle    time.Duration
 	live       *WebLiveHub // live view of web app tabs; nil disables it
+	recKeys    recKeyOwners
 }
 
 func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +313,8 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Session: a person's cookie, or an agent's token in its own header (an
 	// agent calls the app's API through here; the app's Authorization header stays its own).
-	var userID, email, sessionToken string
+	var userID, email string
+	var auth signIn // what a long-lived socket is checked again with (recheck.go)
 	var site siteRoute
 	var siteErr error
 	siteLoaded := false
@@ -335,6 +339,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		userID, email, _ = p.ctrl.ResolveAgent(agentTok, site.SiteID)
+		auth = signIn{Kind: signInAgent, Token: agentTok}
 		if userID == "" {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
@@ -342,7 +347,9 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
-		sessionToken, userID, email, _ = resolveSessionCookie(p.ctrl, r)
+		var token string
+		token, userID, email, _ = resolveSessionCookie(p.ctrl, r)
+		auth = signIn{Kind: signInSession, Token: token}
 		if userID == "" {
 			// To the console of the workspace that owns this app: a sign-in at
 			// the platform console sets no cookie this host receives, so the
@@ -415,7 +422,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// WebSocket upgrades take a dedicated raw-relay path — they must branch
 	// here, before sanitizeReqHeaders strips the Upgrade/Connection headers.
 	if isWebSocketUpgrade(r) {
-		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email, sessionToken)
+		p.serveWebSocket(w, r, connectorID, siteID, userID, host, upstream, insecureSkipVerify, site.SendPublicHost, gateway, email, auth)
 		return
 	}
 
@@ -544,7 +551,10 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	copyRespHeaders(w.Header(), resp.Header)
 	rewriteRespLocations(w.Header(), host, upstream)
 	rewriteRespHeaders(w.Header(), inj.origin)
-	if replayAsset(r, host, p.managerURL) {
+	// Only someone who may watch recordings here is watching one: the browser's
+	// word for it is two headers anyone can send.
+	replay := replayAsset(r, host, p.managerURL) && p.mayReplay(userID, siteID)
+	if replay {
 		relaxReplayCORP(w.Header())
 	}
 	body := tunnel.NewBodyReader(st)
@@ -567,7 +577,7 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// The console's recording player loading a page's images and styles is an
 	// admin watching a replay, not someone using the app: no web span, no
 	// session_open, and the request is logged as a replay.
-	if replayAsset(r, host, p.managerURL) {
+	if replay {
 		p.audit.Enqueue(auditEvent("ALLOW", "replay", userID, siteID, host, r, resp.Status, written))
 		return
 	}
@@ -581,6 +591,11 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // A replay never navigates, runs scripts or calls the app's API, so anything
 // else (a document, a fetch, a websocket) is real use whatever its Referer.
 var replayAssetDests = map[string]bool{"image": true, "style": true, "font": true, "video": true, "audio": true, "track": true}
+
+func (p *BrowserProxy) mayReplay(userID, siteID string) bool {
+	ok, err := p.ctrl.ViewAuthz(userID, siteID)
+	return err == nil && ok
+}
 
 // replayAsset reports whether r is the console's recording player fetching a
 // subresource of a recorded page. The player rebuilds the page inside the
@@ -948,8 +963,10 @@ func (p *BrowserProxy) serveRecording(w http.ResponseWriter, r *http.Request, us
 		}
 		// Recording bytes go to the connector, not the control plane. The index
 		// (that a recording exists, and how big) still goes to the manager.
-		p.sendRrwebToConnector(connectorID, tenantID, userID, siteID, host, body) // best-effort
-		p.live.Feed(userID, siteID, host, body)
+		if p.recKeys.claim(tenantID, userID, siteID, body) {
+			p.sendRrwebToConnector(connectorID, tenantID, userID, siteID, host, body) // best-effort
+			p.live.Feed(userID, siteID, host, body)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && r.URL.Path == "/__captivo/watched":
 		// The recorder asks whether an admin is watching this tab live, to show
@@ -975,7 +992,9 @@ func (p *BrowserProxy) serveRecording(w http.ResponseWriter, r *http.Request, us
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		p.sendKeysToConnector(connectorID, tenantID, body) // best-effort
+		if p.recKeys.claim(tenantID, userID, siteID, body) {
+			p.sendKeysToConnector(connectorID, tenantID, body) // best-effort
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.NotFound(w, r)

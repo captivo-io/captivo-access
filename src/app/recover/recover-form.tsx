@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MFA_REQUIRED, REVOKED } from "@/lib/auth/passkey-messages";
 import { startRegistration } from "@simplewebauthn/browser";
 
 // A SINGLE generic error message for step 1 (email+TOTP verification) —
@@ -58,7 +59,7 @@ export function RecoverForm() {
       });
       const verifyResult = await verifyRes.json().catch(() => ({}));
       if (!verifyRes.ok || !verifyResult?.ok) {
-        setError(GENERIC_ERROR);
+        setError(verifyResult?.error === "mfa_required" ? MFA_REQUIRED : verifyResult?.error === "revoked" ? REVOKED : GENERIC_ERROR);
         return;
       }
 

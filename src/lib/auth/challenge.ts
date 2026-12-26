@@ -10,6 +10,25 @@ function secret(): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
+// The challenge travels in the signed cookie, so clearing the cookie does not
+// stop a copy of the whole request from being sent again. Remember what was
+// answered until it would have expired anyway. In memory, like the rate limits
+// (lib/rate-limit.ts): one manager process.
+const g = globalThis as unknown as { usedChallenges?: Map<string, number> };
+const used = (g.usedChallenges ??= new Map<string, number>());
+const CHALLENGE_TTL_MS = 5 * 60_000;
+
+/** True the first time a challenge is spent, false for every later try. Call it once the answer is verified. */
+export function spendChallenge(challenge: string, now = Date.now()): boolean {
+  for (const [k, until] of used) {
+    if (until > now) break; // insertion order is expiry order
+    used.delete(k);
+  }
+  if (used.has(challenge)) return false;
+  used.set(challenge, now + CHALLENGE_TTL_MS + 5_000);
+  return true;
+}
+
 export async function setChallenge(challenge: string, purpose: "reg" | "auth", uid?: string): Promise<void> {
   const payload: Record<string, string> = { challenge, purpose };
   if (uid !== undefined) payload.uid = uid;

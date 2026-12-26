@@ -35,6 +35,7 @@ export const GET = withTenantRoute(async () => {
   return NextResponse.json({
     items: rows.map((n) => ({ id: n.id, type: n.type, siteName: n.siteName ?? "—", detail: n.detail, when: timeAgo(n.createdAt) })),
     unread,
+    canDelete: can(user.role, "approve_grants"),
     requests: pending.slice().reverse().slice(0, 5).map((g) => ({ id: g.id, who: g.user.name || g.user.email, siteName: g.site.name, when: timeAgo(g.createdAt) })),
     requestCount: pending.length,
     // Sessions waiting for a moderator lead it, for those who may moderate.

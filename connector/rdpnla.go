@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"time"
 )
@@ -287,7 +286,7 @@ var errRDPUnreachable = errors.New("the RDP server can't be reached from the con
 
 func rdpSignInOnce(addr, account, password string, a rdpAttempt) (rdpSignedIn, error) {
 	var s rdpSignedIn
-	raw, err := net.DialTimeout("tcp", addr, 10*time.Second)
+	raw, err := dialTarget(addr, 10*time.Second)
 	if err != nil {
 		return s, errRDPUnreachable
 	}

@@ -7,9 +7,12 @@ import { verifyRegistration } from "@/lib/auth/webauthn";
 import { readChallenge, readChallengeUid, clearChallenge } from "@/lib/auth/challenge";
 import { db } from "@/lib/db";
 import { createSession, sessionCookieMaxAgeSeconds, sessionCookieSetOptions, SESSION_COOKIE } from "@/lib/auth/session";
-// Recorded, not gated: accepting an invite or recovering an account is not a
-// sign-in to an existing session policy; the next sign-in is.
-import { passkeyAmr } from "@/lib/auth/amr";
+import { passkeyAmr, secondFactorGate } from "@/lib/auth/amr";
+import { getSessionPolicy } from "@/lib/policy/session-policy";
+import { syncUserAtLogin } from "@/lib/directory/sync";
+import { sendMail } from "@/lib/email/mailer";
+import { passkeyAddedEmail } from "@/lib/email/templates";
+import { workspaceView } from "@/lib/mobile/views";
 import { hasAnyUser } from "@/lib/auth/bootstrap";
 import { verifyInvite } from "@/lib/auth/invite";
 import { normalizeDisplayName } from "@/lib/auth/display-name";
@@ -20,6 +23,8 @@ import { getRpId, originMatchesRp } from "@/lib/auth/rp";
 import { consoleOrigin } from "@/lib/http/console-origin";
 import { normalizeEmail } from "@/lib/auth/email";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
+import { setupCodeMatches } from "@/lib/auth/setup-code";
+import { currentTenantId } from "@/lib/tenant/context";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { emergencyEnableRefusal, mailOwnersAboutEmergency, userLinkedNow } from "@/lib/auth/local-sign-in";
 import { recordAdminAction } from "@/lib/audit/admin";
@@ -29,6 +34,31 @@ function requestMeta(req: NextRequest) {
     userAgent: req.headers.get("user-agent") ?? undefined,
     ip: clientIp(req.headers) ?? undefined,
   };
+}
+
+/** The workspace's two-step rule, for a passkey that was just made (there is no provider to ask again). */
+async function secondFactorOk(amr: string[]): Promise<boolean> {
+  return secondFactorGate({ required: (await getSessionPolicy()).requireSecondFactor, amr, steppedUp: true }) === "allow";
+}
+
+/** A new way into an account is written down and told to its owner, so one added with a stolen session does not stay unseen. */
+async function passkeyAdded(req: NextRequest, user: { id: string; email: string; name: string }, label: string, how: "account page" | "recovery code" | "reset link"): Promise<void> {
+  const meta = requestMeta(req);
+  await recordAdminAction({
+    actor: { id: user.id, email: user.email },
+    action: "auth.passkey_added",
+    targetType: "user",
+    targetId: user.id,
+    summary: `${user.email} added the passkey "${label}" (${how})`,
+    metadata: { how },
+    clientIp: meta.ip ?? null,
+  });
+  try {
+    const ws = await workspaceView();
+    await sendMail({ to: user.email, ...passkeyAddedEmail({ name: user.name, workspace: ws.slug ?? ws.name, passkey: label, how, ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, consoleUrl: ws.origin }) });
+  } catch (e) {
+    console.warn(`[auth] new passkey notice not sent for ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 async function handler(req: NextRequest) {
@@ -90,6 +120,7 @@ async function handler(req: NextRequest) {
       },
     });
     await clearChallenge();
+    if (!emergency) await passkeyAdded(req, user, label, "account page");
     if (emergency) {
       const ip = requestMeta(req).ip ?? null;
       await recordAdminAction({
@@ -135,15 +166,32 @@ async function handler(req: NextRequest) {
     }
     const { credential } = result.registrationInfo;
 
+    // The same two questions every sign-in answers (authentication/verify): the
+    // workspace's two-step rule, and whether the directory still knows them.
+    const amr = passkeyAmr(result.registrationInfo.userVerified);
+    if (!(await secondFactorOk(amr))) return NextResponse.json({ error: "mfa_required" }, { status: 403 });
+    const sync = await syncUserAtLogin({ id: user.id, email: user.email, role: user.role, directoryManaged: user.directoryManaged });
+    if (sync.deprovisioned) {
+      await clearRecoverToken();
+      return NextResponse.json({ error: "revoked" }, { status: 403 });
+    }
+
     // A NEW passkey is added to the existing user — no new User is CREATED.
-    // After an admin reset, the link is consumed in the same transaction: a
-    // link used (or replaced) meanwhile saves nothing.
-    const resetId = claims?.resetId ?? null;
+    // The reset link or the recovery code behind this is consumed in the same
+    // transaction: one used (or replaced) meanwhile saves nothing.
+    const proof = claims!.proof;
+    const resetId = "resetId" in proof ? proof.resetId : null;
     const saved = await db.$transaction(async (tx) => {
       if (resetId) {
         const used = await tx.passkeyReset.updateMany({
           where: { id: resetId, userId: user.id, usedAt: null, expiresAt: { gt: new Date() } },
           data: { usedAt: new Date() },
+        });
+        if (used.count === 0) return false;
+      } else if ("codeAt" in proof) {
+        const used = await tx.totpSecret.updateMany({
+          where: { userId: user.id, lastUsedAt: proof.codeAt, disabledAt: null },
+          data: { lastUsedAt: new Date() },
         });
         if (used.count === 0) return false;
       }
@@ -165,7 +213,8 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "recover_invalid" }, { status: 401 });
     }
 
-    const token = await createSession(user.id, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
+    await passkeyAdded(req, user, resetId ? "Passkey" : "Recovery passkey", resetId ? "reset link" : "recovery code");
+    const token = await createSession(user.id, { ...requestMeta(req), amr });
     (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
     await clearRecoverToken();
@@ -207,6 +256,9 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "verification_failed" }, { status: 401 });
     }
     const { credential } = result.registrationInfo;
+
+    const amr = passkeyAmr(result.registrationInfo.userVerified);
+    if (!(await secondFactorOk(amr))) return NextResponse.json({ error: "mfa_required" }, { status: 403 });
 
     // The uid generated during the options step was embedded in the resident
     // credential as the WebAuthn userHandle — User.id must take the same
@@ -262,7 +314,7 @@ async function handler(req: NextRequest) {
       return NextResponse.json({ error: "email_taken" }, { status: 409 });
     }
 
-    const token = await createSession(userId, { ...requestMeta(req), amr: passkeyAmr(result.registrationInfo.userVerified) });
+    const token = await createSession(userId, { ...requestMeta(req), amr });
     (await cookies()).set(SESSION_COOKIE, token, await sessionCookieSetOptions(await sessionCookieMaxAgeSeconds()));
     await clearChallenge();
 
@@ -278,6 +330,9 @@ async function handler(req: NextRequest) {
   const label = typeof body.label === "string" && body.label.trim() ? body.label.trim() : "Primary passkey";
   if (!email || !name || !response) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+  }
+  if (!setupCodeMatches(body.code)) {
+    return NextResponse.json({ error: "setup_code_wrong" }, { status: 403 });
   }
 
   const expectedChallenge = await readChallenge("reg");
@@ -296,11 +351,8 @@ async function handler(req: NextRequest) {
   }
   const { credential } = result.registrationInfo;
 
-  // Race guard: someone else may have completed setup during the time
-  // between the options call and verify. A small window still remains
-  // between this check and create (a full lock would require a unique
-  // constraint + a single-row "setup lock" table), but in practice this
-  // prevents two concurrent setups from both creating an ADMIN.
+  // Someone else may have completed setup between the options call and verify.
+  // Checked again under a lock where the account is created.
   const setup = resolveSetupRole();
   if (!setup.allowed) {
     return NextResponse.json({ error: "setup_disabled" }, { status: 404 });
@@ -320,6 +372,9 @@ async function handler(req: NextRequest) {
     // Creating the User + Passkey in a single DB transaction: if one fails,
     // the other is rolled back too (no "locked" ADMIN without a passkey).
     const user = await db.$transaction(async (tx) => {
+      // One set-up at a time, and only the first: two at once made two admins.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`setup:${currentTenantId()}`}, 0))`;
+      if ((await tx.user.count()) > 0) return null;
       const created = await tx.user.create({
         data: { ...(uid ? { id: uid } : {}), email, name, role: setup.role, status: "ACTIVE" },
       });
@@ -336,6 +391,7 @@ async function handler(req: NextRequest) {
       });
       return created;
     });
+    if (!user) return NextResponse.json({ error: "already_setup" }, { status: 409 });
     userId = user.id;
   } catch {
     return NextResponse.json({ error: "email_taken" }, { status: 409 });

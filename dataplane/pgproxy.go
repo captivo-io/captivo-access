@@ -759,6 +759,7 @@ func (p *pgProxy) join(ticket, clientIP string, t dbTarget, app string) (*dbSess
 		s.ls.kind = "database"
 		s.ls.mu.Unlock()
 		s.ls.SetCapture(t.Record, true)
+		s.ls.SetSignIn(t.TenantID, t.SignInID)
 		p.d.hub.clearEnded(t.UserID, t.SiteID)
 		p.d.hub.SetCloser(s.id, s.terminate)
 	}

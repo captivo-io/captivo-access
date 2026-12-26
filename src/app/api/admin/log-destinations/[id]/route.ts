@@ -24,7 +24,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: Ctx) =
   if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const existing = await db.logDestination.findUnique({ where: { id }, select: { id: true, name: true, kind: true, secret: true, enabled: true } });
+  const existing = await db.logDestination.findUnique({ where: { id }, select: { id: true, name: true, kind: true, secret: true, url: true, enabled: true } });
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   const actor = { id: admin.id, email: admin.email };
   const ip = clientIp(req.headers) ?? null;

@@ -18,9 +18,9 @@ func TestRevokeEndsTheSignInsBrowserSessionsAtOnce(t *testing.T) {
 	otherSignIn := liveWith(hub, "b2", "site-rdp", "u1", "tok-b")
 	otherUser := liveWith(hub, "b3", "site-rdp", "u2", "tok-c")
 	wsMine, wsOther := false, false
-	f1 := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-web", token: "tok-a", close: func() { wsMine = true }})
+	f1 := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-web", auth: signIn{Kind: signInSession, Token: "tok-a"}, close: func() { wsMine = true }})
 	defer f1()
-	f2 := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-web", token: "tok-b", close: func() { wsOther = true }})
+	f2 := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-web", auth: signIn{Kind: signInSession, Token: "tok-b"}, close: func() { wsOther = true }})
 	defer f2()
 	audit := NewAuditQueue(16)
 

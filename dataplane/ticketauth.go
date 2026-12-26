@@ -382,6 +382,7 @@ func serveTicketRevoke(store *ticketStore, hub *SessionHub, audit *AuditQueue, s
 		}
 		tickets := store.Revoke(body.ticketSelector, body.Reason, time.Now())
 		sessions := endTicketSessions(hub, audit, body.ticketSelector, body.Reason)
+		sessions += endNativeSessions(hub, audit, body.ticketSelector, body.Reason)
 		sessions += endBrowserSessions(hub, audit, body.ticketSelector, body.Reason)
 		sessions += endWebSockets(audit, body.ticketSelector, body.Reason)
 		if tickets > 0 || sessions > 0 {

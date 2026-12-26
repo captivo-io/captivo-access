@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,8 @@ type AuditEvent struct {
 	Reason    string    `json:"reason,omitempty"`
 	ClientIP  string    `json:"clientIp,omitempty"`
 	UserAgent string    `json:"userAgent,omitempty"`
+
+	tries int // times the control plane refused this one event
 }
 
 // AuditQueue is a bounded, in-memory, mutex-protected buffer of AuditEvents
@@ -88,23 +91,70 @@ func (q *AuditQueue) drain(max int) []AuditEvent {
 	return out
 }
 
+// requeue puts events back in front of the queue, oldest first, within its
+// capacity: what does not fit is the oldest, and is counted.
+func (q *AuditQueue) requeue(evs []AuditEvent) {
+	if len(evs) == 0 {
+		return
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if over := len(evs) + len(q.buf) - q.cap; over > 0 {
+		over = min(over, len(evs))
+		evs = evs[over:]
+		atomic.AddInt64(&q.dropped, int64(over))
+	}
+	q.buf = append(append(make([]AuditEvent, 0, len(evs)+len(q.buf)), evs...), q.buf...)
+}
+
 // Dropped returns the total number of events dropped so far because the
-// queue was full when Enqueue was called.
+// queue was full, or because the control plane kept refusing them.
 func (q *AuditQueue) Dropped() int64 { return atomic.LoadInt64(&q.dropped) }
 
-// RunAuditFlush periodically drains up to batch events from q and hands
-// them to send. It runs until the process exits (the ticker is never
-// stopped in normal operation); a failed send is best-effort — the drained
-// events are not re-enqueued, and it's send's/the caller's responsibility
-// to log the failure.
-func RunAuditFlush(q *AuditQueue, send func([]AuditEvent) error, interval time.Duration, batch int) {
+// auditMaxTries is how often one event is offered to a control plane that
+// answers and refuses it (about two minutes) before it is given up, loudly.
+const auditMaxTries = 24
+
+// RunAuditFlush periodically drains up to batch events from q and hands them
+// to send. It runs until the process exits. Nothing is lost to a control plane
+// that is away: a batch that could not be delivered goes back to the front of
+// the queue. send returns the indexes the control plane could not store; those
+// are offered again on their own account, so one bad event cannot hold up, or
+// take with it, the others.
+func RunAuditFlush(q *AuditQueue, send func([]AuditEvent) ([]int, error), interval time.Duration, batch int) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for range t.C {
-		evs := q.drain(batch)
-		if len(evs) == 0 {
+		// Catch up after an outage: keep going while full batches get through.
+		for flushAudit(q, send, batch) {
+		}
+	}
+}
+
+// flushAudit sends one batch; true when it was a full one and all of it was stored.
+func flushAudit(q *AuditQueue, send func([]AuditEvent) ([]int, error), batch int) bool {
+	evs := q.drain(batch)
+	if len(evs) == 0 {
+		return false
+	}
+	refused, err := send(evs)
+	if err != nil {
+		q.requeue(evs)
+		return false
+	}
+	again := make([]AuditEvent, 0, len(refused))
+	for _, i := range refused {
+		if i < 0 || i >= len(evs) {
 			continue
 		}
-		_ = send(evs) // best-effort; errors are logged by the caller's send wrapper
+		ev := evs[i]
+		if ev.tries++; ev.tries >= auditMaxTries {
+			atomic.AddInt64(&q.dropped, 1)
+			log.Printf("audit: event given up after %d tries: site=%s user=%s %s %q", ev.tries, ev.SiteID, ev.UserID, ev.Method, ev.Path)
+			continue
+		}
+		again = append(again, ev)
 	}
+	q.requeue(again)
+	return len(evs) == batch && len(refused) == 0
 }

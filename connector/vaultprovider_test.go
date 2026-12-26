@@ -337,6 +337,7 @@ func TestSealedRelayReportsVaultFailureToTheDataPlane(t *testing.T) {
 	ref := refPrefix + `{"provider":"cyberark","address":"http://127.0.0.1:1","appId":"a","safe":"s","object":"o"}`
 	var back bytes.Buffer
 	s := newSealedRelay(key, sealForTest(t, key.PublicKey(), ref, vaultTargetAAD("host", "22", "root")), "PH")
+	s.allow, _ = ParseAllowedTargets("")
 	s.back = &back
 	s.args <- []string{"hostname", "port", "username", "password"}
 	close(s.args)

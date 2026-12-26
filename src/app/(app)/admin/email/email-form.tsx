@@ -17,6 +17,7 @@ const MODE_TEXT: Record<Mode, string> = {
 const SAVE_ERRORS: Record<string, string> = {
   host_port_from_required: "SMTP server, port and sender email are required.",
   password_required: "Enter the password once; it is kept after that.",
+  password_again: "Enter the password again: the saved one was for the previous server, port or username.",
 };
 const TEST_ERRORS: Record<string, string> = {
   not_configured: "Save your SMTP settings first.",

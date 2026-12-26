@@ -53,6 +53,7 @@ func main() {
 	hub := NewSessionHub()
 	web := NewWebActivityTracker()
 	live := NewWebLiveHub()
+	go live.SweepLoop()
 	webIdle := time.Duration(envInt("WEB_SESSION_IDLE_SECS", 120)) * time.Second
 	// Audit queue is created here (not just before the browser proxy) so the internal
 	// mux handlers below — e.g. /kasm-files — can enqueue audit events too.
@@ -61,12 +62,14 @@ func main() {
 	go runPolicyRecheck(ctrl, hub, audit)
 	// Recordings copied between the members of a connector group that asked for it.
 	go newReplicator(ctrl, registryPeers{reg: reg}).run(context.Background())
-	go RunAuditFlush(audit, func(evs []AuditEvent) error {
-		err := ctrl.SendAudit(evs)
+	go RunAuditFlush(audit, func(evs []AuditEvent) ([]int, error) {
+		refused, err := ctrl.SendAudit(evs)
 		if err != nil {
-			log.Printf("audit flush failed: %v (dropped total=%d)", err, audit.Dropped())
+			log.Printf("audit flush failed, kept for the next one: %v (dropped total=%d)", err, audit.Dropped())
+		} else if len(refused) > 0 {
+			log.Printf("audit: the control plane could not store %d of %d events (dropped total=%d)", len(refused), len(evs), audit.Dropped())
 		}
-		return err
+		return refused, err
 	}, 5*time.Second, 200)
 	// SSH jump host for a user's own SSH client (sshjump.go). SSH_ADDR=off turns it off.
 	tickets := newTicketStore() // SSH commands and native RDP files (ticketauth.go)

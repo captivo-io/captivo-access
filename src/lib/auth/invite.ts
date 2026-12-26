@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { generateToken, hashToken, verifyTokenHash } from "./tokens";
+import { generateToken, LEGACY_SCAN_MAX, sha256, TOKEN_LENGTH, verifyTokenHash } from "./tokens";
 import { normalizeEmail } from "./email";
 import { resolvedInviteTtlHours } from "@/lib/settings/platform";
 import type { Role } from "@/generated/prisma/enums";
@@ -26,7 +26,8 @@ export async function createInvite(input: {
       role: input.role,
       phone: input.phone ?? null,
       company: input.company ?? null,
-      tokenHash: await hashToken(token),
+      // The token is 32 random bytes: a fast hash is enough and can be looked up.
+      tokenHash: sha256(token),
       expiresAt: new Date(Date.now() + (input.ttlHours ? input.ttlHours * 3600_000 : await ttlMs())),
       createdById: input.createdById ?? null,
     },
@@ -35,8 +36,12 @@ export async function createInvite(input: {
 }
 
 export async function verifyInvite(token: string) {
-  // argon2 hash → a unique tokenHash lookup isn't possible; scan all valid invites.
-  const candidates = await db.invite.findMany({ where: { usedAt: null, expiresAt: { gt: new Date() } } });
+  if (token.length !== TOKEN_LENGTH) return null;
+  const open = { usedAt: null, expiresAt: { gt: new Date() } };
+  const hit = await db.invite.findFirst({ where: { ...open, tokenHash: sha256(token) } });
+  if (hit) return hit;
+  // Invites from before 2.111.0 carry an argon2 hash, which cannot be looked up.
+  const candidates = await db.invite.findMany({ where: { ...open, tokenHash: { startsWith: "$argon2" } }, take: LEGACY_SCAN_MAX });
   for (const inv of candidates) {
     if (await verifyTokenHash(token, inv.tokenHash)) return inv;
   }

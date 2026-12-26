@@ -75,6 +75,18 @@ docker compose -f "$COMPOSE" up -d
 
 remove_legacy_cron
 
+# The first administrator types this at /setup, so that nobody who finds the
+# new address first can take the installation. Made in the manager's container:
+# SESSION_SECRET never appears on a command line. See src/lib/auth/setup-code.ts.
+SETUP_CODE=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  SETUP_CODE="$(docker exec access-manager node -e '
+    const h = require("node:crypto").createHmac("sha256", process.env.SESSION_SECRET).update("captivo-access-setup").digest("hex");
+    process.stdout.write(h.slice(0, 12).match(/.{4}/g).join("-"))' 2>/dev/null || true)"
+  [ -n "$SETUP_CODE" ] && break
+  sleep 2
+done
+
 cat <<EOF
 
 ✅ Captivo Access is starting.
@@ -88,6 +100,8 @@ Next steps:
 1. Wait ~30s for Caddy to obtain certificates, then open:
      https://manager.$ACCESS_DOMAIN/
 2. Complete first-run setup to create the initial admin (passkey).
+   Set-up code: ${SETUP_CODE:-run: docker logs access-manager | grep set-up, after opening the page}
+   (not needed once an account exists)
 3. Add a connector (/admin/connectors), a site (/admin/sites), then grant a vendor access.
 
 Background jobs (health probes + audit/recording retention) run automatically in

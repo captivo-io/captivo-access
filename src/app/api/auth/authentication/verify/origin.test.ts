@@ -6,11 +6,11 @@ import { NextRequest } from "next/server";
 
 const RP = "access.example.com";
 const challenge = crypto.randomBytes(32).toString("base64url");
-const h = vi.hoisted(() => ({ key: null as unknown, sessions: 0 }));
+const h = vi.hoisted(() => ({ fresh: true, key: null as unknown, sessions: 0 }));
 
 vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (f: unknown) => f }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: () => true }));
-vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => challenge, clearChallenge: async () => {} }));
+vi.mock("@/lib/auth/challenge", () => ({ readChallenge: async () => challenge, clearChallenge: async () => {}, spendChallenge: () => h.fresh }));
 vi.mock("@/lib/policy/session-policy", () => ({ getSessionPolicy: async () => ({ requireSecondFactor: false }) }));
 vi.mock("@/lib/directory/sync", () => ({ syncUserAtLogin: async () => ({ deprovisioned: false }) }));
 vi.mock("@/lib/db", () => ({ db: { passkey: { findFirst: async () => h.key, update: async () => ({}) } } }));
@@ -70,6 +70,15 @@ describe("where a passkey assertion may come from", () => {
     expect(h.sessions).toBe(1);
     for (const host of [`manager.${RP}`, `wiki.${RP}`]) expect((await signIn(`https://wiki.${RP}`, host)).status).toBe(401);
     expect(h.sessions).toBe(1);
+  });
+
+  it("an answer that signed somebody in once does not do it again", async () => {
+    vi.stubEnv("MULTI_TENANT", "");
+    vi.stubEnv("MANAGER_PUBLIC_URL", `https://manager.${RP}`);
+    h.fresh = false;
+    expect((await signIn(`https://manager.${RP}`, `manager.${RP}`)).status).toBe(401);
+    expect(h.sessions).toBe(0);
+    h.fresh = true;
   });
 
   it("Cloud: the workspace's own console, not an app's or another workspace's", async () => {

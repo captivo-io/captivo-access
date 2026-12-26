@@ -202,6 +202,30 @@ export function localSignInRetiredOwnersEmail(input: { userName: string; userEma
   return { subject, html, text };
 }
 
+/** To the person: a passkey was added to their account. */
+export function passkeyAddedEmail(input: {
+  name: string;
+  workspace: string;
+  passkey: string;
+  how: "account page" | "recovery code" | "reset link";
+  ip: string | null;
+  userAgent: string | null;
+  consoleUrl: string;
+}): { subject: string; html: string; text: string } {
+  const subject = `A passkey was added to your account in ${input.workspace}`;
+  const via = { "account page": "from your account page", "recovery code": "with a recovery code", "reset link": "with the link your administrator sent" }[input.how];
+  const { html, text } = renderEmail({
+    heading: "A passkey was added to your account",
+    bodyLines: [
+      `Hello ${escapeHtml(input.name)}, the passkey "${escapeHtml(input.passkey)}" was added to your account in <b>${escapeHtml(input.workspace)}</b> ${via}${input.ip ? `, from ${escapeHtml(input.ip)}` : ""}. It can sign in as you from now on.`,
+      ...(input.userAgent ? [`Browser: ${escapeHtml(input.userAgent.slice(0, 200))}`] : []),
+      "If this was you, there is nothing to do. If not, remove the passkey in your account menu and tell your administrator now.",
+    ],
+    button: input.consoleUrl ? { label: "Open your passkeys", url: `${input.consoleUrl}/settings/passkeys` } : undefined,
+  });
+  return { subject, html, text };
+}
+
 /** To every owner: an emergency passkey was used or turned on. */
 export function emergencyPasskeyEmail(input: {
   kind: "used" | "enabled";

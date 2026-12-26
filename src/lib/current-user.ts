@@ -12,9 +12,11 @@ export async function getCurrentUser() {
   // A live support session (host-only cookie set by the tenant-host handoff)
   // takes precedence over the shared-domain ca_session, which on a tenant host
   // would be the platform admin's own — invisible under this tenant's RLS anyway.
+  // Only a support session counts: an ordinary sign-in in this cookie (planted
+  // by a page on a sibling host) must not replace the person's own.
   const support = c.get(SUPPORT_COOKIE)?.value;
   if (support) {
-    const u = await getSessionUser(support, { activity });
+    const u = await getSessionUser(support, { activity, supportOnly: true });
     if (u) return u;
   }
   // Every ca_session value is considered, not just the last (see currentSessionToken).

@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { currentTenantId } from "@/lib/tenant/context";
+import { isRecordingKey } from "@/lib/recording/key";
 
 /**
  * Erasure of a recording whose bytes are not ours to delete.
@@ -60,6 +61,13 @@ export async function pendingErasuresByConnector(): Promise<Map<string, string[]
     out.set(connectorId, list);
   };
   for (const p of pending) {
+    // A key that names no recording (planted before 2.111.0) is never sent to a
+    // connector: an older one would erase the directory above it. There is
+    // nothing stored under it, so its row goes.
+    if (!isRecordingKey(p.recordingKey)) {
+      await db.sessionRecording.deleteMany({ where: { id: p.id } });
+      continue;
+    }
     // Every holder already confirmed, but the row stayed: a race between two
     // confirmations left it behind before 2.92.2. Nothing is owed, so it goes now.
     if (isSettled(p)) {

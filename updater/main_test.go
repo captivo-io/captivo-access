@@ -488,3 +488,24 @@ func TestUpdate_FailureRemovesNoVersions(t *testing.T) {
 		t.Errorf("removed an old version after a failure:\n%s", r.calls())
 	}
 }
+
+func TestUpdate_AnOlderVersionIsRefused(t *testing.T) {
+	r := newRig(t)
+	r.mark("2.111.0")
+	r.request(tunnel.HostRequest{ID: id, Action: "update", Version: "2.110.1", Ready: true})
+	r.u.step()
+	if st := r.status(); st.State != "failed" || !strings.Contains(st.Detail, "older version") {
+		t.Fatalf("status = %+v", st)
+	}
+	if c := r.calls(); strings.Contains(c, "pull") || strings.Contains(c, "run -d") {
+		t.Fatalf("docker was asked to work: %s", c)
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.9.0", "2.10.0", true}, {"2.10.0", "2.9.0", false}, {"2.10.0", "2.10.0", false}, {"2.10.0", "dev", false}, {"2.10.0", "", false}} {
+		if olderVersion(c.a, c.b) != c.want {
+			t.Errorf("olderVersion(%s, %s)", c.a, c.b)
+		}
+	}
+}

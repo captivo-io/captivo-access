@@ -61,7 +61,8 @@ export const POST = withTenantRoute(withAgent(async (req, agent) => {
     await ticketApprovalAudit(result.id, gate.ticket.ticketRef, gate.system, `${agent.user.name} → ${site.name}`);
     return NextResponse.json({ id: result.id, status: "approved", via: "ticket", ...window }, { status: 201 });
   }
-  if (agent.token.autoApprove) {
+  // A ticket nobody could check needs a person (lib/ticketing/system.ts).
+  if (agent.token.autoApprove && !gate.unverified) {
     // Approved by the token's own terms: only this resource, only up to its limit. Recorded as such.
     await db.accessGrant.update({ where: { id: result.id }, data: { approvedAt: new Date() } });
     await recordAdminAction({

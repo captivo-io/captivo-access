@@ -56,7 +56,7 @@ func handleKube(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	}
 	// Reach the API server once, so a wrong address or certificate is an
 	// error the user sees instead of a failed request later.
-	first, err := tls.DialWithDialer(&net.Dialer{Timeout: kubeDialLimit}, "tcp", addr, tc)
+	first, err := tls.DialWithDialer(targetDialer(kubeDialLimit), "tcp", addr, tc)
 	if err != nil {
 		logUpstreamErr("k8s", addr, err.Error())
 		writeKubeErr(st, kubeDialError(err))
@@ -108,7 +108,7 @@ func kubeDialError(err error) string {
 func kubeTransport(addr string, tc *tls.Config, first net.Conn) *http.Transport {
 	var mu sync.Mutex
 	spare := first
-	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: kubeDialLimit, KeepAlive: 30 * time.Second}, Config: tc}
+	d := &tls.Dialer{NetDialer: &net.Dialer{Timeout: kubeDialLimit, KeepAlive: 30 * time.Second, Control: dialControl}, Config: tc}
 	return &http.Transport{
 		DialTLSContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			mu.Lock()

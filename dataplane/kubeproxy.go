@@ -64,6 +64,8 @@ type kubeTarget struct {
 	Keystrokes        bool             `json:"keystrokeLogging"`
 	// The resource's command list for exec (cmdfilter.go); nil: none.
 	Commands *CommandPolicy `json:"commands"`
+	// The console sign-in the ticket came from (Session id): signing out ends the session at once.
+	SignInID string `json:"signInId"`
 }
 
 func (t kubeTarget) rules() kubeRules {
@@ -154,6 +156,12 @@ func (p *kubeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k := parseKubeReq(r.Method, path, r.URL.Query())
+	if !plainKubePath(path) {
+		why := "the request path has an empty, . or .. part"
+		s.refused(k, path, why)
+		writeKubeStatus(w, 400, why)
+		return
+	}
 	if ok, why := t.rules().check(k); !ok {
 		s.refused(k, path, why)
 		writeKubeStatus(w, 403, why)
@@ -258,6 +266,7 @@ func (p *kubeProxy) join(ticket, clientIP, ua string) (*kubeSession, int, string
 		s.ls.kind = "database" // a feed of requests, no screen
 		s.ls.mu.Unlock()
 		s.ls.SetCapture(t.Record, true)
+		s.ls.SetSignIn(t.TenantID, t.SignInID)
 		p.d.hub.clearEnded(t.UserID, t.SiteID)
 		p.d.hub.SetCloser(s.id, s.terminate)
 	}

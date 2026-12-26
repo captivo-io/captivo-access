@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -263,7 +264,7 @@ func handleLdap(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		writeLdapErr(st, "target not allowed") // egress boundary — fail closed
 		return
 	}
-	upstream, err := net.DialTimeout("tcp", lr.Target, 10*time.Second)
+	upstream, err := dialTarget(lr.Target, 10*time.Second)
 	if err != nil {
 		logUpstreamErr("ldap", lr.Target, err.Error())
 		writeLdapErr(st, "directory unreachable")
@@ -305,7 +306,7 @@ func handleRdp(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		writeRdpErr(st, "target not allowed") // egress boundary — fail closed
 		return
 	}
-	upstream, err := net.DialTimeout("tcp", rr.Target, 10*time.Second)
+	upstream, err := dialTarget(rr.Target, 10*time.Second)
 	if err != nil {
 		logUpstreamErr("rdp", rr.Target, err.Error())
 		writeRdpErr(st, "server unreachable")
@@ -325,6 +326,10 @@ func handleRdp(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	<-done
 }
 
+// localGuacd is the session engine (guacd) beside this connector, the only one a
+// saved password is handed to. GUACD_ADDR names another one.
+var localGuacd = envOr("GUACD_ADDR", "captivo-guacd:4822")
+
 // handleGuacd services a raw relay to guacd — a byte-for-byte clone of the LDAP
 // relay. The first frame is a tunnel.GuacdDialRequest carrying guacd's "host:port";
 // it validates against the egress boundary, plain-TCP-dials guacd, and relays the
@@ -339,11 +344,21 @@ func handleGuacd(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		writeGuacdErr(st, "bad target")
 		return
 	}
-	if !egressAllowed(allow, gr.Target) {
-		denied()
-		logDenied("guacd", gr.Target)
-		writeGuacdErr(st, "target not allowed") // egress boundary — fail closed
-		return
+	// The engine beside this connector is part of it. Any other address is a
+	// target like the rest, and a saved password is never opened towards one.
+	if gr.Target != localGuacd {
+		if !egressAllowed(allow, gr.Target) {
+			denied()
+			logDenied("guacd", gr.Target)
+			writeGuacdErr(st, "target not allowed") // egress boundary — fail closed
+			return
+		}
+		if gr.Sealed != "" {
+			denied()
+			logWarn("vault: refused to open a saved password towards %s: it is not this connector's session engine (GUACD_ADDR)", gr.Target)
+			writeGuacdErr(st, "vault: "+gr.Target+" is not this connector's session engine (GUACD_ADDR)")
+			return
+		}
 	}
 	// Administrator rights for the length of this session, before guacd signs in.
 	if gr.Elevate != nil {
@@ -354,15 +369,13 @@ func handleGuacd(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		}
 		defer release()
 	}
-	var sr *sealedRelay
-	if gr.Sealed != "" {
-		if vaultKey == nil || gr.Placeholder == "" {
-			writeGuacdErr(st, "vault: this connector cannot open sealed secrets")
-			return
-		}
-		sr = newSealedRelay(vaultKey, gr.Sealed, gr.Placeholder)
+	if gr.Sealed != "" && (vaultKey == nil || gr.Placeholder == "") {
+		writeGuacdErr(st, "vault: this connector cannot open sealed secrets")
+		return
 	}
-	upstream, err := net.DialTimeout("tcp", gr.Target, 10*time.Second)
+	sr := newSealedRelay(vaultKey, gr.Sealed, gr.Placeholder)
+	sr.allow = allow
+	upstream, err := dialTarget(gr.Target, 10*time.Second)
 	if err != nil {
 		logUpstreamErr("guacd", gr.Target, err.Error())
 		writeGuacdErr(st, "guacd unreachable")
@@ -377,21 +390,23 @@ func handleGuacd(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		return
 	}
 	done := make(chan struct{}, 2)
-	if sr == nil {
-		go func() { _, _ = io.Copy(st, upstream); done <- struct{}{} }() // guacd -> tunnel
-		go func() { _, _ = io.Copy(upstream, st); done <- struct{}{} }() // tunnel -> guacd
-	} else {
-		// Both directions may write to the data plane's side (the vault's error), so one at a time.
-		back := &lockedWriter{w: st}
-		sr.back = back
-		go func() { _ = sr.fromGuacd(back, upstream); done <- struct{}{} }()
-		go func() {
-			if err := sr.toGuacd(upstream, st); err != nil && (strings.HasPrefix(err.Error(), "vault") || strings.HasPrefix(err.Error(), "could not get the password")) {
-				logUpstreamErr("guacd", gr.Target, err.Error())
-			}
-			done <- struct{}{}
-		}()
-	}
+	// Both directions may write to the data plane's side (the vault's error), so one at a time.
+	back := &lockedWriter{w: st}
+	sr.back = back
+	go func() { _ = sr.fromGuacd(back, upstream); done <- struct{}{} }() // guacd -> tunnel
+	go func() {                                                          // tunnel -> guacd
+		err := sr.toGuacd(upstream, st)
+		var refused *targetRefusedError
+		switch {
+		case err == nil:
+		case errors.As(err, &refused):
+			denied()
+			logDenied("guacd", refused.target)
+		case strings.HasPrefix(err.Error(), "vault") || strings.HasPrefix(err.Error(), "could not get the password"):
+			logUpstreamErr("guacd", gr.Target, err.Error())
+		}
+		done <- struct{}{}
+	}()
 	<-done
 }
 
@@ -446,7 +461,7 @@ var (
 
 func newUpstreamTransport(insecure bool) *http.Transport {
 	t := &http.Transport{
-		DialContext:           (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second, Control: dialControl}).DialContext,
 		TLSHandshakeTimeout:   8 * time.Second,
 		ResponseHeaderTimeout: 12 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
@@ -627,10 +642,10 @@ func handleWS(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 	var upstream net.Conn
 	var err error
 	if base.Scheme == "https" {
-		upstream, err = tls.DialWithDialer(&net.Dialer{Timeout: 10 * time.Second}, "tcp", hostPort,
+		upstream, err = tls.DialWithDialer(targetDialer(10*time.Second), "tcp", hostPort,
 			&tls.Config{InsecureSkipVerify: wr.InsecureSkipVerify, ServerName: base.Hostname()})
 	} else {
-		upstream, err = net.DialTimeout("tcp", hostPort, 10*time.Second)
+		upstream, err = dialTarget(hostPort, 10*time.Second)
 	}
 	if err != nil {
 		logUpstreamErr("ws", hostPort, err.Error())
@@ -782,7 +797,7 @@ func handleProbe(st io.Writer, allow *TargetMatcher, reqBytes []byte) {
 	// net.JoinHostPort brackets IPv6 hosts correctly (baseURL.Hostname strips them).
 	hostPort := net.JoinHostPort(baseURL.Hostname(), port)
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", hostPort, 5*time.Second)
+	conn, err := dialTarget(hostPort, 5*time.Second)
 	if err != nil {
 		detail := "unreachable"
 		if ne, ok := err.(net.Error); ok && ne.Timeout() {

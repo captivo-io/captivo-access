@@ -16,15 +16,16 @@ export async function terminateLiveSession(input: {
   const { actor, sessionId, grantId } = input;
   const suffix = input.via === "app" ? " (Captivo Admin app)" : "";
   const result = await terminateSession(sessionId);
-  await recordAdminAction({
+  // Only what happened is written down: an id that names no session here ends nothing.
+  if (result.found) await recordAdminAction({
     actor,
     action: "session.terminate",
     targetType: "session", targetId: sessionId,
-    summary: (grantId ? `Terminated session ${sessionId} and revoked grant ${grantId}` : `Terminated session ${sessionId}`) + suffix,
+    summary: `Terminated session ${sessionId}` + suffix,
     clientIp: input.clientIp,
   });
-  if (grantId) {
-    await revokeGrant(grantId, { userId: actor.id, reason: "session_terminate" });
+  const revoked = grantId ? await revokeGrant(grantId, { userId: actor.id, reason: "session_terminate" }) : false;
+  if (grantId && revoked) {
     await recordAdminAction({
       actor,
       action: "grant.revoke",
@@ -33,5 +34,5 @@ export async function terminateLiveSession(input: {
       clientIp: input.clientIp,
     });
   }
-  return { ...result, revoked: !!grantId };
+  return { ...result, revoked };
 }

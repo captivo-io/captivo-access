@@ -60,6 +60,10 @@ export function reconcileCenterRole(
   if (grantRole === null || grantRole === undefined) {
     return user.centerRole ? { outcome: "revoked" } : { outcome: "unchanged" };
   }
+  // An account disabled here, before the centre ever spoke about it, was
+  // disabled by this workspace's admin or directory: membership of the
+  // organisation does not undo that. An admin enables it again.
+  if (user.centerRole === null && user.status === "DISABLED") return { outcome: "revoked" };
   const centerRole = centerRoleOf(grantRole);
   // The centre's first word about a local account counts as a change too:
   // from here on the organisation's role is the role.

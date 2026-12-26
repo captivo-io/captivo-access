@@ -79,9 +79,9 @@ func TestRecheckEndsNothingWhenTheControlPlaneIsUnreachable(t *testing.T) {
 
 func TestRecheckClosesAWebAppsWebSocket(t *testing.T) {
 	closedA, closedB := false, false
-	forgetA := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-ok", token: "t1", close: func() { closedA = true }})
+	forgetA := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-ok", auth: signIn{Kind: signInSession, Token: "t1"}, close: func() { closedA = true }})
 	defer forgetA()
-	forgetB := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-off", token: "t1", close: func() { closedB = true }})
+	forgetB := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-off", auth: signIn{Kind: signInSession, Token: "t1"}, close: func() { closedB = true }})
 	defer forgetB()
 	recheckWebSockets(&fakeAccess{users: map[string]string{"t1": "u1"}, deny: map[string]string{"site-off": "off_schedule"}}, nil)
 	if closedA || !closedB {

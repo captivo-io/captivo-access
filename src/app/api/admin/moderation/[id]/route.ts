@@ -19,7 +19,8 @@ export const POST = withTenantRoute(async (req: Request, { params }: { params: P
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await params;
   const body = (await req.json().catch(() => ({}))) as { action?: unknown };
-  const admit = body.action !== "decline";
+  if (body.action !== "admit" && body.action !== "decline") return NextResponse.json({ error: "invalid_action" }, { status: 400 });
+  const admit = body.action === "admit";
   const r = await decideRequest(id, user, admit);
   if (!r.ok) return NextResponse.json({ error: r.error }, { status: ERRORS[r.error] });
   const [who, site] = await Promise.all([

@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildConnectorRunCommand, buildUpdaterRecipe } from "./repair";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { buildConnectorRunCommand, buildConnectorUpdateCommand, buildUpdaterRecipe } from "./repair";
 
 // The updater image carries updater/recipe.sh; it must be what runCommand makes,
 // or an update from the console would bring a host up differently from the
@@ -25,7 +28,7 @@ describe("updater/recipe.sh", () => {
     const up = section("update");
     expect(up).not.toContain("ghcr.io");
     expect(up).not.toContain("$(hostname");
-    expect(up).not.toContain("PAIR_CODE");
+    expect(up).not.toContain("-e PAIR_CODE");
     for (const v of ["MANAGER_URL", "DATAPLANE_URL", "HOST_NAME", "HOST_IP", "HOST_OS", "CONNECTOR_IMAGE", "GUACD_IMAGE", "KASM_IMAGE", "UPDATER_IMAGE"]) {
       expect(up).toContain(`"$${v}"`);
     }
@@ -47,5 +50,57 @@ describe("updater/recipe.sh", () => {
     for (const c of named(/--name (\S+)/g)) expect(un).toMatch(new RegExp(`docker rm -f .*\\b${c}\\b`));
     for (const v of named(/-v ([a-z_]+):\//g)) expect(un).toMatch(new RegExp(`docker volume rm .*\\b${v}\\b`));
     for (const n of named(/docker network create (?:--internal )?(\S+)/g)) expect(un).toMatch(new RegExp(`docker network rm .*\\b${n}\\b`));
+  });
+});
+
+// Runs the generated script against a docker that only writes down what it was
+// asked, in a PATH of its own: the host's Docker is never reached.
+describe("settings of the running connector", () => {
+  function run(script: string, args: string[], connectorEnv: string[] | null) {
+    const dir = mkdtempSync(join(tmpdir(), "recipe-"));
+    writeFileSync(join(dir, "docker"), `#!/bin/sh
+case "$*" in
+  "inspect -f "*Config.Env*) ${connectorEnv ? `printf '%s\\n' ${connectorEnv.map((e) => `'${e}'`).join(" ")}` : "exit 1"}; exit 0 ;;
+  "inspect -f {{.Image}} access-connector") echo sha256:abc; exit 0 ;;
+  "image inspect "*) printf '%s\\n' PATH=/bin LOG_FILE=/data/log; exit 0 ;;
+esac
+prev=
+for a in "$@"; do [ "$prev" = --env-file ] && { echo "KEPT:"; cat "$a"; }; prev="$a"; done >> ${dir}/kept
+echo "$*" >> ${dir}/calls
+`);
+    chmodSync(join(dir, "docker"), 0o755);
+    writeFileSync(join(dir, "s.sh"), script);
+    const env = { PATH: `${dir}:/usr/bin:/bin`, TMPDIR: dir, MANAGER_URL: "https://m", DATAPLANE_URL: "wss://d", HOST_NAME: "h", HOST_IP: "10.0.0.1", HOST_OS: "Debian", CONNECTOR_IMAGE: "c:1", GUACD_IMAGE: "g:1", KASM_IMAGE: "k:1", UPDATER_IMAGE: "u:1" };
+    const r = spawnSync("/bin/sh", [join(dir, "s.sh"), ...args], { env: env as unknown as NodeJS.ProcessEnv, encoding: "utf8" });
+    const read = (f: string) => { try { return readFileSync(join(dir, f), "utf8"); } catch { return ""; } };
+    const out = { status: r.status, kept: read("kept"), calls: read("calls") };
+    rmSync(dir, { recursive: true, force: true });
+    return out;
+  }
+
+  const running = ["PATH=/bin", "LOG_FILE=/data/log", "MANAGER_URL=https://old", "PAIR_CODE=used", "ALLOWED_TARGETS=10.0.5.0/24,db:5432", "HTTPS_PROXY=http://p:3128", "NOTE=two words"];
+  const kept = "ALLOWED_TARGETS=10.0.5.0/24,db:5432\nHTTPS_PROXY=http://p:3128\nNOTE=two words\n";
+  const lines = (s: string) => s.replace("KEPT:\n", "");
+
+  it("an update from the console keeps them", () => {
+    const r = run(buildUpdaterRecipe(), ["update"], running);
+    expect(lines(r.kept)).toBe(kept);
+  });
+
+  it("and so does the pasted update command", () => {
+    const r = run(buildConnectorUpdateCommand("https://m", "wss://d"), [], running);
+    expect(lines(r.kept)).toBe(kept);
+  });
+
+  it("the console's update touches nothing when they cannot be read", () => {
+    const r = run(buildUpdaterRecipe(), ["update"], null);
+    expect(r.status).toBe(1);
+    expect(r.calls).toBe("");
+  });
+
+  it("a first install has none", () => {
+    const r = run(buildConnectorRunCommand("CODE", "https://m", "wss://d"), [], null);
+    expect(lines(r.kept)).toBe("");
+    expect(r.calls).toContain("-e PAIR_CODE=CODE");
   });
 });

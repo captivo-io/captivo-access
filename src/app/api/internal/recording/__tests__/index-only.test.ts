@@ -12,12 +12,13 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const chunkCreate = vi.fn();
 const upsert = vi.fn(async (_args?: unknown) => ({ id: "rec_1" }));
 const findFirst = vi.fn(async () => null);
+const findUnique = vi.fn<() => Promise<{ userId: string; siteId: string } | null>>(async () => null);
 
 vi.mock("@/lib/db", () => ({
   db: {
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
-        sessionRecording: { upsert, findFirst, update: vi.fn() },
+        sessionRecording: { upsert, findFirst, findUnique, update: vi.fn() },
         recordingChunk: { create: chunkCreate, deleteMany: vi.fn() },
       }),
   },
@@ -87,6 +88,22 @@ describe("recording ingest", () => {
     const arg = upsert.mock.calls[0]?.[0] as unknown as { create: { truncated: boolean }; update: Record<string, unknown> };
     expect(arg.create.truncated).toBe(false);
     expect(arg.update).not.toHaveProperty("truncated");
+  });
+
+  it("a recording takes no chunk from another user or resource", async () => {
+    findUnique.mockResolvedValueOnce({ userId: "owner", siteId: "s" });
+    const { POST } = await import("../ingest/route");
+    expect((await POST(reqWith({ recordingKey: "k1", seq: 1, bytes: 64, siteId: "s", userId: "other" }) as never)).status).toBe(409);
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it("a key that names a directory instead of a recording is refused", async () => {
+    const { POST } = await import("../ingest/route");
+    for (const recordingKey of [".", "..", ".erased", "a/b", "a..b", ""]) {
+      const res = await POST(reqWith({ recordingKey, seq: 0, bytes: 64, siteId: "s" }) as never);
+      expect(res.status, recordingKey).toBe(recordingKey === "" ? 204 : 400);
+    }
+    expect(upsert).not.toHaveBeenCalled();
   });
 
   it("ignores a body with no recording key", async () => {

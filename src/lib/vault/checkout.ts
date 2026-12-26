@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { evaluateAccess, classifyGrant } from "@/lib/access/evaluate";
 import { resolvedCheckoutRequiresReason } from "@/lib/settings/platform";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { auditText } from "@/lib/audit/clean-text";
 import { callConnector, canRotate } from "@/lib/vault/rotation";
 import { kickRotation } from "@/lib/vault/rotation-pass";
 import { rotationStatus } from "@/lib/vault/rotation-status";
@@ -116,15 +117,21 @@ export async function startCheckout(o: { userId: string; userEmail: string; site
   if (!st || !site.vaultCredential) return { ok: false, status: 404, error: "not_found" };
   if (st.waiting) return { ok: false, status: 409, error: "rotation_waiting", detail: st.waiting };
 
-  // One at a time. One that ran out and was not tidied yet is ended here, without
-  // changing the password: this check-out's own end does that.
-  const running = await db.credentialCheckout.findFirst({ where: { siteId: o.siteId, endedBy: null }, select: { id: true, userId: true, endsAt: true, user: { select: { name: true, email: true } } } });
-  if (running && running.endsAt > now) return { ok: false, status: 409, error: "checked_out", by: running.user.name || running.user.email, until: running.endsAt };
-  if (running) await db.credentialCheckout.updateMany({ where: { id: running.id, endedBy: null }, data: { endedBy: "expired", returnedAt: now } });
-
   const endsAt = checkoutEnd(now, checkoutMinutesFor(site.checkoutMaxMinutes, o.grantMinutes ?? null), o.grantEnd);
   if (endsAt <= now) return { ok: false, status: 409, error: "grant_ended" };
-  const row = await db.credentialCheckout.create({ data: { siteId: o.siteId, userId: o.userId, reason: o.reason.trim().slice(0, 500), endsAt, clientIp: o.ip } });
+  // One at a time, also for two people who ask at the same moment: the look and
+  // the new row are under one lock per resource. One that ran out and was not
+  // tidied yet is ended here, without changing the password: this check-out's
+  // own end does that.
+  const claim = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout:${o.siteId}`}, 0))`;
+    const running = await tx.credentialCheckout.findFirst({ where: { siteId: o.siteId, endedBy: null }, orderBy: { endsAt: "desc" }, select: { userId: true, endsAt: true, user: { select: { name: true, email: true } } } });
+    if (running && running.endsAt > now) return { by: running.user.name || running.user.email, until: running.endsAt };
+    if (running) await tx.credentialCheckout.updateMany({ where: { siteId: o.siteId, endedBy: null }, data: { endedBy: "expired", returnedAt: now } });
+    return { row: await tx.credentialCheckout.create({ data: { siteId: o.siteId, userId: o.userId, reason: auditText(o.reason.trim()).slice(0, 500), endsAt, clientIp: o.ip } }) };
+  });
+  if (!claim.row) return { ok: false, status: 409, error: "checked_out", by: claim.by, until: claim.until };
+  const row = claim.row;
 
   const seals = sealsOf(site.vaultCredential);
   const holders = await db.connector.findMany({ where: { id: { in: st.keys.map((k) => k.connectorId) } }, select: { id: true, name: true, status: true, version: true, vaultPublicKey: true }, orderBy: { id: "asc" } });
@@ -148,12 +155,17 @@ export async function startCheckout(o: { userId: string; userEmail: string; site
   // Nothing changes this password until the check-out is over.
   await db.vaultCredential.update({ where: { siteId: o.siteId }, data: { rotateDueAt: endsAt } });
   const willRotate = !!st.method && !st.unsupported;
-  await recordAdminAction({
+  const recorded = await recordAdminAction({
     actor: { id: o.userId, email: o.userEmail }, action: "credential.checkout", targetType: "resource", targetId: o.siteId,
     summary: `Checked out the password of ${st.target.username}@${st.target.host} on "${site.name}" until ${endsAt.toISOString().slice(0, 16).replace("T", " ")} UTC${o.reason.trim() ? `: ${o.reason.trim()}` : " (no reason given)"}`.slice(0, 500),
     metadata: { checkoutId: row.id, connectorId: pick.id, endsAt: endsAt.toISOString(), willRotate },
     clientIp: o.ip,
   });
+  // No row in the log, no password.
+  if (!recorded) {
+    await undo();
+    return { ok: false, status: 503, error: "audit_failed", detail: "The check-out could not be written to the audit log, so the password was not shown. Try again." };
+  }
   await db.notification.create({ data: { type: "credential_checkout", siteId: o.siteId, siteName: site.name, detail: `${o.userEmail} took the password of ${st.target.username}: ${o.reason.trim().slice(0, 200)}` } }).catch(() => undefined);
   return { ok: true, id: row.id, sealed, target: st.target, endsAt, willRotate };
 }

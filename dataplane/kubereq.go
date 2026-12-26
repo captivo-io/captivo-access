@@ -11,6 +11,18 @@ import (
 // (kubeproxy.go) refuses before the request leaves, so a rule holds whatever
 // the cluster's RBAC would allow the service account.
 
+// plainKubePath: a path without ".", ".." or empty segments. The API server
+// would read such a path literally, but something in front of it may resolve
+// it, and then the rules below would have looked at another request.
+func plainKubePath(path string) bool {
+	for i, seg := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(path, "/"), "/"), "/") {
+		if seg == "." || seg == ".." || (seg == "" && i > 0) {
+			return false
+		}
+	}
+	return true
+}
+
 type kubeReq struct {
 	Verb        string // get, list, watch, create, update, patch, delete, deletecollection
 	Group       string // "" for the core group
@@ -160,6 +172,10 @@ func (r kubeRules) check(k kubeReq) (bool, string) {
 				return false, "namespaces themselves can't be changed through this resource"
 			}
 			return true, ""
+		}
+		// A node's proxy is its kubelet: pods, logs and exec of every namespace.
+		if k.Sub == "proxy" {
+			return false, "this resource reaches only the namespaces " + strings.Join(r.Namespaces, ", ") + "; a node's proxy reaches all of them"
 		}
 		if !clusterReadable[k.Resource] {
 			return false, "this resource reaches only the namespaces " + strings.Join(r.Namespaces, ", ") + "; name one with -n"

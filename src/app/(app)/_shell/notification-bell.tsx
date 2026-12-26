@@ -15,6 +15,7 @@ export function NotificationBell({ badge, open, onToggle }: { badge: number; ope
   const [requestCount, setRequestCount] = useState(0);
   const [moderation, setModeration] = useState<Req[]>([]);
   const [unread, setUnread] = useState(badge);
+  const [canDelete, setCanDelete] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
@@ -22,12 +23,13 @@ export function NotificationBell({ badge, open, onToggle }: { badge: number; ope
     try {
       const res = await fetch("/api/admin/notifications", { cache: "no-store" });
       if (!res.ok) return;
-      const body = (await res.json()) as { items: Item[]; unread: number; requests?: Req[]; requestCount?: number; moderation?: Req[] };
+      const body = (await res.json()) as { items: Item[]; unread: number; canDelete?: boolean; requests?: Req[]; requestCount?: number; moderation?: Req[] };
       setItems(body.items);
       setModeration(body.moderation ?? []);
       setRequests(body.requests ?? []);
       setRequestCount(body.requestCount ?? 0);
       setUnread(body.unread);
+      setCanDelete(body.canDelete === true);
     } finally {
       setLoading(false);
     }
@@ -104,7 +106,7 @@ export function NotificationBell({ badge, open, onToggle }: { badge: number; ope
                   </div>
                   <div className="tn-notif-actions">
                     <button title="Mark read" aria-label="Mark read" onClick={() => void act(`/api/admin/notifications/${n.id}/read`, "POST")}>✓</button>
-                    <button title="Delete" aria-label="Delete" onClick={() => void act(`/api/admin/notifications/${n.id}`, "DELETE")}>✕</button>
+                    {canDelete && <button title="Delete" aria-label="Delete" onClick={() => void act(`/api/admin/notifications/${n.id}`, "DELETE")}>✕</button>}
                   </div>
                 </div>
               ))

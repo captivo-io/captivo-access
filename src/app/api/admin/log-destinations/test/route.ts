@@ -22,7 +22,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const existing = typeof body.id === "string"
-    ? await db.logDestination.findUnique({ where: { id: body.id }, select: { kind: true, secret: true } })
+    ? await db.logDestination.findUnique({ where: { id: body.id }, select: { kind: true, secret: true, url: true } })
     : null;
   const r = await destinationFromBody(body, existing);
   if (!r.ok) return NextResponse.json({ ok: false, error: r.error }, { status: r.status });

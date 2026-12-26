@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { decrypt } from "@/lib/crypto";
 import { verifyTotp } from "@/lib/auth/totp";
 import { setRecoverToken } from "@/lib/auth/recover-token";
+import { normalizeEmail } from "@/lib/auth/email";
+import { currentTenantId } from "@/lib/tenant/context";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { retireLocalSignIn, userLinkedNow } from "@/lib/auth/local-sign-in";
@@ -42,17 +44,18 @@ export async function POST(req: NextRequest) {
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const email = typeof body.email === "string" ? body.email.trim() : "";
+  const email = typeof body.email === "string" ? normalizeEmail(body.email).slice(0, 320) : "";
   const totp = typeof body.totp === "string" ? body.totp.trim() : "";
   if (!email || !totp) {
     return failed();
   }
 
-  const user = await db.user.findFirst({ where: { email }, include: { totp: true } });
-  // The same for an address nobody has, so the answer doesn't tell which exist.
-  if (!checkRateLimit(`recover:${user?.id ?? email.slice(0, 320).toLowerCase()}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS)) {
+  // Counted by the address as normalised, before looking it up: the answer is
+  // the same for an address nobody has, however it is written.
+  if (!checkRateLimit(`recover:${currentTenantId()}:${email}`, ACCOUNT_ATTEMPTS, ACCOUNT_WINDOW_MS)) {
     return NextResponse.json({ error: "rate_limited" }, { status: 429 });
   }
+  const user = await db.user.findFirst({ where: { email }, include: { totp: true } });
   if (!user || user.status !== "ACTIVE" || !user.totp || !user.totp.confirmedAt) {
     return failed();
   }
@@ -71,9 +74,10 @@ export async function POST(req: NextRequest) {
   }
   // Single use: claim the code atomically so two requests with the same code
   // cannot both win.
+  const codeAt = new Date();
   const claimed = await db.totpSecret.updateMany({
     where: { userId: user.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(Date.now() - TOTP_REPLAY_WINDOW_MS) } }] },
-    data: { lastUsedAt: new Date() },
+    data: { lastUsedAt: codeAt },
   });
   if (claimed.count === 0) {
     await recordFailure(user.id, user.email, clientAddress, "code_already_used");
@@ -88,6 +92,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "use_captivo" }, { status: 403 });
   }
 
-  await setRecoverToken(user.id);
+  await setRecoverToken(user.id, { codeAt });
   return NextResponse.json({ ok: true });
 }

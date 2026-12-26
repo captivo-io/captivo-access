@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { UserStatus } from "@/generated/prisma/enums";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
+import { currentTenantId } from "@/lib/tenant/context";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 
@@ -50,7 +51,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: { para
     }
   }
 
-  const target = await db.user.findUnique({ where: { id }, select: { id: true, centerRole: true } });
+  const target = await db.user.findUnique({ where: { id }, select: { id: true, centerRole: true, email: true, role: true, status: true } });
   if (!target) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
@@ -72,14 +73,30 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: { para
     updateData.role = role as (typeof ASSIGNABLE_ROLES)[number];
   }
 
-  await db.user.update({ where: { id }, data: updateData });
+  // Two admins acting on each other at the same moment must not leave the
+  // workspace without one: admin changes run one after the other, and each
+  // looks again at who is an admin now.
+  const losesAdmin = target.role === "ADMIN" && ((role !== undefined && role !== "ADMIN") || (status !== undefined && status !== "ACTIVE"));
+  const refused = await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`admins:${currentTenantId()}`}, 0))`;
+    const me = await tx.user.findUnique({ where: { id: admin.id }, select: { role: true, status: true } });
+    if (!me || me.status !== "ACTIVE" || !can(me.role, "configure")) return "forbidden";
+    if (losesAdmin && (await tx.user.count({ where: { role: "ADMIN", status: "ACTIVE", id: { not: id } } })) === 0) return "last_admin";
+    await tx.user.update({ where: { id }, data: updateData });
+    // Disabling ends the sign-ins: enabling the person again must not revive an old one.
+    if (status === "DISABLED") await tx.session.deleteMany({ where: { userId: id } });
+    return null;
+  });
+  if (refused) return NextResponse.json({ error: refused }, { status: 403 });
   // A disabled user's SSH commands and .rdp files stop at once, with their sessions.
   if (status === "DISABLED") await revokeTickets({ userIds: [id] }, "user_disabled");
+  const changes = [role && role !== target.role ? `role ${target.role} to ${role}` : "", status && status !== target.status ? `status ${target.status} to ${status}` : ""].filter(Boolean);
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "user.update",
     targetType: "user", targetId: id,
-    summary: `Updated user ${id}`,
+    summary: `Updated ${target.email}: ${changes.join(", ") || "no change"}`,
+    metadata: { from: { role: target.role, status: target.status }, to: { role: role ?? target.role, status: status ?? target.status } },
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });
@@ -93,7 +110,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
   const { id } = await params;
   if (id === admin.id) return NextResponse.json({ error: "cannot_delete_self" }, { status: 403 });
 
-  const target = await db.user.findUnique({ where: { id }, select: { id: true, role: true, centerRole: true } });
+  const target = await db.user.findUnique({ where: { id }, select: { id: true, email: true, role: true, centerRole: true } });
   if (!target) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (target.role === "ADMIN") return NextResponse.json({ error: "cannot_delete_admin" }, { status: 403 });
   // Leaving the organisation happens on the Captivo account page; deleting
@@ -109,7 +126,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
     actor: { id: admin.id, email: admin.email },
     action: "user.delete",
     targetType: "user", targetId: id,
-    summary: `Deleted user ${id}`,
+    summary: `Deleted ${target.email} (${target.role})`,
     clientIp: clientIp(req.headers) ?? null,
   });
   return NextResponse.json({ ok: true });

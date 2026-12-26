@@ -474,9 +474,20 @@ func (c *ControlClient) CheckAccess(userID, siteID, clientIP string) (allow bool
 }
 
 // SendAudit ships a batch of audit events to the control plane for durable
-// storage. Called by RunAuditFlush; best-effort (see AuditQueue).
-func (c *ControlClient) SendAudit(events []AuditEvent) error {
-	return c.post("/api/internal/audit/log", map[string]any{"events": events}, nil)
+// storage, and returns the indexes of those it could not store. Called by
+// RunAuditFlush. An answer this cannot read still means the batch was taken.
+func (c *ControlClient) SendAudit(events []AuditEvent) (refused []int, err error) {
+	var out struct {
+		Failed []int `json:"failed"`
+	}
+	if err := c.post("/api/internal/audit/log", map[string]any{"events": events}, &out); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) || errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return out.Failed, nil
 }
 
 func isHTTPStatus(err error) bool {
@@ -544,6 +555,8 @@ type dbTarget struct {
 	Record      bool             `json:"record"`
 	// The resource's command list (cmdfilter.go); nil: none.
 	Commands *CommandPolicy `json:"commands"`
+	// The console sign-in the ticket came from (Session id): signing out ends the session at once.
+	SignInID string `json:"signInId"`
 }
 
 // engine is the resource's database engine; a control plane older than

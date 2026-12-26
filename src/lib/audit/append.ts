@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { computeHash } from "@/lib/audit/chain";
 import { chainKey, lockChain } from "@/lib/audit/chain-key";
 import { currentTenantId } from "@/lib/tenant/context";
+import { auditText } from "@/lib/audit/clean-text";
 import { kickLogForwarding } from "@/lib/logforward/pump";
 
 export interface AuditInput {
@@ -45,26 +46,36 @@ export interface NormalizedAuditRow {
   userAgent: string | null;
 }
 
+const text = (v: unknown): string | null => (typeof v === "string" ? auditText(v) : null);
+
+function timestampOf(v: string | undefined): Date {
+  const d = v ? new Date(v) : new Date();
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+}
+
+// PostgreSQL's integer: a value outside it would refuse the row.
+const int4 = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? Math.max(-2147483648, Math.min(2147483647, Math.trunc(v))) : 0);
+
 // Pure: maps an incoming event to the row shape the chain hashes over. Same
 // logic previously inline in /api/internal/audit/log.
 export function normalizeAuditInput(e: AuditInput, lookups: AuditLookups): NormalizedAuditRow {
   return {
-    timestamp: e.timestamp ? new Date(e.timestamp) : new Date(),
+    timestamp: timestampOf(e.timestamp),
     userId: e.userId ?? null,
     userEmail: e.userId ? lookups.emailById.get(e.userId) ?? null : null,
     userName: e.userId ? lookups.userNameById.get(e.userId) ?? null : null,
     company: e.userId ? lookups.companyById.get(e.userId) ?? null : null,
     siteId: e.siteId ?? null,
     siteName: e.siteId ? lookups.siteNameById.get(e.siteId) ?? null : null,
-    host: e.host ?? "",
-    method: e.method ?? "",
-    path: e.path ?? "",
-    status: typeof e.status === "number" ? e.status : 0,
-    bytesOut: BigInt(typeof e.bytesOut === "number" ? Math.max(0, Math.trunc(e.bytesOut)) : 0),
+    host: text(e.host) ?? "",
+    method: text(e.method) ?? "",
+    path: text(e.path) ?? "",
+    status: int4(e.status),
+    bytesOut: BigInt(typeof e.bytesOut === "number" && Number.isSafeInteger(Math.trunc(e.bytesOut)) ? Math.max(0, Math.trunc(e.bytesOut)) : 0),
     decision: e.decision === "DENY" ? "DENY" : "ALLOW",
-    reason: e.reason ?? null,
-    clientIp: e.clientIp ?? null,
-    userAgent: e.userAgent ?? null,
+    reason: text(e.reason),
+    clientIp: text(e.clientIp),
+    userAgent: text(e.userAgent),
   };
 }
 

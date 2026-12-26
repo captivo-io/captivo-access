@@ -449,6 +449,7 @@ func (e *kubeExec) begin(k kubeReq) {
 	if s.p.d.hub != nil {
 		e.ls = s.p.d.hub.RegisterNative(e.id, "kubectl", t.SiteID, t.UserID, t.Host, e.start, s.connectorID, s.clientIP)
 		e.ls.SetCapture(t.Record, t.Keystrokes)
+		e.ls.SetSignIn(t.TenantID, t.SignInID)
 		e.ls.setTerm(e.live, nil)
 		s.p.d.hub.SetCloser(e.id, e.close)
 	}

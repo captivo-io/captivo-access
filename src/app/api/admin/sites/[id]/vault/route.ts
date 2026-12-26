@@ -62,6 +62,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
   if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const { id } = await params;
+  if (!(await db.site.findUnique({ where: { id }, select: { id: true } }))) return NextResponse.json({ error: "not_found" }, { status: 404 });
   await clearVaultCredential(id);
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },

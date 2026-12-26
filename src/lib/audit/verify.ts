@@ -2,7 +2,12 @@ import { computeHash, GENESIS_PREV_HASH, type ChainableEvent } from "./chain";
 
 export type StoredEvent = ChainableEvent & { prevHash: string; hash: string };
 
-export type ChainHead = { lastSeq: bigint; lastHash: string };
+export type ChainHead = {
+  lastSeq: bigint;
+  lastHash: string;
+  /** The newest row is older than the retention period, so an empty log is what retention left behind (before 2.111.0). */
+  purged?: boolean;
+};
 
 export type ChainVerifyResult = {
   ok: boolean;
@@ -25,6 +30,12 @@ export type ChainVerifyResult = {
 // own.
 export function verifyChain(events: StoredEvent[], expectedHead?: ChainHead): ChainVerifyResult {
   if (events.length === 0) {
+    // Rows were written (the head moved) and none is left: only a retention run
+    // may do that, and it always leaves the newest row it knows (`purged`).
+    if (expectedHead && expectedHead.lastSeq > BigInt(0) && !expectedHead.purged) {
+      const at = expectedHead.lastSeq.toString();
+      return { ok: false, count: 0, firstSeq: null, lastSeq: null, retentionBoundary: false, brokenAtSeq: at, reason: "head_mismatch" };
+    }
     return { ok: true, count: 0, firstSeq: null, lastSeq: null, retentionBoundary: false, brokenAtSeq: null, reason: null };
   }
 

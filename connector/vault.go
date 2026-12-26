@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -12,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -222,7 +224,9 @@ func encodeGuacInstruction(elems []string) []byte {
 type sealedRelay struct {
 	key         *ecdh.PrivateKey
 	sealed      string
-	placeholder string
+	placeholder string // sealed == "": nothing to open, only the targets are checked
+	allow       *TargetMatcher
+	protocol    string // what "select" asked for
 	args        chan []string
 	// back is the data plane's side: a vault that did not answer is reported
 	// there as a Guacamole error instead of a silent close.
@@ -264,9 +268,16 @@ func (s *sealedRelay) toGuacd(dst io.Writer, src io.Reader) error {
 		if err != nil {
 			return err
 		}
+		if len(elems) > 1 && elems[0] == "select" {
+			s.protocol = elems[1]
+		}
 		if len(elems) > 0 && elems[0] == "connect" {
 			out, err := s.fillConnect(elems)
 			if err != nil {
+				var refused *targetRefusedError
+				if s.back != nil && errors.As(err, &refused) {
+					_, _ = s.back.Write(encodeGuacInstruction([]string{"error", refused.Error(), strconv.Itoa(guacForbidden)}))
+				}
 				var v *vaultFetchError
 				if s.back != nil && errors.As(err, &v) {
 					_, _ = s.back.Write(encodeGuacInstruction([]string{"error", v.Error(), strconv.Itoa(guacCredentialUnavailable)}))
@@ -306,6 +317,13 @@ func (s *sealedRelay) fillConnect(elems []string) ([]string, error) {
 		}
 		return ""
 	}
+	if t := refusedGuacTarget(s.allow, s.protocol, get); t != "" {
+		return nil, &targetRefusedError{target: t}
+	}
+	if s.sealed == "" {
+		return elems, nil
+	}
+	logInfo("vault: opened the saved password for %s@%s", get("username"), net.JoinHostPort(get("hostname"), get("port")))
 	secret, err := openSecret(s.key, s.sealed, vaultTargetAAD(get("hostname"), get("port"), get("username")))
 	if err != nil {
 		return nil, err
@@ -322,6 +340,69 @@ func (s *sealedRelay) fillConnect(elems []string) ([]string, error) {
 		return nil, errors.New("vault: no placeholder in password or private-key")
 	}
 	return out, nil
+}
+
+// guacForbidden is the Guacamole status for something the client may not do.
+const guacForbidden = 0x0303
+
+// targetRefusedError: the session names a machine this connector may not reach.
+type targetRefusedError struct{ target string }
+
+func (e *targetRefusedError) Error() string { return "target not allowed" }
+
+var guacDefaultPort = map[string]string{"rdp": "3389", "ssh": "22", "vnc": "5900", "telnet": "23", "kubernetes": "8080"}
+
+// refusedGuacTarget returns the first machine the session's settings name that
+// is outside the connector's limits, or "". guacd makes these connections, so
+// they are checked here, where the settings pass: the target itself, a remote
+// desktop gateway, the file-transfer (SFTP) host and a VNC repeater's far end.
+// Joining a session that is already running names none.
+func refusedGuacTarget(allow *TargetMatcher, protocol string, get func(string) string) string {
+	or := func(v, d string) string {
+		if v == "" {
+			return d
+		}
+		return v
+	}
+	host := get("hostname")
+	sftpHost := get("sftp-hostname")
+	if sftpHost == "" && get("enable-sftp") == "true" && protocol != "ssh" {
+		sftpHost = host
+	}
+	for _, t := range [][2]string{
+		{host, or(get("port"), or(guacDefaultPort[protocol], "0"))},
+		{get("gateway-hostname"), or(get("gateway-port"), "443")},
+		{sftpHost, or(get("sftp-port"), "22")},
+		{get("dest-host"), or(get("dest-port"), "5900")},
+	} {
+		if t[0] == "" {
+			continue
+		}
+		dest := net.JoinHostPort(strings.Trim(t[0], "[]"), t[1])
+		if !egressAllowed(allow, dest) || resolvesBlocked(t[0]) {
+			return dest
+		}
+	}
+	return ""
+}
+
+// resolvesBlocked: guacd resolves the name itself, so it is looked at here first.
+func resolvesBlocked(host string) bool {
+	if net.ParseIP(strings.Trim(host, "[]")) != nil {
+		return false // isBlockedTarget has seen it
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	ips, err := systemResolve(ctx, host)
+	if err != nil {
+		return false
+	}
+	for _, ip := range ips {
+		if blockedIP(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // lockedWriter serialises writes from two goroutines onto one stream.

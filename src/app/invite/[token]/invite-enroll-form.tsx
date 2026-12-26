@@ -1,5 +1,6 @@
 "use client";
 
+import { MFA_REQUIRED } from "@/lib/auth/passkey-messages";
 import { useState } from "react";
 import { startRegistration } from "@simplewebauthn/browser";
 import { DISPLAY_NAME_MAX } from "@/lib/auth/display-name";
@@ -14,6 +15,8 @@ function errorMessage(code: string | undefined): string {
       return "Passkey verification failed.";
     case "invalid_body":
       return "Invalid request.";
+    case "mfa_required":
+      return MFA_REQUIRED;
     case "invalid_name":
       return "Enter your name (up to 100 characters).";
     default:

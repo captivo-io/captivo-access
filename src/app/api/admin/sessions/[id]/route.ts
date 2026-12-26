@@ -21,7 +21,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: { par
   if (id === (await currentSessionId())) {
     return NextResponse.json({ error: "cannot_revoke_own_session" }, { status: 409 });
   }
-  await revokeSession(id);
+  if (!(await revokeSession(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "authsession.revoke",

@@ -81,6 +81,7 @@ func TestSealedSecretOpensOnlyWithThisKeyAndForItsTarget(t *testing.T) {
 func runSealed(t *testing.T, k *ecdh.PrivateKey, sealed, ph string, fromGuacd, fromDataplane string) (string, error) {
 	t.Helper()
 	sr := newSealedRelay(k, sealed, ph)
+	sr.allow, _ = ParseAllowedTargets("")
 	var toDP, toGuacd bytes.Buffer
 	if err := sr.fromGuacd(&toDP, strings.NewReader(fromGuacd)); err != nil {
 		t.Fatal(err)

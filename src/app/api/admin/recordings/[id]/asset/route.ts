@@ -2,7 +2,7 @@ import { request as httpRequest } from "node:http";
 import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
-import { isReplayFontUrl, isReplayStyleUrl, rewriteCss, type ReplayAssetKind } from "@/lib/recording/replay-assets";
+import { isReplayFontUrl, isReplayStyleUrl, replayFontType, rewriteCss, type ReplayAssetKind } from "@/lib/recording/replay-assets";
 import { managerBaseUrlFromHeaders } from "@/lib/url";
 import { inTenant, withDeferredTenantRoute } from "@/lib/tenant/request";
 import { clientIp } from "@/lib/request-ip";
@@ -63,7 +63,8 @@ export const GET = withDeferredTenantRoute(async (tenantId, req: Request, { para
     // Marks this as the recording player's subresource (dataplane replayAsset):
     // audited as a replay, not as the viewer using the app.
     "sec-fetch-dest": kind,
-    referer: `${consoleOrigin}/admin/recordings/${id}`,
+    // The console's address and no more: the app is not told which recording is watched.
+    referer: `${consoleOrigin}/`,
     "x-forwarded-proto": "https",
   };
   const cookie = req.headers.get("cookie");
@@ -98,9 +99,16 @@ export const GET = withDeferredTenantRoute(async (tenantId, req: Request, { para
         });
         res.on("end", () => {
           const type = String(res.headers["content-type"] || "application/octet-stream");
-          const cache = { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" };
+          // The app's bytes on the console's origin: never a page, whatever the
+          // app calls them. The type is ours and the sandbox runs nothing.
+          const cache = {
+            "cache-control": "private, max-age=3600",
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "cross-origin-resource-policy": "same-origin",
+          };
           if (kind === "font") {
-            resolve(new Response(Buffer.concat(chunks), { status: 200, headers: { "content-type": type, ...cache } }));
+            resolve(new Response(Buffer.concat(chunks), { status: 200, headers: { "content-type": replayFontType(target.pathname), ...cache } }));
             return;
           }
           if (!/^text\/css\b/i.test(type)) {

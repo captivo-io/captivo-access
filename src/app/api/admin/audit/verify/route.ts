@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { verifyChain, type StoredEvent } from "@/lib/audit/verify";
 import { chainKey, recordVerification } from "@/lib/audit/chain-key";
+import { resolvedAuditRetentionDays } from "@/lib/settings/platform";
 import { withTenantRoute } from "@/lib/tenant/request";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,7 @@ export const GET = withTenantRoute(async () => {
   // query to seq <= head.lastSeq.
   const head = await db.auditChainState.findUnique({
     where: chainKey("access"),
-    select: { lastSeq: true, lastHash: true },
+    select: { lastSeq: true, lastHash: true, updatedAt: true },
   });
 
   // Page through all events in seq order, bounding memory but building the full
@@ -48,7 +49,10 @@ export const GET = withTenantRoute(async () => {
     if (batch.length < PAGE) break;
   }
 
-  const result = verifyChain(events, head ? { lastSeq: head.lastSeq, lastHash: head.lastHash } : undefined);
+  // Retention now always keeps the newest row; a log it emptied earlier has a
+  // head that has not moved for the whole retention period.
+  const purged = head && events.length === 0 ? head.updatedAt.getTime() < Date.now() - (await resolvedAuditRetentionDays()) * 86_400_000 : false;
+  const result = verifyChain(events, head ? { lastSeq: head.lastSeq, lastHash: head.lastHash, purged } : undefined);
   await recordVerification("access", result.ok);
   return NextResponse.json(result);
 });

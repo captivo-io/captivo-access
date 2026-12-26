@@ -102,9 +102,9 @@ describe("verifyChain", () => {
     expect(r.brokenAtSeq).toBe("3");
   });
 
-  it("still ok on empty events even with a non-zero head (ambiguous full purge)", () => {
+  it("an emptied log with a non-zero head is not ok, unless retention explains it", () => {
     const r = verifyChain([], { lastSeq: 9n, lastHash: "abc" });
-    expect(r.ok).toBe(true);
-    expect(r.count).toBe(0);
+    expect(r).toMatchObject({ ok: false, count: 0, reason: "head_mismatch", brokenAtSeq: "9" });
+    expect(verifyChain([], { lastSeq: 9n, lastHash: "abc", purged: true })).toMatchObject({ ok: true, count: 0 });
   });
 });

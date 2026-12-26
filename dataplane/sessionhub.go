@@ -63,6 +63,7 @@ type liveSession struct {
 	clientIP                           string        // for the periodic access recheck
 	native                             bool          // a native client's session (RD Gateway, jump host, database...)
 	ticket                             *issuedTicket // the ticket a native session was started with (ticketauth.go)
+	tenantID, signInID                 string        // a database or cluster session: its workspace and the console sign-in its ticket came from
 
 	mu           sync.Mutex
 	controlOwner string // userID holding control, or "" for the vendor

@@ -21,12 +21,13 @@ export const PATCH = withTenantRoute(async (req: NextRequest, { params }: Ctx) =
   if (g.error) return g.error;
   const { id } = await params;
   const body = await req.json().catch(() => ({}));
-  await updateGroupMapping(id, {
+  const r = await updateGroupMapping(id, {
     groupDN: typeof body.groupDN === "string" ? body.groupDN : undefined,
     role: body.role !== undefined ? body.role : undefined,
     siteId: body.siteId !== undefined ? body.siteId : undefined,
     enabled: typeof body.enabled === "boolean" ? body.enabled : undefined,
   });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
   await recordAdminAction({
     actor: { id: g.admin.id, email: g.admin.email },
     action: "config.directory_mapping_update",
@@ -42,7 +43,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, { params }: Ctx) 
   if (g.error) return g.error;
   const { id } = await params;
   const what = await describe(id);
-  await deleteGroupMapping(id);
+  if (!(await deleteGroupMapping(id))) return NextResponse.json({ error: "not_found" }, { status: 404 });
   await recordAdminAction({
     actor: { id: g.admin.id, email: g.admin.email },
     action: "config.directory_mapping_delete",

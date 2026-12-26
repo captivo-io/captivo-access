@@ -172,7 +172,7 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:16px;hei
 .defrow:last-child{border-bottom:none;}
 .defrow .dk{color:var(--muted);font-size:.85rem;}
 .defrow .dv{text-align:right;min-width:0;font-variant-numeric:tabular-nums;}
-.hint{font-size:.8rem;color:var(--muted);line-height:1.45;}
+.hint,.field-hint{font-size:.8rem;color:var(--muted);line-height:1.45;}
 .error{font-size:.82rem;color:var(--danger);}
 .schedule-builder{display:flex;flex-direction:column;gap:12px;margin-top:8px;}
 .day-toggles{display:flex;flex-wrap:wrap;gap:6px;}
