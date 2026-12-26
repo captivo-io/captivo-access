@@ -1,9 +1,14 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import { cookieDomain } from "./cookies";
 import { cookieSecure } from "./cookies";
 
-const COOKIE = "ca_oidc";
+const BASE = "ca_oidc";
+/**
+ * Over https the browser takes it from this host only (`__Host-`): published
+ * applications live on sibling hosts, and a page there must not be able to
+ * plant its own sign-in here.
+ */
+const cookieName = async () => ((await cookieSecure()) ? `__Host-${BASE}` : BASE);
 const TTL_SECONDS = 600; // 10 minutes to complete the round trip
 
 function secret(): Uint8Array {
@@ -42,7 +47,7 @@ export async function setOidcState(data: OidcState): Promise<void> {
     .setProtectedHeader({ alg: "HS256" })
     .setExpirationTime(`${TTL_SECONDS}s`)
     .sign(secret());
-  (await cookies()).set(COOKIE, jwt, {
+  (await cookies()).set(await cookieName(), jwt, {
     httpOnly: true,
     secure: await cookieSecure(),
     sameSite: "lax",
@@ -52,7 +57,7 @@ export async function setOidcState(data: OidcState): Promise<void> {
 }
 
 export async function readOidcState(): Promise<OidcState | null> {
-  const c = (await cookies()).get(COOKIE)?.value;
+  const c = (await cookies()).get(await cookieName())?.value;
   if (!c) return null;
   try {
     const { payload } = await jwtVerify(c, secret());
@@ -67,11 +72,7 @@ export async function readOidcState(): Promise<OidcState | null> {
 }
 
 export async function clearOidcState(): Promise<void> {
-  // Both scopes: an install that ran the short-lived build which widened this
-  // cookie may still have a domain-scoped one in the browser, and a leftover
-  // state cookie makes the NEXT sign-in read a stale verifier.
-  const jar = await cookies();
-  jar.delete({ name: COOKIE, path: "/" });
-  const d = cookieDomain();
-  if (d) jar.delete({ name: COOKIE, path: "/", domain: d });
+  // Set rather than deleted: a __Host- cookie is only taken away by an answer
+  // that is Secure itself.
+  (await cookies()).set(await cookieName(), "", { httpOnly: true, secure: await cookieSecure(), sameSite: "lax", maxAge: 0, path: "/" });
 }
