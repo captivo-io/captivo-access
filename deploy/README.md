@@ -21,7 +21,8 @@ Point DNS first — `manager.<domain>`, `connect.<domain>`, and `*.<domain>`
 `setup.sh` generates `.env` (deriving `COOKIE_DOMAIN` / `MANAGER_PUBLIC_URL` /
 `WEBAUTHN_RP_ID` from the domain and creating all secrets once), pulls the
 published images, and runs `docker compose up -d`. It's idempotent — re-run any
-time. Then open `https://manager.<domain>/` and complete first-run admin setup.
+time. Then open `https://manager.<domain>/` and complete first-run admin setup with
+the set-up code the script prints.
 The rest of this document is the reference for what it sets up and how to tune it.
 
 ## Architecture recap
@@ -92,8 +93,9 @@ and refusing destructive changes. If it fails, the Manager won't start; check
 
 ### Open it
 
-Go to `https://manager.<ACCESS_DOMAIN>/setup` and register the first
-account as a passkey (becomes `ADMIN`). See the repo root
+Go to `https://manager.<ACCESS_DOMAIN>/setup`, enter the set-up code
+(`docker logs access-manager | grep set-up`) and register the first account as a
+passkey (becomes `ADMIN`). See the repo root
 [README](../README.md#how-access-works) for the invite/login flow.
 
 ## Wildcard TLS

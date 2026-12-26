@@ -148,7 +148,8 @@ choose the group on a resource instead of a single connector.
   that holds the password is new enough, the group card asks to update one or to
   enter the password again. The trade-off: a running, compromised control plane
   could ask a connector to seal a password to a key of its choosing. A database
-  leak alone cannot, and every such copy leaves a trace on both sides.
+  leak alone cannot. The connector writes every such copy to its own log, which
+  the control plane cannot edit.
 - **Members must reach the same machines.** The health check probes a group
   resource through every online member. A member that cannot reach it while
   another can is left out of its sessions, and its card says so.
@@ -905,7 +906,10 @@ flowchart TD
   goes to the host, port and username the secret was entered for. The username
   and target are stored in clear (they are shown on the resource). Secrets
   entered before a connector reported its key are sealed automatically when it
-  does.
+  does. From connector 2.111.0 an opened secret goes only to the session engine
+  named in the connector's own settings (`GUACD_ADDR`, `captivo-guacd:4822` by
+  default), whatever address the control plane asks for, and each opening is a
+  line in the connector's log.
 - **Post-quantum (hybrid) sealing.** From connector 2.97.0 the vault key is a
   pair: the X25519 key in `/data/vault.key` and an ML-KEM-768 key (FIPS 203) in
   `/data/vault-mlkem.key`, created on the first start of 2.97.0. The connector

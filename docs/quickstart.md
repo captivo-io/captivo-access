@@ -74,8 +74,8 @@ The connector will reach it at `http://testapp:80` on the compose network.
 
 ## 5. First admin
 
-Open `https://manager.SERVER_IP.sslip.io/setup` and register with a passkey
-(this account becomes ADMIN). On Windows, pick **Windows Hello** in the passkey
+Open `https://manager.SERVER_IP.sslip.io/setup`, enter the set-up code
+(`docker logs access-manager | grep set-up`) and register with a passkey (this account becomes ADMIN). On Windows, pick **Windows Hello** in the passkey
 dialog — if it only offers a USB security key, set up a Windows Hello PIN first
 (Settings → Accounts → Sign-in options → PIN).
 

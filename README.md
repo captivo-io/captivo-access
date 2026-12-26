@@ -319,8 +319,8 @@ DATABASE_URL="postgresql://access:<POSTGRES_PASSWORD>@localhost:5434/captivo_acc
 on host port `5434` in dev to avoid clashing with other local Postgres
 instances.)
 
-Then open **http://localhost:3100/setup** and register the first account
-as a passkey — it becomes the initial `ADMIN`. There's no seed/default
+Then open **http://localhost:3100/setup**, enter the set-up code from the dev
+server's output and register the first account as a passkey — it becomes the initial `ADMIN`. There's no seed/default
 account.
 
 ## Production deploy

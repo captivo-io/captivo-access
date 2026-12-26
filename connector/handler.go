@@ -355,7 +355,7 @@ func handleGuacd(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) {
 		}
 		if gr.Sealed != "" {
 			denied()
-			logDenied("guacd", gr.Target)
+			logWarn("vault: refused to open a saved password towards %s: it is not this connector's session engine (GUACD_ADDR)", gr.Target)
 			writeGuacdErr(st, "vault: "+gr.Target+" is not this connector's session engine (GUACD_ADDR)")
 			return
 		}

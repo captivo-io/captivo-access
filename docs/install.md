@@ -160,7 +160,9 @@ deployments must route `/kasm-tunnel` (and `/kasm-tunnel/`) and `/kasm-view` (an
 upgrades and a long read timeout; and `/k8s/`, the Kubernetes API for the user's own
 kubectl, with upgrades, response buffering off and no request body limit),
 and if you set the connector's `ALLOWED_TARGETS` it must include
-`captivo-kasm:6901` and `captivo-kasm:7900`, like `captivo-guacd:4822`),
+`captivo-kasm:6901` and `captivo-kasm:7900`; from 2.111.0 it must also hold the
+RDP/SSH/VNC servers people open in the browser, and `captivo-guacd:4822` is no
+longer needed in it),
 `ISOLATED_VIEWER_HOST` (off by default; `1` serves the isolated browser on
 `view.<ACCESS_DOMAIN>` instead of the console's host, see
 [deploy/README.md](../deploy/README.md#isolated-browser-on-its-own-host-name)),
@@ -326,9 +328,15 @@ silently drop data. If it ever fails, the Manager won't start; check
 
 ## Step 7 — Create the first admin
 
-Open **`https://manager.access.acme.com/setup`** and register the first account
-with a **passkey** (Touch ID / Windows Hello / a security key). This account
-becomes the `ADMIN`. There is no default/seed account.
+Open **`https://manager.access.acme.com/setup`**, enter the **set-up code** and
+register the first account with a **passkey** (Touch ID / Windows Hello / a
+security key). This account becomes the `ADMIN`. There is no default/seed account.
+
+The set-up code shows that you are the person who runs the server, so nobody who
+finds the address first can take the installation. `setup.sh` prints it at the end.
+It is also written to the manager's log each time the page is opened:
+`docker logs access-manager | grep set-up`. It is asked for only until the first
+account exists.
 
 > Passkey fails with "Something went wrong"? See
 > [Troubleshooting](#troubleshooting) — it's almost always `WEBAUTHN_RP_ID` not
@@ -396,7 +404,9 @@ internal app. It only dials outward — no inbound port.
    > **Always copy the full command from the console** rather than hand-writing it
    > — it comes pre-filled with your URLs and pairing code and also starts the
    > guacd + KasmVNC engines. Optionally add `-e ALLOWED_TARGETS=10.0.5.0/24` to
-   > the connector to hard-limit what it may ever reach. For more on recorded
+   > the connector to hard-limit what it may ever reach: web apps, databases,
+   > clusters, and from 2.111.0 also the servers opened as a remote desktop or
+   > SSH session in the browser. For more on recorded
    > remote-desktop sessions, see
    > [remote-desktop gateway](../deploy/README.md#recorded-rdpsshvnc-native-remote-desktop-gateway).
    **No Docker on the host?** The same dialog has **Linux service** and **Windows
@@ -538,6 +548,12 @@ matters as little as possible:
   the console's command, and check the images first with
   `scripts/release/verify-image.sh`. An updater checks signatures from 2.109.0 on, so
   the update that brings 2.109.0 is still made by the older one.
+- **Your own settings stay.** Every setting you added to the connector container
+  (`ALLOWED_TARGETS`, a proxy, `LOG_LEVEL`) is carried over to the new one. If
+  they can't be read, the update stops and the running connector is left alone.
+  Updates before 2.111.0 dropped them: if you ever set `ALLOWED_TARGETS`, check that
+  it is still there (`docker exec access-connector printenv ALLOWED_TARGETS`).
+- **It never installs an older version** than the one that runs.
 - **It goes back by itself.** The images the host ran before are kept as
   `:rollback`. If the new connector has not connected within 4 minutes, the updater
   recreates the containers from them and the console shows *Rolled back*.
