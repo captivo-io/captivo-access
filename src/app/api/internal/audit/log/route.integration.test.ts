@@ -98,7 +98,7 @@ describe.skipIf(!OWNER_URL)("internal/audit/log groups a batch by per-event tena
       ]),
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ inserted: 3, dropped: 1 });
+    expect(await res.json()).toEqual({ inserted: 3, dropped: 1, failed: [] });
 
     const rowsA = await owner.$queryRawUnsafe<{ path: string }[]>(
       `SELECT path FROM "AuditEvent" WHERE "tenantId" = $1 ORDER BY path`,
