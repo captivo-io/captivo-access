@@ -57,7 +57,7 @@ function BarKey({ label, name, active, repeat, onPress }: { label: React.ReactNo
 
 // The device's own keyboard for a gateway session, with a bar above it for the
 // keys phones lack. Reports the part of the page left visible.
-export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onArea }: {
+export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onArea, onTextSize, overFrame }: {
   ref: Ref<MobileKeyboardHandle>;
   terminal: boolean;
   /** Whether keys may go to the remote now. */
@@ -66,6 +66,10 @@ export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onAre
   /** Absent when pasting into the session is not allowed. */
   onPaste?: () => void;
   onArea: (a: VisibleArea) => void;
+  /** Terminal: text one step larger or smaller. */
+  onTextSize?: (step: 1 | -1) => void;
+  /** The remote screen is a frame, which takes the focus when touched; take it back while the keyboard is open. */
+  overFrame?: boolean;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -92,8 +96,9 @@ export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onAre
   const live = useRef({ press, type, onArea });
   useEffect(() => { live.current = { press, type, onArea }; });
 
+  const closing = useRef(false);
   const focus = () => field.current?.focus({ preventScroll: true });
-  const blur = () => field.current?.blur();
+  const blur = () => { if (document.activeElement === field.current) { closing.current = true; field.current?.blur(); } };
   useImperativeHandle(ref, () => ({ open: focus, close: blur, toggle: () => (document.activeElement === field.current ? blur() : focus()) }), []);
 
   // What the device keyboard writes.
@@ -116,11 +121,18 @@ export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onAre
     el.addEventListener("input", (e) => { e.stopPropagation(); read(); if (!(e as InputEvent).isComposing) reset(); }, { signal });
     el.addEventListener("compositionend", (e) => { e.stopPropagation(); read(); reset(); }, { signal });
     el.addEventListener("focus", () => { reset(); setOpen(true); }, { signal });
-    el.addEventListener("blur", () => { reset(); setOpen(false); setMore(false); setMods(EMPTY_MODS); }, { signal });
+    const closed = () => { reset(); setOpen(false); setMore(false); setMods(EMPTY_MODS); };
+    el.addEventListener("blur", () => {
+      const asked = closing.current;
+      closing.current = false;
+      if (!overFrame || asked) { closed(); return; }
+      // Which element took the focus is known only after the event.
+      setTimeout(() => { if (document.activeElement instanceof HTMLIFrameElement) focus(); else if (document.activeElement !== el) closed(); }, 0);
+    }, { signal });
     const own = (e: KeyboardEvent) => { if (e.target === el && (e.type === "keypress" || isFieldKey(e))) e.stopPropagation(); };
     for (const t of ["keydown", "keypress", "keyup"] as const) window.addEventListener(t, own, { capture: true, signal });
     return () => on.abort();
-  }, []);
+  }, [overFrame]);
 
   // What is left of the page above the device keyboard and the bar.
   const barHeight = open ? (more ? 2 * ROW : ROW) : 0;
@@ -162,7 +174,7 @@ export function MobileKeyboard({ ref, terminal, enabled, sendKey, onPaste, onAre
       {!open && <button type="button" ref={attach} style={style} {...handlers} className="osk-handle mk-handle" aria-label="Keyboard" onClick={focus}>{Icon.keyboard(22)}</button>}
       {open && (
         <div className="mk-bar" style={{ top: barTop, height: barHeight }} role="toolbar" aria-label="Extra keys">
-          {more && <div className="mk-row">{!terminal && <BarKey label="Ctrl+Alt+Del" name="Ctrl+Alt+Del" onPress={cad} />}{MORE.map(keyOf)}</div>}
+          {more && <div className="mk-row">{!terminal && <BarKey label="Ctrl+Alt+Del" name="Ctrl+Alt+Del" onPress={cad} />}{onTextSize && <><BarKey label="A−" name="Smaller text" onPress={() => onTextSize(-1)} /><BarKey label="A+" name="Larger text" onPress={() => onTextSize(1)} /></>}{MORE.map(keyOf)}</div>}
           <div className="mk-row-fixed">
             <div className="mk-row">
               {MAIN.map(keyOf)}

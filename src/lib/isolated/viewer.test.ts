@@ -39,12 +39,42 @@ describe("the isolated browser's page on its own host", () => {
     v.attach(el);
     v.focus();
     v.key(true, KEY_A);
+    v.type(true, KEY_A);
     v.release();
-    expect(post.mock.calls).toEqual([[{ captivo: "focus" }, ORIGIN], [{ captivo: "key", down: true, init: KEY_A }, ORIGIN], [{ captivo: "release" }, ORIGIN]]);
+    expect(post.mock.calls).toEqual([[{ captivo: "focus" }, ORIGIN], [{ captivo: "key", down: true, init: KEY_A }, ORIGIN], [{ captivo: "type", down: true, init: KEY_A }, ORIGIN], [{ captivo: "release" }, ORIGIN]]);
+  });
+});
+
+describe("where the remote screen was touched", () => {
+  it("is believed only from that page, and only within the screen", () => {
+    const el = frame(), at: number[] = [];
+    const v = ownHostViewer(ORIGIN);
+    v.attach(el);
+    const stop = v.onTouched((y) => at.push(y));
+    hear({ captivo: "touched", y: 0.5 }, "https://wiki.access.example.com", el.contentWindow);
+    hear({ captivo: "touched", y: 0.5 }, ORIGIN, window);
+    hear({ captivo: "touched", y: 7 }, ORIGIN, el.contentWindow);
+    hear({ captivo: "touched", y: "1" }, ORIGIN, el.contentWindow);
+    hear({ captivo: "touched", y: 0.25 }, ORIGIN, el.contentWindow);
+    stop();
+    hear({ captivo: "touched", y: 0.75 }, ORIGIN, el.contentWindow);
+    expect(at).toEqual([0.25]);
   });
 });
 
 describe("the page on the console's host", () => {
+  it("types without taking the focus from the console's field", () => {
+    const el = frame(), doc = el.contentDocument!, own = document.createElement("textarea");
+    doc.body.innerHTML = '<input id="noVNC_keyboardinput">';
+    document.body.append(own);
+    own.focus();
+    const v = sameHostViewer(), keys: string[] = [];
+    v.attach(el);
+    doc.addEventListener("keydown", (e) => keys.push(e.code));
+    v.type(true, KEY_A);
+    expect(keys).toEqual(["KeyA"]);
+    expect(document.activeElement).toBe(own);
+  });
   it("is connected once KasmVNC says so, and takes keys on its keyboard input", () => {
     vi.useFakeTimers();
     const el = frame();

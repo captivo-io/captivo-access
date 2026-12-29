@@ -5,6 +5,9 @@ import { isolatedDims } from "@/lib/isolated/dims";
 import { keysymToDomKey } from "@/lib/session/dom-key";
 import { KEY } from "@/lib/session/keysyms";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
+import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
+import { readTouchPref, saveTouchPref, type VisibleArea } from "./shell/mobile-touch";
+import { useScreenAwake } from "./shell/use-screen-awake";
 import { SessionPanel } from "./shell/session-panel";
 import { RecordingNotice, MonitorNotice, AdminMessageBanner, type AdminMessage, SessionToast, DropOverlay, FirstTips, SessionEnded, SessionFailed, type ToastState } from "./shell/notices";
 import { sessionEndMessage } from "@/lib/session/end-reason";
@@ -195,14 +198,37 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
     const init = keysymToDomKey(keysym, modsRef.current.shift);
     if (!init) return;
     const m = modsRef.current;
-    viewer.key(pressed, { ...init, shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt, metaKey: m.meta });
+    const full = { ...init, shiftKey: m.shift, ctrlKey: m.ctrl, altKey: m.alt, metaKey: m.meta };
+    if (mobile) viewer.type(pressed, full); else viewer.key(pressed, full);
   };
   // Touch devices: the phone's own keyboard is the best keyboard — focusing
   // KasmVNC's hidden input raises it and KasmVNC captures the typing. Desktop:
   // our OSK; also when the page is on another host, where a phone raises its
   // keyboard only for a tap inside that page.
   const isTouch = () => typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  // Phones and tablets: the same keyboard and key bar as in the other sessions,
+  // typed into a field of this page, so it works wherever the frame comes from.
+  const [touchPref] = useState(readTouchPref);
+  const mobile = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches && touchPref !== "classic";
+  const mobileKbRef = useRef<MobileKeyboardHandle | null>(null);
+  const panelOpenRef = useRef(false);
+  const [area, setArea] = useState<VisibleArea | null>(null);
+  const touchedAt = useRef(0);
+  const fullHeight = useRef(0);
+  useScreenAwake(isTouch() && ready && !stopped);
+  useEffect(() => (ready && mobile ? viewer.onTouched((y) => { touchedAt.current = y; window.dispatchEvent(new Event("captivo-session-input")); }) : undefined), [ready, mobile, viewer]);
+  // The remote page keeps its size while the keyboard is open; it moves up as
+  // far as needed for the place last touched to stay in sight.
+  const [lift, setLift] = useState(0);
+  const placeFrame = (a: VisibleArea) => {
+    setArea(a);
+    if (!a.keyboard) fullHeight.current = a.height;
+    const full = Math.max(fullHeight.current, a.height);
+    setLift(a.keyboard ? Math.max(0, Math.min(full - a.height, touchedAt.current * full - a.height * 0.6)) - a.top : 0);
+  };
+  const setTouchControls = (pref: "touch" | "classic") => { saveTouchPref(pref); window.location.reload(); };
   const openKeyboard = () => {
+    if (mobile) { mobileKbRef.current?.open(); return; }
     if (isTouch() && !viewerOrigin) { viewer.focus(); return; }
     document.querySelector<HTMLButtonElement>(".osk-handle")?.click();
   };
@@ -292,7 +318,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
           title="Isolated browser"
           key={src}
           src={src}
-          style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, pointerEvents: stopped ? "none" : undefined }}
+          style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, pointerEvents: stopped ? "none" : undefined, transform: area?.keyboard ? `translateY(${-lift}px)` : undefined }}
           inert={stopped}
           tabIndex={stopped ? -1 : undefined}
           allow={viewerOrigin ? `clipboard-read ${viewerOrigin}; clipboard-write ${viewerOrigin}` : "clipboard-read; clipboard-write"}
@@ -315,7 +341,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
             quick={[
               { key: "fs", icon: "fullscreen", label: fs ? "Exit full screen" : "Full screen", active: fs, onClick: toggleFs },
               { key: "up", icon: "upload", label: "Upload", disabled: !canUpload, onClick: () => fileRef.current?.click() },
-              { key: "kbd", icon: "keyboard", label: "Keyboard", onClick: openKeyboard },
+              { key: "kbd", icon: "keyboard", label: "Keyboard", onClick: openKeyboard, closes: mobile },
             ]}
             sections={[
               { title: "Session", items: [
@@ -326,11 +352,18 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
                 { key: "quality", icon: "gauge", label: "Streaming quality", sub: `${QUALITY_LABEL[quality]} — tap to change (reopens the browser)`, tone: "default", onClick: cycleQuality, chevron: true },
                 { key: "iso", icon: "shield", label: "Isolation", sub: "The app runs in a throwaway browser inside the customer network; only pixels reach you", tone: "muted" },
               ] },
+              ...(isTouch() ? [{ title: "Help", items: [
+                mobile
+                  ? { key: "classic", icon: "undo" as const, label: "Classic touch controls", sub: "Go back to the earlier keyboard; the browser reopens", tone: "muted" as const, onClick: () => setTouchControls("classic"), chevron: true }
+                  : { key: "classic", icon: "touch" as const, label: "New touch controls", sub: "Your own keyboard with extra keys; the browser reopens", tone: "muted" as const, onClick: () => setTouchControls("touch"), chevron: true },
+              ] }] : []),
             ]}
             leave={{ label: "Leave session", sub: "Close the isolated browser and return to My access", onClick: () => { window.location.href = "/access"; } }}
+            onOpenChange={(open) => { panelOpenRef.current = open; if (open) mobileKbRef.current?.close(); }}
           />
-          <OnScreenKeyboard sendKey={sendKeysym} />
-          <FirstTips siteId={siteId} tips={[...(canUpload ? ["Drag files onto the screen to upload"] : []), "Copy & paste works seamlessly", "Controls: the tab on the left edge (drag to move it)"]} />
+          {!mobile && <OnScreenKeyboard sendKey={sendKeysym} />}
+          {mobile && !stopped && <MobileKeyboard ref={mobileKbRef} terminal={false} overFrame enabled={() => !panelOpenRef.current && !stoppedRef.current} sendKey={sendKeysym} onArea={placeFrame} />}
+          <FirstTips siteId={siteId} tips={mobile ? ["Keyboard: the tab on the right edge", "Controls: the tab on the left edge"] : [...(canUpload ? ["Drag files onto the screen to upload"] : []), "Copy & paste works seamlessly", "Controls: the tab on the left edge (drag to move it)"]} />
         </>
       )}
       <RecordingNotice active={recorded && ready} />

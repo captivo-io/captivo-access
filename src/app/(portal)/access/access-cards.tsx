@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CardVM } from "./portal-home";
 import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import { ResourceIcon } from "@/components/resource-icon";
@@ -22,6 +22,9 @@ export function AccessCards({ cards }: { cards: CardVM[] }) {
   const [q, setQ] = useState("");
   const [type, setType] = useState<TypeFilter>("all");
   const [page, setPage] = useState(0);
+  // Opened from a phone's home screen there are no tabs: a new one would leave the app, and its sign-in, behind.
+  const [homeScreen, setHomeScreen] = useState(false);
+  useEffect(() => { setHomeScreen(!!window.matchMedia?.("(display-mode: standalone)").matches); }, []);
 
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -104,7 +107,7 @@ export function AccessCards({ cards }: { cards: CardVM[] }) {
                   : c.sshCa
                   ? <span className="btn sm" aria-disabled="true" title="This resource signs you in with a certificate. Use SSH to connect with your own SSH app.">Open</span>
                   : c.status === "active"
-                  ? <a className="btn ink sm" href={c.href} target="_blank" rel="noopener noreferrer">Open ↗</a>
+                  ? <a className="btn ink sm" href={c.href} target={homeScreen ? undefined : "_blank"} rel="noopener noreferrer">Open ↗</a>
                   : <span className="btn sm" aria-disabled="true">Open</span>}
               </span>
             </div>

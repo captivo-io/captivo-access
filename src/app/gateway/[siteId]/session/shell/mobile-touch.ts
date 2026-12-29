@@ -34,6 +34,26 @@ export interface MobileTouch {
 const SCROLL_PX = 22; // finger travel per wheel step
 const CLICK_MS = 30;
 
+// Safari's engine keeps rectangles drawn before a layer was resized and paints
+// them again with the next colour: grey blocks over a terminal once its size
+// changed. Drawing one invisible pixel after the resize makes it let go of them.
+function redrawCleanly(display: any): void {
+  const seen = new WeakSet<object>();
+  const resizeLayer = display.resize;
+  display.resize = (layer: any, w: number, h: number) => {
+    if (!seen.has(layer)) {
+      seen.add(layer);
+      const resize = layer.resize;
+      layer.resize = (lw: number, lh: number) => {
+        resize(lw, lh);
+        const c = layer.getCanvas().getContext("2d");
+        if (c) { c.fillStyle = "rgba(0,0,0,0)"; c.fillRect(0, 0, 1, 1); }
+      };
+    }
+    resizeLayer(layer, w, h);
+  };
+}
+
 export function setupMobileTouch(o: {
   client: any;
   /** Holds the stage; moved and sized to the visible area. */
@@ -49,9 +69,12 @@ export function setupMobileTouch(o: {
   onKeyboard: () => void;
   onHold: (x: number, y: number) => void;
   onZoom: (zoomed: boolean) => void;
+  /** A terminal's pinch: text one step larger (1) or smaller (-1). */
+  onTextSize: (step: 1 | -1) => void;
 }): MobileTouch {
   const { client, host, stage, element } = o;
   const display = client.getDisplay();
+  redrawCleanly(display);
 
   // ---- where the remote screen is ----
   let area: VisibleArea = { top: 0, width: host.clientWidth, height: host.clientHeight, keyboard: false };
@@ -131,6 +154,12 @@ export function setupMobileTouch(o: {
   };
 
   // ---- fingers ----
+  // In a terminal a pinch changes the size of the text, so the lines still fit.
+  let pinch = 1;
+  const textSize = (factor: number) => {
+    pinch *= factor;
+    if (pinch > 1.12) { pinch = 1; o.onTextSize(1); } else if (pinch < 1 / 1.12) { pinch = 1; o.onTextSize(-1); }
+  };
   const trackpad = () => gestures.mode === "trackpad";
   const movePointer = (dx: number, dy: number) => {
     // Slow is precise, fast crosses the screen.
@@ -146,7 +175,7 @@ export function setupMobileTouch(o: {
     scrollStart: (x, y) => { travel = 0; if (!trackpad()) { placeAt(x, y); send(); } },
     scroll: (dy) => scrollBy(dy, SCROLL_PX),
     pan: (dx, dy) => show(panBy(view, dx, dy, geometry())),
-    zoom: (factor, x, y) => { const b = host.getBoundingClientRect(); show(zoomAt(view, factor, x - b.left, y - b.top, geometry())); },
+    zoom: (factor, x, y) => { if (o.terminal) { textSize(factor); return; } const b = host.getBoundingClientRect(); show(zoomAt(view, factor, x - b.left, y - b.top, geometry())); },
     dragStart: (x, y) => { flush(); if (!trackpad()) placeAt(x, y); send(); mouse.left = true; send(); },
     dragMove: (x, y, dx, dy) => { if (trackpad()) movePointer(dx, dy); else { placeAt(x, y); send(); } },
     dragEnd: () => { mouse.left = false; send(); },
