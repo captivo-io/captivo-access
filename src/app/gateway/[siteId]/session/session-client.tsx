@@ -7,6 +7,8 @@ import { pasteKeySequence, isBrowserPasteKey, KEYSYM, type GatewayProtocol } fro
 import { setupGatewayTouch, type TouchController } from "./shell/gateway-touch";
 import { setupMobileTouch, readTouchPref, saveTouchPref, type MobileTouch, type TouchPref, type VisibleArea } from "./shell/mobile-touch";
 import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
+import { useScreenAwake } from "./shell/use-screen-awake";
+import { clampFont, DEFAULT_FONT, readTerminalFont, saveTerminalFont } from "@/lib/session/terminal-font";
 import { desktopSize } from "@/lib/session/view";
 import { ConnectSplash } from "./connect-splash";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
@@ -84,6 +86,24 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     setTouchPref(pref);
     mobileRef.current?.setMode(pref);
     setToast(pref === "trackpad" ? "Trackpad: your finger moves the pointer, tap to click" : "Touch: tap what you want to click");
+  };
+  useScreenAwake(isTouch && ready && live);
+  // The terminal's text size: guacd says which one it uses (onargv) and takes a new one.
+  const fontRef = useRef(DEFAULT_FONT);
+  const sendFont = (pt: number) => {
+    const c = clientRef.current, G = guacRef.current;
+    if (!c || !G) return;
+    const w = new G.StringWriter(c.createArgumentValueStream("text/plain", "font-size"));
+    w.sendText(String(pt));
+    w.sendEnd();
+    fontRef.current = pt;
+  };
+  const changeText = (step: 1 | -1) => {
+    const pt = clampFont(fontRef.current + step);
+    if (pt === fontRef.current || !gate.keyboardOn) return;
+    sendFont(pt);
+    saveTerminalFont(pt);
+    setToast(`Text size ${pt}`);
   };
   const openKeyboard = () => {
     if (mobile) { mobileKbRef.current?.open(); return; }
@@ -287,7 +307,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       tunnel.onerror = fail;
       client.onerror = fail;
       // Dismiss the connect splash once guacd reaches CONNECTED (state 3).
-      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { connectedRef.current = true; mobileRef.current?.sendSize(); setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
+      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { connectedRef.current = true; mobileRef.current?.sendSize(); const pt = mobile && protocol === "SSH" ? readTerminalFont() : null; if (pt) sendFont(pt); setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
 
       guacRef.current = Guacamole;
       client.onfile = (stream: any, mimetype: string, filename: string) => {
@@ -313,6 +333,13 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         // they arrive — so without this initial ack guacd waits forever, no blob or
         // end ever comes, and onend never fires. This kicks off the transfer.
         stream.sendAck("OK", 0);
+      };
+      client.onargv = (stream: any, _type: string, name: string) => {
+        if (name !== "font-size") return;
+        const reader = new Guacamole.StringReader(stream);
+        let text = "";
+        reader.ontext = (t: string) => { text += t; };
+        reader.onend = () => { const pt = Number(text); if (pt > 0) fontRef.current = pt; };
       };
       client.onfilesystem = (object: any) => {
         fsRef.current = object;
@@ -398,6 +425,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
             onKeyboard: () => mobileKbRef.current?.toggle(),
             onHold: (x, y) => setHoldAt((h) => ({ x, y, n: (h?.n ?? 0) + 1 })),
             onZoom: (z) => { if (!disposed) setZoomed(z); },
+            onTextSize: changeText,
           });
           if (areaRef.current) mobileRef.current.setArea(areaRef.current);
         }
@@ -559,7 +587,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
               ] },
               { title: "Help", items: [
                 ...(mobile ? [
-                  { key: "gestures", icon: (trackpadOn ? "trackpad" : "touch") as "trackpad" | "touch", label: trackpadOn ? "Trackpad" : "Touch", sub: `${trackpadOn ? "Move the pointer with one finger, tap to click" : "Tap to click, tap twice to double-click"} · hold to right-click · hold, then move to drag · two fingers scroll · pinch to zoom · three-finger tap opens the keyboard`, tone: "muted" as const },
+                  { key: "gestures", icon: (trackpadOn ? "trackpad" : "touch") as "trackpad" | "touch", label: trackpadOn ? "Trackpad" : "Touch", sub: `${trackpadOn ? "Move the pointer with one finger, tap to click" : "Tap to click, tap twice to double-click"} · hold to right-click · hold, then move to drag · two fingers scroll · ${protocol === "SSH" ? "pinch to change the text size" : "pinch to zoom"} · three-finger tap opens the keyboard`, tone: "muted" as const },
                   { key: "classic", icon: "undo" as const, label: "Classic touch controls", sub: "Go back to the earlier touch behaviour; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("classic"), chevron: true },
                 ] : isTouch ? [
                   { key: "classic", icon: "touch" as const, label: "New touch controls", sub: "Trackpad mode, scrolling and extra keys; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("touch"), chevron: true },
@@ -571,7 +599,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
             onOpenChange={(open) => { if (open) { gate.hold("panel"); mobileKbRef.current?.close(); } else gate.free("panel"); }}
           />
           {!mobile && <OnScreenKeyboard sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)} />}
-          <FirstTips siteId={siteId} tips={mobile ? ["Tap to click, hold to right-click", "Two fingers scroll, pinch to zoom", "Keyboard: the tab on the right edge", "Trackpad mode: Controls, on the left edge"] : [...(canUpload ? ["Drag files onto the screen to upload"] : []), "Ctrl+V pastes your clipboard", "Controls: the tab on the left edge (drag to move it)"]} />
+          <FirstTips siteId={siteId} tips={mobile ? ["Tap to click, hold to right-click", protocol === "SSH" ? "Pinch to change the text size" : "Two fingers scroll, pinch to zoom", "Keyboard: the tab on the right edge", "Trackpad mode: Controls, on the left edge"] : [...(canUpload ? ["Drag files onto the screen to upload"] : []), "Ctrl+V pastes your clipboard", "Controls: the tab on the left edge (drag to move it)"]} />
         </>
       )}
       {mobile && live && (
@@ -580,6 +608,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
           terminal={protocol === "SSH"}
           enabled={() => gate.keyboardOn}
           sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)}
+          onTextSize={protocol === "SSH" ? changeText : undefined}
           onPaste={caps.allowPasteIn ? pasteFromDevice : undefined}
           onArea={(a) => { areaRef.current = a; mobileRef.current?.setArea(a); }}
         />

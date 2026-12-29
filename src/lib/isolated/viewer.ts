@@ -11,6 +11,10 @@ export interface Viewer {
   /** Keyboard focus on the remote screen. */
   focus(): void;
   key(down: boolean, init: ViewerKey): void;
+  /** The same without moving the focus: the key came from a text field of the console. */
+  type(down: boolean, init: ViewerKey): void;
+  /** Calls back with where the remote screen was touched: 0 at its top, 1 at its bottom. */
+  onTouched(hear: (y: number) => void): () => void;
   /** Give the mouse back, should the page hold it. */
   release(): void;
 }
@@ -33,6 +37,13 @@ export function sameHostViewer(): Viewer {
     }
   };
   const input = () => (doc()?.getElementById("noVNC_keyboardinput") ?? doc()?.getElementById("noVNC_keyboard") ?? null) as HTMLElement | null;
+  const press = (down: boolean, init: ViewerKey) => {
+    const el = input();
+    const win = frame?.contentWindow;
+    if (!el || !win) return;
+    const KE = (win as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent ?? KeyboardEvent;
+    el.dispatchEvent(new KE(down ? "keydown" : "keyup", { ...init, which: init.keyCode, bubbles: true, cancelable: true } as KeyboardEventInit));
+  };
   return {
     attach: (el) => { frame = el; },
     onConnected(done) {
@@ -49,11 +60,15 @@ export function sameHostViewer(): Viewer {
     // needs a real `key` + `code` on both edges (keyup is matched by `code`).
     key(down, init) {
       const el = input();
-      const win = frame?.contentWindow;
-      if (!el || !win) return;
-      if (document.activeElement !== el) el.focus({ preventScroll: true });
-      const KE = (win as unknown as { KeyboardEvent: typeof KeyboardEvent }).KeyboardEvent ?? KeyboardEvent;
-      el.dispatchEvent(new KE(down ? "keydown" : "keyup", { ...init, which: init.keyCode, bubbles: true, cancelable: true } as KeyboardEventInit));
+      if (el && document.activeElement !== el) el.focus({ preventScroll: true });
+      press(down, init);
+    },
+    type: press,
+    onTouched(hear) {
+      const d = doc();
+      const on = (e: TouchEvent) => { const h = frame?.clientHeight; if (h && e.touches[0]) hear(e.touches[0].clientY / h); };
+      d?.addEventListener("touchstart", on, { capture: true, passive: true });
+      return () => d?.removeEventListener("touchstart", on, { capture: true });
     },
     release() {
       if (doc()?.pointerLockElement) doc()?.exitPointerLock?.();
@@ -86,6 +101,16 @@ export function ownHostViewer(origin: string): Viewer {
       send({ captivo: "focus" });
     },
     key: (down, init) => send({ captivo: "key", down, init }),
+    type: (down, init) => send({ captivo: "type", down, init }),
+    onTouched(hear) {
+      const on = (e: MessageEvent) => {
+        if (e.origin !== origin || !e.source || e.source !== frame?.contentWindow) return;
+        const m = e.data as { captivo?: unknown; y?: unknown } | null;
+        if (m?.captivo === "touched" && typeof m.y === "number" && m.y >= 0 && m.y <= 1) hear(m.y);
+      };
+      window.addEventListener("message", on);
+      return () => window.removeEventListener("message", on);
+    },
     release: () => send({ captivo: "release" }),
   };
 }

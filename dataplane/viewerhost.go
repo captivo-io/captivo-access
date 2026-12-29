@@ -352,8 +352,10 @@ func (p *viewerPage) serveFrame(w http.ResponseWriter) {
 	}
 }
 
-// The console hears when KasmVNC is connected, and can ask for three things:
-// focus on the remote screen, a key from its on-screen keyboard, and the mouse
+// The console hears when KasmVNC is connected, and how far down
+// it was touched (to keep that spot above a phone's keyboard). It can ask for
+// focus on the remote screen, a key from its on-screen keyboard ("key"), a key
+// from its own text field, which must keep the focus ("type"), and the mouse
 // back when a session was ended. src/lib/isolated/viewer.ts is the other side.
 //
 // KasmVNC's keyboard listens on a hidden input of its page (noVNC_keyboardinput)
@@ -381,6 +383,9 @@ var viewerTmpl = template.Must(template.New("viewer").Parse(`<!doctype html>
     if (!d || !d.documentElement.classList.contains("noVNC_connected")) return;
     clearInterval(poll);
     parent.postMessage({ captivo: "connected" }, origin);
+    d.addEventListener("touchstart", function (e) {
+      if (e.touches[0] && frame.clientHeight) parent.postMessage({ captivo: "touched", y: e.touches[0].clientY / frame.clientHeight }, origin);
+    }, { capture: true, passive: true });
   }, 250);
   addEventListener("message", function (e) {
     if (e.origin !== origin || e.source !== parent || !e.data) return;
@@ -390,8 +395,8 @@ var viewerTmpl = template.Must(template.New("viewer").Parse(`<!doctype html>
       if (d && d.pointerLockElement) d.exitPointerLock();
     } else if (m.captivo === "focus" && el) {
       el.focus({ preventScroll: true });
-    } else if (m.captivo === "key" && el && m.init) {
-      if (doc().activeElement !== el) el.focus({ preventScroll: true });
+    } else if ((m.captivo === "key" || m.captivo === "type") && el && m.init) {
+      if (m.captivo === "key" && doc().activeElement !== el) el.focus({ preventScroll: true });
       el.dispatchEvent(new frame.contentWindow.KeyboardEvent(m.down ? "keydown" : "keyup", {
         key: String(m.init.key), code: String(m.init.code), keyCode: m.init.keyCode | 0, which: m.init.keyCode | 0,
         shiftKey: !!m.init.shiftKey, ctrlKey: !!m.init.ctrlKey, altKey: !!m.init.altKey, metaKey: !!m.init.metaKey,

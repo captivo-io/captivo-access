@@ -41,6 +41,9 @@ for (let i = 1; i <= 12; i++) SPECIAL[0xffbe + i - 1] = { key: `F${i}`, code: `F
 export function keysymToDomKey(keysym: number, shift = false): DomKeyInit | null {
   const sp = SPECIAL[keysym];
   if (sp) return sp;
+  // Letters no US key has (ş, é): KasmVNC takes the character itself when no key is named.
+  const cp = keysym >= 0x01000000 ? keysym - 0x01000000 : keysym >= 0xa0 && keysym <= 0xff ? keysym : 0;
+  if (cp >= 0xa0 && cp <= 0x10ffff) return { key: String.fromCodePoint(cp), code: "", keyCode: 0 };
   if (keysym < 0x20 || keysym > 0x7e) return null;
   const ch = String.fromCharCode(keysym);
   if (/[a-z]/.test(ch)) return { key: shift ? ch.toUpperCase() : ch, code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0) };

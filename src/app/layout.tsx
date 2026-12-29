@@ -24,11 +24,20 @@ import "./styles/workspace-close.css";
 import "./styles/history.css";
 import "./styles/product-switch.css";
 
-export const metadata: Metadata = {
+const baseMetadata: Metadata = {
   title: { default: "Captivo Access", template: "%s · Captivo Access" },
   description: "Open-source, self-hosted Zero Trust secure vendor access.",
   applicationName: "Captivo Access",
+  // Added to an iPhone's or iPad's home screen it opens without Safari's bars.
+  appleWebApp: { capable: true, title: "Access", statusBarStyle: "default" },
 };
+
+// The manifest is for phones: with it a computer's browser would offer to
+// install the console as an app.
+export async function generateMetadata(): Promise<Metadata> {
+  const phone = /Android|iPhone|iPod/.test((await headers()).get("user-agent") ?? "");
+  return phone ? { ...baseMetadata, manifest: "/manifest.webmanifest" } : baseMetadata;
+}
 
 export const viewport: Viewport = {
   // The light theme's background: light is the default whatever the OS prefers.

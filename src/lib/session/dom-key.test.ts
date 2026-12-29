@@ -18,6 +18,10 @@ describe("keysymToDomKey", () => {
     expect(keysymToDomKey(KEY.f5)).toEqual({ key: "F5", code: "F5", keyCode: 116 });
     expect(keysymToDomKey(KEY.f12)?.code).toBe("F12");
   });
+  it("passes letters no US key has as the character", () => {
+    expect(keysymToDomKey(0x0100015f)).toEqual({ key: "ş", code: "", keyCode: 0 });
+    expect(keysymToDomKey(0xfc)).toEqual({ key: "ü", code: "", keyCode: 0 });
+  });
   it("returns null for unknown keysyms", () => {
     expect(keysymToDomKey(0xff00)).toBeNull();
   });
