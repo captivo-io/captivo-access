@@ -5,6 +5,9 @@ import { clipboardCaps } from "@/lib/gateway/clipboard-caps";
 import { createClipboardBridge, type ClipboardBridge } from "./clipboard";
 import { pasteKeySequence, isBrowserPasteKey, KEYSYM, type GatewayProtocol } from "@/lib/gateway/paste-keys";
 import { setupGatewayTouch, type TouchController } from "./shell/gateway-touch";
+import { setupMobileTouch, readTouchPref, saveTouchPref, type MobileTouch, type TouchPref, type VisibleArea } from "./shell/mobile-touch";
+import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
+import { desktopSize } from "@/lib/session/view";
 import { ConnectSplash } from "./connect-splash";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
 import { SessionPanel } from "./shell/session-panel";
@@ -66,11 +69,28 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   const touchRef = useRef<TouchController | null>(null);
   const kbInputRef = useRef<HTMLTextAreaElement | null>(null);
   const isTouch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+  // Phones and tablets: the user's choice of touch controls, kept per device.
+  // "classic" is the handling before 2.112.0 (shell/gateway-touch.ts).
+  const [touchPref, setTouchPref] = useState<TouchPref>(readTouchPref);
+  const mobile = isTouch && touchPref !== "classic";
+  const mobileRef = useRef<MobileTouch | null>(null);
+  const mobileKbRef = useRef<MobileKeyboardHandle | null>(null);
+  const areaRef = useRef<VisibleArea | null>(null);
+  const [holdAt, setHoldAt] = useState<{ x: number; y: number; n: number } | null>(null);
+  const filePickRef = useRef<HTMLInputElement | null>(null);
+  const chooseTouch = (pref: TouchPref) => {
+    saveTouchPref(pref);
+    if (pref === "classic" || touchPref === "classic") { window.location.reload(); return; }
+    setTouchPref(pref);
+    mobileRef.current?.setMode(pref);
+    setToast(pref === "trackpad" ? "Trackpad: your finger moves the pointer, tap to click" : "Touch: tap what you want to click");
+  };
   const openKeyboard = () => {
+    if (mobile) { mobileKbRef.current?.open(); return; }
     if (isTouch && kbInputRef.current) { kbInputRef.current.focus(); return; }
     document.querySelector<HTMLButtonElement>(".osk-handle")?.click();
   };
-  const resetZoom = () => { touchRef.current?.reset(); setZoomed(false); };
+  const resetZoom = () => { touchRef.current?.reset(); mobileRef.current?.resetZoom(); setZoomed(false); };
   // Remote audio (RDP): guacamole-common-js plays it through one shared
   // AudioContext; muting = suspending that context. Browsers gate audio on a
   // user gesture, so the context is (re)started on the first click.
@@ -135,6 +155,9 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     try { clientRef.current?.getDisplay?.()?.showCursor?.(false); } catch { /* no display yet */ }
     touchRef.current?.destroy();
     touchRef.current = null;
+    mobileRef.current?.destroy();
+    mobileRef.current = null;
+    mobileKbRef.current?.close();
     if (document.pointerLockElement) document.exitPointerLock?.();
   }, [live, gate]);
 
@@ -196,15 +219,18 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     e.preventDefault();
     dragDepth.current = 0;
     setDropState("idle");
+    uploadFiles(Array.from(e.dataTransfer?.files ?? []));
+  };
+  const uploadFiles = (files: File[]) => {
     const fs = fsRef.current, G = guacRef.current;
-    if (!e.dataTransfer?.files?.length || !G || gate.isStopped) return;
+    if (!files.length || !G || gate.isStopped) return;
     if (!fs) {
       // guacd only exposes a filesystem when file transfer is enabled for the
       // resource (SFTP for SSH, a mapped drive for RDP) — never fail silently.
       setToast("File transfer is disabled for this resource", "warn");
       return;
     }
-    for (const file of Array.from(e.dataTransfer.files)) {
+    for (const file of files) {
       setToast(`Uploading ${file.name}…`);
       // Read the whole file, then stream it with ArrayBufferWriter (which chunks +
       // sends every blob in order, then we end the stream). We deliberately avoid
@@ -261,7 +287,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       tunnel.onerror = fail;
       client.onerror = fail;
       // Dismiss the connect splash once guacd reaches CONNECTED (state 3).
-      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { connectedRef.current = true; setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
+      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { connectedRef.current = true; mobileRef.current?.sendSize(); setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
 
       guacRef.current = Guacamole;
       client.onfile = (stream: any, mimetype: string, filename: string) => {
@@ -319,14 +345,20 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         const dh = display.getHeight();
         if (dw > 0 && dh > 0) display.scale(Math.min(window.innerWidth / dw, window.innerHeight / dh));
       };
-      display.onresize = fit;
+      if (!mobile) display.onresize = fit;
 
-      client.connect(`site=${encodeURIComponent(siteId)}&w=${vw()}&h=${vh()}&dpi=${dpi}`);
+      // The data plane takes no size under 640x480; a terminal gets the phone's
+      // real size once connected (mobileRef.sendSize).
+      const screenSize = { width: vw(), height: vh() };
+      const size = !mobile ? screenSize
+        : protocol === "SSH" ? { width: Math.max(640, screenSize.width), height: Math.max(480, screenSize.height) }
+        : desktopSize(screenSize);
+      client.connect(`site=${encodeURIComponent(siteId)}&w=${size.width}&h=${size.height}&dpi=${dpi}`);
 
       const keyboard = new Guacamole.Keyboard(document);
       // On touch devices, also listen to a hidden input; focusing it raises the
       // phone's own keyboard and its keystrokes (incl. IME) reach guacd.
-      if (isTouch && kbInputRef.current) keyboard.listenTo(kbInputRef.current);
+      if (isTouch && !mobile && kbInputRef.current) keyboard.listenTo(kbInputRef.current);
       const trackMods = (k: number, down: boolean) => {
         if (k === KEYSYM.ctrlL || k === KEYSYM.ctrlR) modsRef.current.ctrl = down;
         if (k === KEYSYM.altL || k === KEYSYM.altR) modsRef.current.alt = down;
@@ -356,7 +388,22 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       el.addEventListener("mousedown", unlock, { once: true, capture: true });
       const send = (state: any) => client.sendMouseState(state);
       let mouse: any = null;
-      if (isTouch) {
+      if (mobile && ref.current) {
+        if (!gate.isStopped) {
+          mobileRef.current = setupMobileTouch({
+            client, host: ref.current, stage, element: el,
+            mode: touchPref === "trackpad" ? "trackpad" : "touch",
+            terminal: protocol === "SSH",
+            enabled: () => !gate.isStopped,
+            onKeyboard: () => mobileKbRef.current?.toggle(),
+            onHold: (x, y) => setHoldAt((h) => ({ x, y, n: (h?.n ?? 0) + 1 })),
+            onZoom: (z) => { if (!disposed) setZoomed(z); },
+          });
+          if (areaRef.current) mobileRef.current.setArea(areaRef.current);
+        }
+        // Sound may start only from a touch or a key.
+        ref.current.addEventListener("touchend", unlock, { once: true });
+      } else if (isTouch) {
         if (!gate.isStopped) {
           touchRef.current = setupGatewayTouch(Guacamole, client, stage, el);
           touchRef.current.onZoomChange((z) => { if (!disposed) setZoomed(z); });
@@ -367,7 +414,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       }
 
       // On window resize, ask the remote to match the new viewport, then refit.
-      onResize = () => {
+      if (!mobile) onResize = () => {
         try {
           client.sendSize(vw(), vh());
         } catch {
@@ -375,7 +422,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         }
         fit();
       };
-      window.addEventListener("resize", onResize);
+      if (onResize) window.addEventListener("resize", onResize);
       // Push the browser clipboard to the remote whenever the session regains
       // focus (and once now), so a Ctrl+V inside the session pastes it. Silent
       // no-op where the Clipboard API is blocked — the manual panel covers that.
@@ -400,7 +447,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         else pasteIntoSession(text);
       };
       document.addEventListener("paste", onPaste);
-      fit();
+      if (!mobile) fit();
       clipRef.current?.syncFromBrowser();
     })().catch(() => setError({ title: "Couldn't start the session", hint: "Reload the page to try again.", detail: null }));
 
@@ -413,12 +460,17 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
         if (onPaste) document.removeEventListener("paste", onPaste);
         touchRef.current?.destroy();
         touchRef.current = null;
+        mobileRef.current?.destroy();
+        mobileRef.current = null;
         gate.detach();
         client?.disconnect();
       } catch {
         /* ignore */
       }
     };
+    // The touch choice is read once: changing it between touch and trackpad is
+    // applied live, to or from classic reloads the page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteId, gate]);
 
   useEffect(() => {
@@ -454,17 +506,30 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     };
   }, [siteId]);
 
+  // Phones ask the user before a page may read their clipboard; refused or
+  // unavailable, the clipboard panel takes the text.
+  const pasteFromDevice = () => {
+    if (!navigator.clipboard?.readText) { openClipboard(); return; }
+    navigator.clipboard.readText().then(
+      (text) => { if (text && pasteIntoSession(text)) setToast("Pasted into the session", "ok"); },
+      () => openClipboard(),
+    );
+  };
+  const canFullscreen = typeof document !== "undefined" && !!document.fullscreenEnabled;
+  const trackpadOn = touchPref === "trackpad";
+
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", overflow: "hidden" }} onDragEnter={onDragEnter} onDragLeave={onDragLeave} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {!ready && !error && <ConnectSplash />}
       {/* Hidden input: on touch, focusing it raises the phone keyboard and its
           keystrokes flow to guacd via Guacamole.Keyboard.listenTo. */}
-      <textarea ref={kbInputRef} className="gw-kbsink" aria-hidden="true" tabIndex={-1} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      {!mobile && <textarea ref={kbInputRef} className="gw-kbsink" aria-hidden="true" tabIndex={-1} autoCapitalize="none" autoCorrect="off" spellCheck={false} />}
+      <input ref={filePickRef} type="file" multiple hidden data-testid="gw-file" onChange={(e) => { uploadFiles(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
       {/* Dedicated display target: the guac client clears this via innerHTML, so the
           overlays below must NOT live inside it (they'd be wiped on connect). */}
       {/* The system pointer is hidden only over the live display (the remote
           draws its own there); overlays and a stopped session get it back. */}
-      <div ref={ref} data-testid="gw-display" aria-hidden={live ? undefined : true} style={{ position: "absolute", inset: 0, cursor: live && !isTouch ? "none" : "default", pointerEvents: live ? "auto" : "none" }} />
+      <div ref={ref} data-testid="gw-display" className={mobile ? "gw-mobile" : undefined} aria-hidden={live ? undefined : true} style={{ position: "absolute", inset: 0, cursor: live && !isTouch ? "none" : "default", pointerEvents: live ? "auto" : "none" }} />
       {ready && (
         <>
           <SessionPanel
@@ -472,33 +537,54 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
             mode={protocol === "SSH" ? "SSH terminal" : protocol === "VNC" ? "VNC desktop" : "Remote desktop (RDP)"}
             connectedAt={connectedAt}
             quick={[
-              { key: "fs", icon: "fullscreen", label: isFs ? "Exit full screen" : "Full screen", active: isFs, onClick: toggleFs },
+              ...(mobile ? [
+                { key: "kbd", icon: "keyboard" as const, label: "Keyboard", onClick: openKeyboard, closes: true },
+                { key: "touch", icon: (trackpadOn ? "trackpad" : "touch") as "trackpad" | "touch", label: trackpadOn ? "Trackpad" : "Touch", onClick: () => chooseTouch(trackpadOn ? "touch" : "trackpad"), closes: true },
+              ] : []),
+              ...(!mobile || canFullscreen ? [{ key: "fs", icon: "fullscreen" as const, label: isFs ? "Exit full screen" : "Full screen", active: isFs, onClick: toggleFs }] : []),
               { key: "clip", icon: "clipboard", label: "Clipboard", onClick: openClipboard },
               ...(protocol === "RDP"
                 ? [{ key: "snd", icon: (soundOn ? "sound" : "mute") as "sound" | "mute", label: soundOn ? "Sound on" : "Muted", active: soundOn, onClick: toggleSound }]
-                : [{ key: "kbd", icon: "keyboard" as const, label: "Keyboard", onClick: openKeyboard }]),
+                : mobile ? [] : [{ key: "kbd", icon: "keyboard" as const, label: "Keyboard", onClick: openKeyboard }]),
             ]}
             sections={[
               { title: "Session", items: [
                 { key: "clipboard", icon: "clipboard", label: "Clipboard", sub: `${caps.allowCopyOut ? "Copy out allowed" : "Copy out blocked"} · ${caps.allowPasteIn ? "paste in allowed" : "paste in blocked"}${autoSyncBlocked && caps.allowPasteIn ? " · Ctrl+V pastes" : ""}`, tone: caps.allowCopyOut && caps.allowPasteIn ? "ok" : "warn", onClick: openClipboard, chevron: true },
-                { key: "files", icon: canUpload ? "upload" : "block", label: "File transfer", sub: canUpload ? "Enabled — drop files anywhere on the screen to upload; downloads open here" : "Disabled for this resource by policy", tone: canUpload ? "ok" : "muted" },
+                { key: "files", icon: canUpload ? "upload" : "block", label: "File transfer", sub: canUpload ? (isTouch ? "Choose files or photos to upload; downloads open here" : "Enabled: choose files here or drop them anywhere on the screen; downloads open here") : "Disabled for this resource by policy", tone: canUpload ? "ok" : "muted", onClick: canUpload ? () => filePickRef.current?.click() : undefined, chevron: true },
                 { key: "rec", icon: "record", label: "Session recording", sub: recorded ? "This session is recorded for security & compliance" : "Not recorded", tone: recorded ? "danger" : "muted" },
                 ...(protocol === "RDP" ? [
                   { key: "print", icon: "printer" as const, label: "Printing", sub: "If enabled by policy, print to \"Captivo Printer\" — the PDF arrives as a download", tone: "muted" as const },
-                  { key: "kbd2", icon: "keyboard" as const, label: isTouch ? "Keyboard" : "On-screen keyboard", sub: isTouch ? "Raise your device keyboard" : "For touch devices and special keys", tone: "muted" as const, onClick: openKeyboard, chevron: true },
+                  ...(mobile ? [] : [{ key: "kbd2", icon: "keyboard" as const, label: isTouch ? "Keyboard" : "On-screen keyboard", sub: isTouch ? "Raise your device keyboard" : "For touch devices and special keys", tone: "muted" as const, onClick: openKeyboard, chevron: true }]),
                 ] : []),
               ] },
               { title: "Help", items: [
-                { key: "tips", icon: "info", label: "Shortcuts", sub: protocol === "SSH" ? "Ctrl+V pastes · right-click pastes in the terminal · Ctrl+Alt+Shift opens the clipboard panel" : "Ctrl+V pastes · Ctrl+Alt+Shift opens the clipboard panel", tone: "muted" },
+                ...(mobile ? [
+                  { key: "gestures", icon: (trackpadOn ? "trackpad" : "touch") as "trackpad" | "touch", label: trackpadOn ? "Trackpad" : "Touch", sub: `${trackpadOn ? "Move the pointer with one finger, tap to click" : "Tap to click, tap twice to double-click"} · hold to right-click · hold, then move to drag · two fingers scroll · pinch to zoom · three-finger tap opens the keyboard`, tone: "muted" as const },
+                  { key: "classic", icon: "undo" as const, label: "Classic touch controls", sub: "Go back to the earlier touch behaviour; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("classic"), chevron: true },
+                ] : isTouch ? [
+                  { key: "classic", icon: "touch" as const, label: "New touch controls", sub: "Trackpad mode, scrolling and extra keys; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("touch"), chevron: true },
+                ] : []),
+                ...(mobile ? [] : [{ key: "tips", icon: "info" as const, label: "Shortcuts", sub: protocol === "SSH" ? "Ctrl+V pastes · right-click pastes in the terminal · Ctrl+Alt+Shift opens the clipboard panel" : "Ctrl+V pastes · Ctrl+Alt+Shift opens the clipboard panel", tone: "muted" as const }]),
               ] },
             ]}
             leave={{ label: "Leave session", sub: "Disconnect and return to My access", onClick: () => clientRef.current?.disconnect() }}
-            onOpenChange={(open) => (open ? gate.hold("panel") : gate.free("panel"))}
+            onOpenChange={(open) => { if (open) { gate.hold("panel"); mobileKbRef.current?.close(); } else gate.free("panel"); }}
           />
-          <OnScreenKeyboard sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)} />
-          <FirstTips siteId={siteId} tips={[...(canUpload ? ["Drag files onto the screen to upload"] : []), "Ctrl+V pastes your clipboard", "Controls: the tab on the left edge (drag to move it)"]} />
+          {!mobile && <OnScreenKeyboard sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)} />}
+          <FirstTips siteId={siteId} tips={mobile ? ["Tap to click, hold to right-click", "Two fingers scroll, pinch to zoom", "Keyboard: the tab on the right edge", "Trackpad mode: Controls, on the left edge"] : [...(canUpload ? ["Drag files onto the screen to upload"] : []), "Ctrl+V pastes your clipboard", "Controls: the tab on the left edge (drag to move it)"]} />
         </>
       )}
+      {mobile && live && (
+        <MobileKeyboard
+          ref={mobileKbRef}
+          terminal={protocol === "SSH"}
+          enabled={() => gate.keyboardOn}
+          sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)}
+          onPaste={caps.allowPasteIn ? pasteFromDevice : undefined}
+          onArea={(a) => { areaRef.current = a; mobileRef.current?.setArea(a); }}
+        />
+      )}
+      {holdAt && <div key={holdAt.n} className="gw-hold" style={{ left: holdAt.x, top: holdAt.y }} />}
       {zoomed && <button type="button" className="gw-zoom-reset" onClick={resetZoom}>Reset zoom</button>}
       <RecordingNotice active={recorded && ready} />
       <MonitorNotice watching={watching} controlHeld={controlHeld} guests={guests} controlBy={controlBy} />

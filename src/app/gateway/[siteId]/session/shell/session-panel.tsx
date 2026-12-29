@@ -4,12 +4,13 @@ import { BrandMark } from "@/components/brand";
 import { Icon, type IconName } from "./icons";
 import { useEdgeDrag } from "./edge-drag";
 
-export type PanelQuick = { key: string; icon: IconName; label: string; active?: boolean; disabled?: boolean; onClick?: () => void };
+export type PanelQuick = { key: string; icon: IconName; label: string; active?: boolean; disabled?: boolean; onClick?: () => void; /** Close the panel first (the action needs the session screen). */ closes?: boolean };
 export type PanelItem = {
   key: string; icon: IconName; label: string; sub?: ReactNode;
   tone?: "default" | "ok" | "warn" | "danger" | "muted";
   onClick?: () => void; disabled?: boolean;
   chevron?: boolean; // navigates / opens something
+  closes?: boolean; // close the panel first
 };
 
 function elapsed(from: number, now: number): string {
@@ -67,7 +68,7 @@ export function SessionPanel({ siteName, mode, connectedAt, quick, sections, lea
         {quick.length > 0 && (
           <div className="ss-quick">
             {quick.map((q) => (
-              <button key={q.key} type="button" className={`ss-quick-btn${q.active ? " active" : ""}`} disabled={q.disabled} onClick={q.onClick} aria-pressed={q.active}>
+              <button key={q.key} type="button" className={`ss-quick-btn${q.active ? " active" : ""}`} disabled={q.disabled} onClick={() => { if (q.closes) setOpen(false); q.onClick?.(); }} aria-pressed={q.active}>
                 <span className="ss-quick-ic">{Icon[q.icon](20)}</span>
                 <span>{q.label}</span>
               </button>
@@ -79,7 +80,7 @@ export function SessionPanel({ siteName, mode, connectedAt, quick, sections, lea
             <section key={s.title} className="ss-section">
               <div className="ss-section-title">{s.title}</div>
               {s.items.map((it) => (
-                <button key={it.key} type="button" className={`ss-item tone-${it.tone ?? "default"}`} disabled={it.disabled || !it.onClick} onClick={it.onClick}>
+                <button key={it.key} type="button" className={`ss-item tone-${it.tone ?? "default"}`} disabled={it.disabled || !it.onClick} onClick={() => { if (it.closes) setOpen(false); it.onClick?.(); }}>
                   <span className="ss-item-ic">{Icon[it.icon](18)}</span>
                   <span className="ss-item-main">
                     <span className="ss-item-label">{it.label}</span>
