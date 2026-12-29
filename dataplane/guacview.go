@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"log"
 	"net/http"
@@ -57,41 +56,15 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 		http.Error(w, "connector offline", http.StatusBadGateway)
 		return
 	}
-	guac, err := dialGuacd(sess, guacdAddr)
+	// Join the existing connection by its ID: guacd streams the current picture,
+	// then live updates.
+	guac, br, readyArgs, err := joinGuacd(sess, guacdAddr, connID, r)
 	if err != nil {
-		log.Printf("guac-view session=%s: dialGuacd(%s) failed err=%v", sessionID, guacdAddr, err)
+		log.Printf("guac-view session=%s: join on %s failed err=%v", sessionID, guacdAddr, err)
 		http.Error(w, "guacd unreachable", http.StatusBadGateway)
 		return
 	}
 	defer guac.Close()
-
-	// Join the existing connection by its ID. guacd replies with args, we echo the
-	// handshake, and on `ready` guacd streams the current keyframe + live updates.
-	br := bufio.NewReader(guac)
-	if _, err := guac.Write(encodeInstruction("select", connID)); err != nil {
-		http.Error(w, "handshake", http.StatusBadGateway)
-		return
-	}
-	op, argNames, err := parseInstruction(br)
-	if err != nil || op != "args" {
-		log.Printf("guac-view session=%s: expected args got op=%q err=%v", sessionID, op, err)
-		http.Error(w, "handshake args", http.StatusBadGateway)
-		return
-	}
-	_, _ = guac.Write(encodeInstruction("size", qInt(r, "w", 1280, 640, 5120), qInt(r, "h", 800, 480, 2880), qInt(r, "dpi", 96, 72, 240)))
-	_, _ = guac.Write(encodeInstruction("audio"))
-	_, _ = guac.Write(encodeInstruction("video"))
-	_, _ = guac.Write(encodeInstruction("image"))
-	if _, err := guac.Write(buildConnect(argNames, GuacConn{})); err != nil {
-		http.Error(w, "connect", http.StatusBadGateway)
-		return
-	}
-	op, readyArgs, err := parseInstruction(br)
-	if err != nil || op != "ready" {
-		log.Printf("guac-view session=%s: expected ready got op=%q err=%v", sessionID, op, err)
-		http.Error(w, "not ready", http.StatusBadGateway)
-		return
-	}
 	log.Printf("guac-view session=%s viewer=%s: joined connID=%s", sessionID, viewerUserID, connID)
 
 	vctx, done := ls.watch(context.Background(), v)

@@ -65,6 +65,7 @@ type viewerPage struct {
 	id     string
 	secret [sha256.Size]byte // of the cookie
 	w, h   int
+	keep   string     // a phone's name for its session (kasmkeep.go)
 	params url.Values // KasmVNC's settings
 	exp    time.Time
 }
@@ -320,6 +321,7 @@ func (v *viewerHosts) open(w http.ResponseWriter, r *http.Request, refuse func(i
 		refuse(http.StatusUnauthorized)
 		return
 	}
+	p.keep = parseKasmKeep(q.Get("keep"))
 	// Cookies of pages that are gone.
 	for _, c := range r.Cookies() {
 		if id, ok := strings.CutPrefix(c.Name, viewerCookie); ok && !v.store.has(id) {
@@ -352,8 +354,8 @@ func (p *viewerPage) serveFrame(w http.ResponseWriter) {
 	}
 }
 
-// The console hears when KasmVNC is connected, and how far down
-// it was touched (to keep that spot above a phone's keyboard). It can ask for
+// The console hears when KasmVNC is connected and when it no longer is, and how
+// far down it was touched (to keep that spot above a phone's keyboard). It can ask for
 // focus on the remote screen, a key from its on-screen keyboard ("key"), a key
 // from its own text field, which must keep the focus ("type"), and the mouse
 // back when a session was ended. src/lib/isolated/viewer.ts is the other side.
@@ -383,6 +385,11 @@ var viewerTmpl = template.Must(template.New("viewer").Parse(`<!doctype html>
     if (!d || !d.documentElement.classList.contains("noVNC_connected")) return;
     clearInterval(poll);
     parent.postMessage({ captivo: "connected" }, origin);
+    var watch = setInterval(function () {
+      if (doc() === d && d.documentElement.classList.contains("noVNC_connected")) return;
+      clearInterval(watch);
+      parent.postMessage({ captivo: "lost" }, origin);
+    }, 500);
     d.addEventListener("touchstart", function (e) {
       if (e.touches[0] && frame.clientHeight) parent.postMessage({ captivo: "touched", y: e.touches[0].clientY / frame.clientHeight }, origin);
     }, { capture: true, passive: true });
@@ -424,7 +431,7 @@ func serveViewerKasm(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
-		relayKasmSession(ctrl, reg, hub, audit, kasmCaller{token: p.Token, userID: p.UserID, siteID: p.SiteID, w: p.w, h: p.h}, d, at, w, r)
+		relayKasmSession(ctrl, reg, hub, audit, kasmCaller{token: p.Token, userID: p.UserID, siteID: p.SiteID, w: p.w, h: p.h, keep: p.keep}, d, at, w, r)
 	}
 }
 
@@ -454,4 +461,5 @@ func (m kasmMount) path(r *http.Request) string {
 type kasmCaller struct {
 	token, userID, siteID string
 	w, h                  int
+	keep                  string // a phone's name for its session, "" otherwise (kasmkeep.go)
 }

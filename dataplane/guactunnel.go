@@ -55,6 +55,13 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		return
 	}
 
+	// A phone that was cut off comes back to its session (guaclink.go).
+	if r.URL.Query().Get("resume") != "" {
+		serveGuacResume(ctrl, reg, hub, sessionToken, userID, siteID, clientIP, w, r)
+		return
+	}
+	keep := r.URL.Query().Get("keep") == "1"
+
 	conn, guacdAddr, cands, tenantID, record, keystrokeLogging, mod, err := ctrl.GatewayDescriptor(userID, siteID)
 	if err != nil {
 		log.Printf("guac-tunnel site=%s user=%s: descriptor failed err=%v", siteID, userID, err)
@@ -75,6 +82,13 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 			return
 		}
 		elev = conn.Elevate.request(conn.Hostname, conn.Port, conn.Username, picked.ElevateSealed, conn.SSHHostKey)
+	}
+	if strings.EqualFold(conn.Protocol, "rdp") && r.URL.Query().Get("touch") == "1" {
+		// The remote Windows gets the fingers themselves, where it can take them.
+		if conn.Params == nil {
+			conn.Params = map[string]string{}
+		}
+		conn.Params["enable-touch"] = "true"
 	}
 	log.Printf("guac-tunnel site=%s user=%s: descriptor ok protocol=%s target=%s:%s guacd=%s connector=%s", siteID, userID, conn.Protocol, conn.Hostname, conn.Port, guacdAddr, connectorID)
 	ft := newFTObserver(userID, siteID, conn.Hostname, clientIP, r.UserAgent())
@@ -226,20 +240,30 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	// A background context (not the request's) keeps the long-lived session alive
 	// regardless of the HTTP request lifecycle.
 	ctx := context.Background()
+	link := newGuacLink(guac, sessionID, keep)
+	defer link.close()
 
 	// Send `ready` to the browser so guacamole-common-js starts the session.
 	if err := c.Write(ctx, websocket.MessageText, encodeInstruction(append([]string{"ready"}, readyArgs...)...)); err != nil {
 		return
 	}
 
-	errc := make(chan error, 2)
+	if keep {
+		// The name to come back with; only this user can use it.
+		if err := c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-session", sessionID)); err != nil {
+			return
+		}
+	}
+
+	first := &guacBrowser{c: c, read: make(chan struct{})}
+	link.out = first
 	// guacd -> browser: one WHOLE guac instruction per WS message (never split a
 	// large instruction across frames, or the client can't reassemble it).
 	go func() {
 		for {
 			inst, rerr := readRawInstruction(br)
 			if rerr != nil {
-				errc <- rerr
+				link.finish(rerr)
 				return
 			}
 			if on, ok := altScreenInstruction(inst); ok {
@@ -257,18 +281,22 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				audit.Enqueue(ev)
 			}
 			ls.fileEvents(down)
-			if werr := c.Write(ctx, websocket.MessageText, inst); werr != nil {
-				errc <- werr
+			if werr := link.deliver(inst); werr != nil {
+				link.finish(werr)
 				return
 			}
 		}
 	}()
 	// browser -> guacd (vendor input; suppressed while an admin holds control)
-	go func() {
+	link.serve = func(out *guacBrowser) {
+		defer close(out.read)
 		for {
-			_, data, rerr := c.Read(ctx)
+			data, rerr := link.next(out)
+			if rerr == nil && keep && asksToLeave(data) {
+				rerr = errLinkLeft
+			}
 			if rerr != nil {
-				errc <- rerr
+				link.left(out, rerr)
 				return
 			}
 			// Someone else holds control, or no moderator watches: the user's input is dropped.
@@ -293,20 +321,25 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				var notes []string
 				send, notes = cmdg.process(data)
 				for _, n := range notes {
-					_ = c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n))
+					_ = out.c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n))
 					audit.Enqueue(auditEvent("DENY", "command_denied "+n, userID, siteID, conn.Hostname, r, http.StatusForbidden, 0))
 				}
 			}
 			if len(send) == 0 {
 				continue
 			}
-			if _, werr := guac.Write(send); werr != nil {
-				errc <- werr
+			link.typed(send)
+			if werr := link.toGuacd(send); werr != nil {
+				link.finish(werr)
 				return
 			}
 		}
-	}()
-	<-errc
+	}
+	if keep {
+		ls.SetLink(link)
+	}
+	go link.serve(first)
+	<-link.end
 	for _, ev := range ft.flush() {
 		audit.Enqueue(ev)
 	}
