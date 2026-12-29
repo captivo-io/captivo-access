@@ -933,6 +933,24 @@ button.ss-ended-back { border: 0; font: inherit; font-weight: 600; cursor: point
 .gw-kbsink { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; }
 .gw-zoom-reset { position: fixed; bottom: 18px; right: 18px; z-index: 38; background: rgba(11,20,36,.92); color: #2ee6c9; border: 1px solid rgba(46,230,201,.4); border-radius: 999px; padding: 9px 16px; font: 600 13px/1 var(--sans); box-shadow: 0 8px 24px rgba(0,0,0,.35); cursor: pointer; }
 
+/* ---- device keyboard on phones and tablets ---- */
+.gw-mobile { touch-action: none; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mk-page { position: fixed; inset: 0; pointer-events: none; visibility: hidden; }
+/* On screen and 16px, or an iPhone scrolls or zooms the page to it. */
+.mk-field { position: fixed; left: 0; top: 0; width: 1px; height: 24px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; pointer-events: none; }
+.mk-handle { padding: 12px 10px; }
+.mk-bar { position: fixed; left: 0; right: 0; z-index: 39; background: rgba(15,23,42,.98); border-top: 1px solid #1c2b45; display: flex; flex-direction: column; touch-action: pan-x; }
+.mk-row-fixed { display: flex; gap: 4px; padding-right: 4px; }
+.mk-row { flex: 1 1 auto; min-width: 0; display: flex; gap: 3px; padding: 4px 0 4px 4px; overflow-x: auto; scrollbar-width: none; }
+.mk-row::-webkit-scrollbar { display: none; }
+.mk-key { flex: 0 0 auto; min-width: 34px; height: 38px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; background: #334155; color: #fff; border: 1px solid rgba(255,255,255,.12); border-radius: 7px; font: 500 13px/1 var(--sans); cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: pan-x; }
+.mk-key:active { background: #475569; }
+.mk-key.on { background: #14b8a6; color: #06282a; }
+.mk-row-fixed > .mk-key { margin: 4px 0; background: #1e293b; }
+.mk-row-fixed > .mk-key.on { background: #14b8a6; }
+.gw-hold { position: fixed; z-index: 36; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 2px solid #2ee6c9; background: rgba(46,230,201,.15); pointer-events: none; animation: gwHold .5s ease-out forwards; }
+@keyframes gwHold { from { transform: scale(.5); opacity: 1; } to { transform: scale(1.15); opacity: 0; } }
+
 /* ---- session shell: phone layout ---- */
 @media (max-width: 640px), (pointer: coarse) {
   .ss-panel { width: 100vw; max-width: 100vw; }
@@ -943,6 +961,7 @@ button.ss-ended-back { border: 0; font: inherit; font-weight: 600; cursor: point
   .ss-item-ic { width: 40px; height: 40px; }
   .ss-rec { top: 8px; right: 8px; }
   .ss-rec.expanded { top: 10px; }
+  .ss-tips { width: max-content; }
   .osk { padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); }
   .osk-key { padding: 12px 4px; font-size: 14px; }
 }
