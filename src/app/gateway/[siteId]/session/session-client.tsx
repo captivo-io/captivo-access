@@ -9,6 +9,7 @@ import { setupMobileTouch, readTouchPref, saveTouchPref, type MobileTouch, type 
 import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
 import { useScreenAwake } from "./shell/use-screen-awake";
 import { clampFont, DEFAULT_FONT, readTerminalFont, saveTerminalFont } from "@/lib/session/terminal-font";
+import { dropSession, GIVE_UP_MS, keepSession, keptSession, retryDelay } from "@/lib/session/kept";
 import { desktopSize } from "@/lib/session/view";
 import { ConnectSplash } from "./connect-splash";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
@@ -58,8 +59,9 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   const [endReason, setEndReason] = useState<string | null>(null);
   const endedMessage = connectedAt !== null && endReason ? sessionEndMessage(endReason) : null;
   useEffect(() => {
-    if (endedMessage) clientRef.current?.disconnect();
-  }, [endedMessage]);
+    endedRef.current = !!endedMessage;
+    if (endedMessage) { dropSession(siteId); clientRef.current?.disconnect(); }
+  }, [endedMessage, siteId]);
   // A failed or ended session leaves a dialog over the screen. The remote
   // display used to keep the input: the page hid the system pointer (the remote
   // draws its own, frozen under the dialog once the session stopped) and the
@@ -80,10 +82,29 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
   const areaRef = useRef<VisibleArea | null>(null);
   const [holdAt, setHoldAt] = useState<{ x: number; y: number; n: number } | null>(null);
   const filePickRef = useRef<HTMLInputElement | null>(null);
+  // Coming back to a session after the phone cut it off (dataplane/guaclink.go).
+  // Each try is a new connection: the effect below runs again.
+  const [attempt, setAttempt] = useState(0);
+  const [comingBack, setComingBack] = useState(false);
+  const lostRef = useRef<{ at: number; tries: number } | null>(null);
+  const leaveKept = () => { dropSession(siteId); clientRef.current?.disconnect(); };
+  const endedRef = useRef(false);
+  // A Windows that takes touches itself (RDP): offered once it says so.
+  const [remoteTouch, setRemoteTouch] = useState(false);
+  const [directTouch, setDirectTouch] = useState(false);
+  const directRef = useRef(false);
+  const toggleDirect = () => {
+    const next = !directTouch;
+    setDirectTouch(next); directRef.current = next;
+    mobileRef.current?.setDirect(next);
+    setToast(next ? "Your fingers go to the remote computer" : "Gestures are back");
+  };
   const chooseTouch = (pref: TouchPref) => {
     saveTouchPref(pref);
-    if (pref === "classic" || touchPref === "classic") { window.location.reload(); return; }
+    if (pref === "classic" || touchPref === "classic") { leaveKept(); window.location.reload(); return; }
     setTouchPref(pref);
+    setDirectTouch(false); directRef.current = false;
+    mobileRef.current?.setDirect(false);
     mobileRef.current?.setMode(pref);
     setToast(pref === "trackpad" ? "Trackpad: your finger moves the pointer, tap to click" : "Touch: tap what you want to click");
   };
@@ -280,6 +301,10 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     let onFocus: (() => void) | null = null;
     let onPaste: ((e: ClipboardEvent) => void) | null = null;
     let disposed = false;
+    let over = false; // the remote computer ended the session itself
+    let heardAt = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const visible = new AbortController();
     // Fallback: reveal the real canvas/error if guacd never reaches CONNECTED, so
     // the vendor is never stuck behind the splash.
     const readyTimer = window.setTimeout(() => setReady(true), 20000);
@@ -295,6 +320,20 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       // The data plane tells the user a typed line was refused by the resource's command list (dataplane/guacgate.go).
       const guacHandler = tunnel.oninstruction;
       tunnel.oninstruction = (opcode: string, parameters: string[]) => {
+        heardAt = Date.now();
+        if (opcode === "captivo-session") { keepSession(siteId, parameters[0]); return; }
+        if (opcode === "captivo-gone") {
+          dropSession(siteId);
+          over = true;
+          if (disposed) return;
+          // A page opened anew starts a new session; one that was cut off says what happened.
+          if (!lostRef.current) { setAttempt((a) => a + 1); return; }
+          lostRef.current = null;
+          setComingBack(false);
+          setError({ title: "The session has ended", hint: "It stays open for three minutes while you are away. The computer or an administrator may also have ended it. Try again to start a new one.", detail: null });
+          return;
+        }
+        if (opcode === "error" || opcode === "disconnect") { over = true; dropSession(siteId); }
         if (opcode === "captivo-notice") {
           if (!disposed) setToast(parameters[0] || "Command refused", "danger");
           return;
@@ -304,10 +343,33 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       // The first status wins: guacd's error instruction carries the reason, and
       // the tunnel closing right after it must not replace it with a vaguer one.
       const fail = (status?: { code?: number; message?: string }) => setError((prev) => prev ?? sessionFailure(status));
-      tunnel.onerror = fail;
+      const lost = (status?: { code?: number; message?: string }) => {
+        if (disposed || endedRef.current) return;
+        if (!mobile || over || !keptSession(siteId)) { setComingBack(false); fail(status); return; }
+        const l = (lostRef.current ??= { at: Date.now(), tries: 0 });
+        if (Date.now() - l.at > GIVE_UP_MS) { dropSession(siteId); lostRef.current = null; setComingBack(false); fail(status); return; }
+        setComingBack(true);
+        clearTimeout(retry);
+        const again = () => { if (!disposed) setAttempt((a) => a + 1); };
+        // Behind another app there is nothing to come back to yet.
+        if (document.visibilityState === "visible") retry = setTimeout(again, retryDelay(l.tries++));
+        else document.addEventListener("visibilitychange", again, { once: true, signal: visible.signal });
+      };
+      tunnel.onerror = lost;
+      if (mobile) {
+        // Back from another app the connection is often dead without saying so.
+        let hiddenAt = 0;
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState !== "visible") { hiddenAt = Date.now(); return; }
+          if (!connectedRef.current || Date.now() - hiddenAt < 3000) return;
+          const back = Date.now();
+          setTimeout(() => { if (!disposed && !over && heardAt < back && tunnel.isConnected()) { tunnel.disconnect(); lost(); } }, 2500);
+        }, { signal: visible.signal });
+        client.onmultitouch = (_layer: any, touches: number) => { if (!disposed) setRemoteTouch(touches > 0); };
+      }
       client.onerror = fail;
       // Dismiss the connect splash once guacd reaches CONNECTED (state 3).
-      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { connectedRef.current = true; mobileRef.current?.sendSize(); const pt = mobile && protocol === "SSH" ? readTerminalFont() : null; if (pt) sendFont(pt); setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
+      client.onstatechange = (state: number) => { if (state === 3 && !disposed) { const again = !!lostRef.current; lostRef.current = null; setComingBack(false); if (again) setToast("Back in your session", "ok"); connectedRef.current = true; mobileRef.current?.sendSize(); const pt = mobile && protocol === "SSH" ? readTerminalFont() : null; if (pt && (!again || pt !== fontRef.current)) sendFont(pt); setReady(true); setConnectedAt((t) => t ?? Date.now()); } };
 
       guacRef.current = Guacamole;
       client.onfile = (stream: any, mimetype: string, filename: string) => {
@@ -380,7 +442,11 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       const size = !mobile ? screenSize
         : protocol === "SSH" ? { width: Math.max(640, screenSize.width), height: Math.max(480, screenSize.height) }
         : desktopSize(screenSize);
-      client.connect(`site=${encodeURIComponent(siteId)}&w=${size.width}&h=${size.height}&dpi=${dpi}`);
+      const resumeParams = () => {
+        const id = keptSession(siteId);
+        return id ? `&resume=${encodeURIComponent(id)}` : `&keep=1${protocol === "RDP" ? "&touch=1" : ""}`;
+      };
+      client.connect(`site=${encodeURIComponent(siteId)}&w=${size.width}&h=${size.height}&dpi=${dpi}${mobile ? resumeParams() : ""}`);
 
       const keyboard = new Guacamole.Keyboard(document);
       // On touch devices, also listen to a hidden input; focusing it raises the
@@ -427,6 +493,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
             onZoom: (z) => { if (!disposed) setZoomed(z); },
             onTextSize: changeText,
           });
+          mobileRef.current.setDirect(directRef.current);
           if (areaRef.current) mobileRef.current.setArea(areaRef.current);
         }
         // Sound may start only from a touch or a key.
@@ -482,6 +549,8 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     return () => {
       disposed = true;
       window.clearTimeout(readyTimer);
+      clearTimeout(retry);
+      visible.abort();
       try {
         if (onResize) window.removeEventListener("resize", onResize);
         if (onFocus) window.removeEventListener("focus", onFocus);
@@ -499,7 +568,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
     // The touch choice is read once: changing it between touch and trackpad is
     // applied live, to or from classic reloads the page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteId, gate]);
+  }, [siteId, gate, attempt]);
 
   useEffect(() => {
     let stop = false;
@@ -588,6 +657,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
               { title: "Help", items: [
                 ...(mobile ? [
                   { key: "gestures", icon: (trackpadOn ? "trackpad" : "touch") as "trackpad" | "touch", label: trackpadOn ? "Trackpad" : "Touch", sub: `${trackpadOn ? "Move the pointer with one finger, tap to click" : "Tap to click, tap twice to double-click"} · hold to right-click · hold, then move to drag · two fingers scroll · ${protocol === "SSH" ? "pinch to change the text size" : "pinch to zoom"} · three-finger tap opens the keyboard`, tone: "muted" as const },
+                  ...(remoteTouch ? [{ key: "direct", icon: "touch" as const, label: "Windows touch", sub: directTouch ? "On: your fingers go to the remote computer as on its own touch screen. Press to use the gestures above again" : "Off: press to send your fingers to the remote computer as on its own touch screen, for apps that zoom and swipe", tone: (directTouch ? "ok" : "muted") as "ok" | "muted", onClick: toggleDirect, chevron: true }] : []),
                   { key: "classic", icon: "undo" as const, label: "Classic touch controls", sub: "Go back to the earlier touch behaviour; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("classic"), chevron: true },
                 ] : isTouch ? [
                   { key: "classic", icon: "touch" as const, label: "New touch controls", sub: "Trackpad mode, scrolling and extra keys; the session reconnects", tone: "muted" as const, onClick: () => chooseTouch("touch"), chevron: true },
@@ -595,7 +665,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
                 ...(mobile ? [] : [{ key: "tips", icon: "info" as const, label: "Shortcuts", sub: protocol === "SSH" ? "Ctrl+V pastes · right-click pastes in the terminal · Ctrl+Alt+Shift opens the clipboard panel" : "Ctrl+V pastes · Ctrl+Alt+Shift opens the clipboard panel", tone: "muted" as const }]),
               ] },
             ]}
-            leave={{ label: "Leave session", sub: "Disconnect and return to My access", onClick: () => clientRef.current?.disconnect() }}
+            leave={{ label: "Leave session", sub: "Disconnect and return to My access", onClick: () => { leaveKept(); window.location.href = "/access"; } }}
             onOpenChange={(open) => { if (open) { gate.hold("panel"); mobileKbRef.current?.close(); } else gate.free("panel"); }}
           />
           {!mobile && <OnScreenKeyboard sendKey={(keysym, pressed) => clientRef.current?.sendKeyEvent(pressed ? 1 : 0, keysym)} />}
@@ -663,6 +733,9 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
             )}
           </div>
         </div>
+      )}
+      {comingBack && !error && !endedMessage && (
+        <div className="gw-back" role="status"><span className="gw-back-dot" />Coming back to your session…</div>
       )}
       {!endedMessage && <SessionFailed failure={error} />}
       <SessionWatermark text={watermarkText} />

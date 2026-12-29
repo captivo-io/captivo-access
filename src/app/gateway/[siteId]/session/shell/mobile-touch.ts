@@ -3,6 +3,7 @@
 // tablet. The previous handling is kept in gateway-touch.ts and can be chosen in
 // the session's Controls ("Classic touch controls").
 import { Gestures, type GestureActions, type TouchMode } from "@/lib/session/gestures";
+import { Contacts } from "@/lib/session/fingers";
 import { canPan, clampView, desktopSize, fitScale, HOME, panBy, reveal, zoomAt, type Size, type View } from "@/lib/session/view";
 
 const PREF = "captivo.session.touch-mode";
@@ -25,6 +26,8 @@ export interface VisibleArea { top: number; width: number; height: number; keybo
 export interface MobileTouch {
   destroy(): void;
   setMode(mode: TouchMode): void;
+  /** Send the fingers themselves to the remote computer, which must take them (RDP touch). */
+  setDirect(on: boolean): void;
   resetZoom(): void;
   setArea(a: VisibleArea): void;
   /** Sends the size the remote should have; call once connected. */
@@ -188,12 +191,22 @@ export function setupMobileTouch(o: {
   // Cancelled, so the browser neither scrolls or zooms the page nor sends mouse
   // events of its own, and the hidden field keeps the keyboard open.
   const cancel = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+  let direct = false;
+  const contacts = new Contacts();
+  const sendFingers = (e: TouchEvent) => {
+    cancel(e);
+    const box = element.getBoundingClientRect(), r = remote();
+    if (box.width <= 0 || box.height <= 0) return;
+    const at = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.round(v)));
+    const down = o.enabled() ? Array.from(e.touches, (t) => ({ id: t.identifier, x: at(((t.clientX - box.left) / box.width) * r.width, r.width), y: at(((t.clientY - box.top) / box.height) * r.height, r.height) })) : [];
+    for (const c of contacts.update(down)) client.sendTouchState({ ...c, radiusX: 0, radiusY: 0, angle: 0 });
+  };
   const on = new AbortController();
   const opts = { signal: on.signal, passive: false } as const;
-  host.addEventListener("touchstart", (e) => { cancel(e); gestures.start(fingers(e), e.timeStamp); }, opts);
-  host.addEventListener("touchmove", (e) => { cancel(e); gestures.move(fingers(e)); }, opts);
-  host.addEventListener("touchend", (e) => { cancel(e); gestures.end(e.touches.length, e.timeStamp); }, opts);
-  host.addEventListener("touchcancel", () => gestures.cancel(), opts);
+  host.addEventListener("touchstart", (e) => { if (direct) { sendFingers(e); return; } cancel(e); gestures.start(fingers(e), e.timeStamp); }, opts);
+  host.addEventListener("touchmove", (e) => { if (direct) { sendFingers(e); return; } cancel(e); gestures.move(fingers(e)); }, opts);
+  host.addEventListener("touchend", (e) => { if (direct) { sendFingers(e); return; } cancel(e); gestures.end(e.touches.length, e.timeStamp); }, opts);
+  host.addEventListener("touchcancel", (e) => { if (direct) sendFingers(e); else gestures.cancel(); }, opts);
 
   // ---- a real mouse or trackpad connected to the device ----
   const real = (e: PointerEvent) => {
@@ -224,6 +237,14 @@ export function setupMobileTouch(o: {
       clearTimeout(sizeTimer);
     },
     setMode: (m) => { gestures.mode = m; },
+    setDirect(d) {
+      if (d === direct) return;
+      gestures.cancel();
+      flush();
+      for (const c of contacts.update([])) client.sendTouchState({ ...c, radiusX: 0, radiusY: 0, angle: 0 });
+      direct = d;
+      if (d) show(clampView(HOME, geometry()));
+    },
     resetZoom: () => show(clampView(HOME, geometry())),
     setArea(a) {
       const opened = a.keyboard && !area.keyboard;

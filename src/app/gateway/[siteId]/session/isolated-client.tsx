@@ -7,6 +7,7 @@ import { KEY } from "@/lib/session/keysyms";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
 import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
 import { readTouchPref, saveTouchPref, type VisibleArea } from "./shell/mobile-touch";
+import { dropBrowser, GIVE_UP_MS, keptBrowser } from "@/lib/session/kept";
 import { useScreenAwake } from "./shell/use-screen-awake";
 import { SessionPanel } from "./shell/session-panel";
 import { RecordingNotice, MonitorNotice, AdminMessageBanner, type AdminMessage, SessionToast, DropOverlay, FirstTips, SessionEnded, SessionFailed, type ToastState } from "./shell/notices";
@@ -226,7 +227,25 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
     const full = Math.max(fullHeight.current, a.height);
     setLift(a.keyboard ? Math.max(0, Math.min(full - a.height, touchedAt.current * full - a.height * 0.6)) - a.top : 0);
   };
-  const setTouchControls = (pref: "touch" | "classic") => { saveTouchPref(pref); window.location.reload(); };
+  const leavingRef = useRef(false); // do not open it again while the page goes away
+  const leave = () => { leavingRef.current = true; dropBrowser(siteId); };
+  const setTouchControls = (pref: "touch" | "classic") => { saveTouchPref(pref); leave(); window.location.reload(); };
+  // The phone cut the connection (another app, no signal): open the frame again,
+  // which shows the same browser for as long as it waits (dataplane/kasmkeep.go).
+  const [lostAt, setLostAt] = useState<number | null>(null);
+  useEffect(() => (mobile && ready && connectedAt !== null && lostAt === null && !stopped ? viewer.onLost(() => setLostAt(Date.now())) : undefined), [mobile, ready, connectedAt, lostAt, stopped, viewer, gen]);
+  useEffect(() => {
+    if (lostAt === null || stopped) return;
+    const again = () => {
+      if (leavingRef.current || document.visibilityState !== "visible") return;
+      if (Date.now() - lostAt > GIVE_UP_MS) { dropBrowser(siteId); setLostAt(null); setOpenFailed(true); return; }
+      setGen((g) => g + 1);
+    };
+    const first = window.setTimeout(again, 300), more = window.setInterval(again, 8000);
+    document.addEventListener("visibilitychange", again);
+    return () => { window.clearTimeout(first); window.clearInterval(more); document.removeEventListener("visibilitychange", again); };
+  }, [lostAt, stopped, siteId]);
+  useEffect(() => { if (stopped) dropBrowser(siteId); }, [stopped, siteId]);
   const openKeyboard = () => {
     if (mobile) { mobileKbRef.current?.open(); return; }
     if (isTouch() && !viewerOrigin) { viewer.focus(); return; }
@@ -290,7 +309,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
     // on iframe onLoad instead (document ready, but not yet connected) would
     // uncover KasmVNC's own "connecting" splash underneath. A 20 s fallback
     // guarantees we never trap the vendor behind it.
-    const stopWaiting = viewer.onConnected(() => { setReady(true); setConnectedAt((t) => t ?? Date.now()); });
+    const stopWaiting = viewer.onConnected(() => { setLostAt(null); setOpenFailed(false); setReady(true); setConnectedAt((t) => t ?? Date.now()); });
     const fallback = window.setTimeout(() => { stopWaiting(); setReady(true); }, 20000);
     return () => { stopWaiting(); window.clearTimeout(fallback); };
   }, [gen, viewer]);
@@ -298,7 +317,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
   // Where the frame goes. On a host of its own every opening needs a new address.
   useEffect(() => {
     if (!dims) return;
-    const params = `w=${dims.w}&h=${dims.h}&${KASM_PARAMS}${QUALITY_PARAMS[quality]}`;
+    const params = `w=${dims.w}&h=${dims.h}&${KASM_PARAMS}${QUALITY_PARAMS[quality]}${mobile ? `&keep=${keptBrowser(siteId)}` : ""}`;
     if (!viewerOrigin) { setSrc(`/kasm-tunnel/?site=${siteId}&${KASM_PATH}&${params}`); return; }
     let stop = false;
     setSrc(null);
@@ -308,7 +327,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
       setOpenFailed(!url);
     });
     return () => { stop = true; };
-  }, [dims, gen, quality, siteId, viewerOrigin]);
+  }, [dims, gen, quality, siteId, viewerOrigin, mobile]);
 
   return (
     <>
@@ -316,7 +335,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
         <iframe
           ref={attachFrame}
           title="Isolated browser"
-          key={src}
+          key={`${gen} ${src}`}
           src={src}
           style={{ position: "fixed", inset: 0, width: "100vw", height: "100vh", border: 0, pointerEvents: stopped ? "none" : undefined, transform: area?.keyboard ? `translateY(${-lift}px)` : undefined }}
           inert={stopped}
@@ -358,7 +377,7 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
                   : { key: "classic", icon: "touch" as const, label: "New touch controls", sub: "Your own keyboard with extra keys; the browser reopens", tone: "muted" as const, onClick: () => setTouchControls("touch"), chevron: true },
               ] }] : []),
             ]}
-            leave={{ label: "Leave session", sub: "Close the isolated browser and return to My access", onClick: () => { window.location.href = "/access"; } }}
+            leave={{ label: "Leave session", sub: "Close the isolated browser and return to My access", onClick: () => { leave(); window.location.href = "/access"; } }}
             onOpenChange={(open) => { panelOpenRef.current = open; if (open) mobileKbRef.current?.close(); }}
           />
           {!mobile && <OnScreenKeyboard sendKey={sendKeysym} />}
@@ -366,12 +385,13 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
           <FirstTips siteId={siteId} tips={mobile ? ["Keyboard: the tab on the right edge", "Controls: the tab on the left edge"] : [...(canUpload ? ["Drag files onto the screen to upload"] : []), "Copy & paste works seamlessly", "Controls: the tab on the left edge (drag to move it)"]} />
         </>
       )}
+      {lostAt !== null && !stopped && <div className="gw-back" role="status"><span className="gw-back-dot" />Coming back to your session…</div>}
       <RecordingNotice active={recorded && ready} />
       <MonitorNotice watching={watching} controlHeld={controlHeld} />
       <AdminMessageBanner message={adminMessage} />
       <DropOverlay state={dropState} siteName={siteName} />
       <SessionEnded message={endedMessage} />
-      <SessionFailed failure={openFailed && !endedMessage ? { title: "The isolated browser did not open", hint: "Try again. If it happens again, tell your administrator.", detail: "" } : null} />
+      <SessionFailed failure={openFailed && !endedMessage && lostAt === null ? { title: "The isolated browser did not open", hint: "Try again. If it happens again, tell your administrator.", detail: "" } : null} />
       <SessionToast toast={toast} />
       {clipOpen && (
         <div className="clip-overlay" role="dialog" aria-label="Clipboard" aria-modal="true">

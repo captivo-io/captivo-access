@@ -8,6 +8,8 @@ export interface Viewer {
   attach: (frame: HTMLIFrameElement | null) => void;
   /** Calls back once when KasmVNC is connected; returns how to stop waiting. */
   onConnected(done: () => void): () => void;
+  /** Calls back once when a connected KasmVNC lost its connection; returns how to stop waiting. */
+  onLost(done: () => void): () => void;
   /** Keyboard focus on the remote screen. */
   focus(): void;
   key(down: boolean, init: ViewerKey): void;
@@ -54,6 +56,14 @@ export function sameHostViewer(): Viewer {
       }, 250);
       return () => window.clearInterval(poll);
     },
+    onLost(done) {
+      const poll = window.setInterval(() => {
+        if (doc()?.documentElement.classList.contains("noVNC_connected")) return;
+        window.clearInterval(poll);
+        done();
+      }, 500);
+      return () => window.clearInterval(poll);
+    },
     focus: () => input()?.focus(),
     // KasmVNC's RFB instance is module-private (no window.rfb), but its Keyboard
     // listens on the hidden input and does not reject synthetic events -- it just
@@ -84,18 +94,20 @@ export function sameHostViewer(): Viewer {
 export function ownHostViewer(origin: string): Viewer {
   let frame: HTMLIFrameElement | null = null;
   const send = (m: Record<string, unknown>) => frame?.contentWindow?.postMessage(m, origin);
+  const once = (word: string, done: () => void) => {
+    const hear = (e: MessageEvent) => {
+      if (e.origin !== origin || !e.source || e.source !== frame?.contentWindow) return;
+      if ((e.data as { captivo?: unknown } | null)?.captivo !== word) return;
+      window.removeEventListener("message", hear);
+      done();
+    };
+    window.addEventListener("message", hear);
+    return () => window.removeEventListener("message", hear);
+  };
   return {
     attach: (el) => { frame = el; },
-    onConnected(done) {
-      const hear = (e: MessageEvent) => {
-        if (e.origin !== origin || !e.source || e.source !== frame?.contentWindow) return;
-        if ((e.data as { captivo?: unknown } | null)?.captivo !== "connected") return;
-        window.removeEventListener("message", hear);
-        done();
-      };
-      window.addEventListener("message", hear);
-      return () => window.removeEventListener("message", hear);
-    },
+    onConnected: (done) => once("connected", done),
+    onLost: (done) => once("lost", done),
     focus() {
       frame?.focus();
       send({ captivo: "focus" });
