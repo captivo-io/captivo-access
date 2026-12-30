@@ -958,6 +958,7 @@ button.ss-ended-back { border: 0; font: inherit; font-weight: 600; cursor: point
 /* ---- session shell: phone layout ---- */
 @media (max-width: 640px), (pointer: coarse) {
   .ss-panel { width: 100vw; max-width: 100vw; }
+  .ss-head .ss-iconbtn { padding: 14px; margin: -8px -8px -8px 0; }
   .ss-handle { top: 10px; padding: 10px 14px 10px 12px; }
   .ss-quick { grid-template-columns: repeat(3, 1fr); }
   .ss-quick-btn { padding: 12px 6px; }
@@ -968,6 +969,19 @@ button.ss-ended-back { border: 0; font: inherit; font-weight: 600; cursor: point
   .ss-tips { width: max-content; }
   .osk { padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); }
   .osk-key { padding: 12px 4px; font-size: 14px; }
+}
+/* A phone on its side is too low for the fixed parts plus a scrolling list, so the
+   whole panel scrolls under its header, and it leaves the remote screen in view. */
+@media (pointer: coarse) and (orientation: landscape) {
+  .ss-panel { width: min(400px, 70vw); }
+}
+@media (pointer: coarse) and (max-height: 560px) {
+  .ss-panel { overflow-y: auto; overscroll-behavior: contain; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  .ss-panel > * { flex: none; }
+  .ss-head { position: sticky; top: 0; z-index: 1; background: #0b1424; }
+  .ss-body { overflow-y: visible; }
+  .clip-panel { max-height: 100%; overflow-y: auto; }
+  .clip-ta { height: 96px; }
 }
 
 @keyframes cxUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}

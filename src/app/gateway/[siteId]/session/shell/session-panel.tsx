@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark } from "@/components/brand";
 import { Icon, type IconName } from "./icons";
 import { useEdgeDrag } from "./edge-drag";
@@ -19,6 +19,26 @@ function elapsed(from: number, now: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
 }
 
+/**
+ * On a touch screen the open panel follows the part of the page the browser
+ * really shows: after a rotation, a zoom or with the keyboard up that is not the
+ * whole page, and a panel laid out on the page would have its close button and
+ * its end outside the screen.
+ */
+function useVisibleArea(open: boolean): CSSProperties | undefined {
+  const [area, setArea] = useState<CSSProperties>();
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!open || !vv || !window.matchMedia("(pointer: coarse)").matches) return;
+    const read = () => setArea({ top: vv.offsetTop, left: vv.offsetLeft, bottom: "auto", height: vv.height, maxWidth: vv.width });
+    read();
+    vv.addEventListener("resize", read);
+    vv.addEventListener("scroll", read);
+    return () => { vv.removeEventListener("resize", read); vv.removeEventListener("scroll", read); setArea(undefined); };
+  }, [open]);
+  return area;
+}
+
 // Branded slide-in control panel shared by the gateway (RDP/SSH/VNC) and the
 // isolated-browser session. Header = Captivo Access mark + resource name + mode;
 // a row of quick toggles; grouped list items with icon, label and live status;
@@ -36,6 +56,7 @@ export function SessionPanel({ siteName, mode, connectedAt, quick, sections, lea
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   const { attach: handleRef, style: handleStyle, handlers: handleEvents } = useEdgeDrag("captivo.session.controls-top");
+  const area = useVisibleArea(open);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!open) return;
@@ -56,7 +77,7 @@ export function SessionPanel({ siteName, mode, connectedAt, quick, sections, lea
         <span className="ss-handle-label">Controls</span>
       </button>
       {open && <div className="ss-scrim" onClick={() => setOpen(false)} />}
-      <aside className={`ss-panel${open ? " open" : ""}`} role="dialog" aria-label="Session controls" aria-hidden={!open}>
+      <aside className={`ss-panel${open ? " open" : ""}`} style={area} role="dialog" aria-label="Session controls" aria-hidden={!open}>
         <header className="ss-head">
           <div className="ss-brand"><BrandMark size={26} /><span className="ss-brand-word">Captivo</span><span className="ss-brand-access">Access</span></div>
           <button type="button" className="ss-iconbtn" onClick={() => setOpen(false)} aria-label="Close">{Icon.close(16)}</button>

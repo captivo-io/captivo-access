@@ -925,7 +925,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
           )}
           {nativeRdpShown && (
             <Row title="Native RDP client" custom={nativeRdpOn} desc={nativeRdpRecorded
-              ? "Users can also download an .rdp file and connect with their own Remote Desktop app (Windows, the Windows App on a Mac, FreeRDP). Captivo signs them in with the saved account, so they type no password, and records the screen and the typed text like a session in the browser. The clipboard and drives follow the rules below."
+              ? "Users can also download an .rdp file and connect with their own Remote Desktop app (Windows, the Windows App on a Mac or iPhone, FreeRDP). Captivo signs them in with the saved account, so they type no password, and records the screen and the typed text like a session in the browser. The clipboard and drives follow the rules below."
               : "Users can also download an .rdp file and connect with their own Remote Desktop app. Those sessions aren't recorded or watchable, and users sign in to the server with their own account."}>
               <button type="button" role="switch" aria-checked={nativeRdpOn} aria-label="Native RDP client" className={nativeRdpOn ? "toggle on" : "toggle"} onClick={() => setNativeRdp(!nativeRdp)}><span /></button>
             </Row>
