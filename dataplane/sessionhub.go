@@ -15,6 +15,7 @@ import (
 var (
 	errControlHeld     = errors.New("control already held")
 	errNotControllable = errors.New("this session can only be watched")
+	errOwnModerated    = errors.New("this is your own moderated session: only someone else can take control of it")
 	errNoSession       = errors.New("session not found")
 )
 
@@ -258,7 +259,12 @@ func (ls *liveSession) vendorInputAllowed() bool {
 func (ls *liveSession) viewerInputAllowed(userID string) bool {
 	ls.mu.Lock()
 	defer ls.mu.Unlock()
-	return userID != "" && ls.controlOwner == userID
+	if userID == "" || ls.controlOwner != userID {
+		return false
+	}
+	// On a moderated session the user has no second way in through a viewer,
+	// and a guest's input waits for the moderator as the user's does.
+	return ls.mod == nil || (userID != ls.userID && (ls.mod.deadline.IsZero() || !strings.HasPrefix(userID, guestPrefix)))
 }
 
 func (ls *liveSession) setControl(owner string) error {
@@ -272,6 +278,10 @@ func (ls *liveSession) setControlAs(owner, who string, force bool) error {
 	if ls.native && ls.adminInput == nil {
 		ls.mu.Unlock()
 		return errNotControllable
+	}
+	if ls.mod != nil && owner == ls.userID {
+		ls.mu.Unlock()
+		return errOwnModerated
 	}
 	adminOverGuest := force && !strings.HasPrefix(owner, guestPrefix) && strings.HasPrefix(ls.controlOwner, guestPrefix)
 	if ls.controlOwner != "" && ls.controlOwner != owner && !adminOverGuest {

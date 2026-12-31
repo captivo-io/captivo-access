@@ -136,7 +136,8 @@ func rewriteConnectInitial(pdu []byte, selected uint32, block []string) bool {
 			count := int(binary.LittleEndian.Uint32(b[4:]))
 			for i := 0; i < count && 8+12*(i+1) <= len(b); i++ {
 				name := b[8+12*i : 8+12*i+8]
-				n := strings.TrimRight(string(name), "\x00")
+				// Up to the first NUL, as a server reads it.
+				n, _, _ := strings.Cut(string(name), "\x00")
 				for _, c := range block {
 					if strings.EqualFold(n, c) {
 						// Same length, a name no server knows: it opens nothing.

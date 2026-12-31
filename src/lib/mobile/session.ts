@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { reportCenterActivity } from "@/lib/auth/center-activity";
 import { generateToken, sha256 } from "@/lib/auth/tokens";
+import { isSupportSession } from "@/lib/support/origin";
 import { pkceMatches } from "./handoff";
 
 /**
@@ -117,6 +118,8 @@ export async function mobileSessionFromRequest(req: Request) {
     include: { user: true },
   });
   if (!s || s.expiresAt < new Date() || s.user.status !== "ACTIVE") return null;
+  // Support opens a workspace for an hour, in the browser; never the app.
+  if (isSupportSession(s)) return null;
   // From before 2.95.0 (no record of the sign-in it came from), or a Captivo
   // ID one that does not name its session: closing its device at Captivo ID
   // could not reach it, so it opens nothing and the app signs in again.

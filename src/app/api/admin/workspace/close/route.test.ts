@@ -24,11 +24,12 @@ vi.mock("next/headers", () => ({
 }));
 vi.mock("@/lib/db", () => ({
   db: {
-    session: { findFirst: async () => ({ createdAt: new Date(Date.now() - state.sessionAgeMs) }) },
+    session: { findMany: async () => [{ tokenHash: "h1" }], findFirst: async () => ({ createdAt: new Date(Date.now() - state.sessionAgeMs) }) },
     $executeRawUnsafe: vi.fn(async () => 1),
   },
 }));
 vi.mock("@/lib/support/session", () => ({ SUPPORT_COOKIE: "ca_support", SUPPORT_USER_EMAIL: "platform-support@captivo.local" }));
+vi.mock("@/lib/platform/tenant-admin", () => ({ endTenantConnections: vi.fn(async () => {}) }));
 vi.mock("@/lib/platform/tenants", () => ({ PURGE_AFTER_DAYS: 30 }));
 vi.mock("@/lib/audit/admin", () => ({ recordAdminAction: vi.fn(async () => {}) }));
 vi.mock("@/lib/email/mailer", () => ({
@@ -40,6 +41,7 @@ import { POST } from "./route";
 import { db } from "@/lib/db";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { sendMail } from "@/lib/email/mailer";
+import { endTenantConnections } from "@/lib/platform/tenant-admin";
 
 const call = (b: Record<string, unknown> = { confirmSlug: "acme" }) =>
   POST(new NextRequest("http://acme.x/api/admin/workspace/close", { method: "POST", body: JSON.stringify(b), headers: { "content-type": "application/json" } }));
@@ -64,6 +66,7 @@ describe("closing a workspace from inside it", () => {
     // Platform first: the in-scope append holds the chain lock until the request commits.
     expect(actions).toEqual(["platform.tenant.self_close", "workspace.close"]);
     expect(db.$executeRawUnsafe).toHaveBeenCalledWith(expect.stringContaining("platform_delete_tenant"), "t_acme");
+    expect(endTenantConnections).toHaveBeenCalledWith("t_acme", ["h1"]);
     const mail = vi.mocked(sendMail).mock.calls[0][0];
     expect(mail.to).toEqual(["admin@acme.example", "other@acme.example"]);
     expect(mail.subject).toBe("Workspace closed: Acme");

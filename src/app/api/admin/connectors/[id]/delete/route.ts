@@ -5,6 +5,7 @@ import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
 import { canDeleteConnector } from "@/lib/connector/deletion";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
@@ -39,6 +40,7 @@ export const POST = withTenantRoute(async (req: NextRequest, ctx: { params: Prom
     if (siteIds.length) await tx.site.deleteMany({ where: { id: { in: siteIds } } }); // cascades their AccessGrant rows
     await tx.connector.delete({ where: { id } });
   });
+  if (siteIds.length) await revokeTickets({ siteIds }, "resource_removed"); // and ends their live sessions
   const ip = clientIp(req.headers) ?? null;
   const actor = { id: admin.id, email: admin.email };
   for (const siteId of siteIds) {

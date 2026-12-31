@@ -37,6 +37,7 @@ const REASONS: Record<string, string> = {
   replay: "Loaded by a recording replay",
   no_grant: "No grant for this resource",
   user_disabled: "Account disabled",
+  workspace_inactive: "Workspace not active",
   revoked: "Grant revoked",
   denied: "Grant request was denied",
   not_yet: "Grant has not started yet",
@@ -81,6 +82,7 @@ const REASON_DETAILS: Record<string, string> = {
   signed_out: "signed out",
   session_ended: "sign-in ended",
   user_disabled: "account disabled",
+  workspace_inactive: "workspace not active",
 };
 
 export function accessReasonLabel(reason: string | null): string | null {

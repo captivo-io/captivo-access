@@ -103,6 +103,21 @@ describe("POST /api/mobile/auth/finish", () => {
     expect(issueMobileCode).not.toHaveBeenCalled();
   });
 
+  it("a support session or an emergency passkey's sign-in is never turned into an app sign-in", async () => {
+    for (const row of [{ ...WEB, supportOriginId: "op" }, { ...WEB, idp: null, emergency: true }]) {
+      webRow.value = row;
+      jar.set("ca_mobile_handoff", signHandoff(challenge));
+      expect(location(await open())).toBe("captivo://auth/access?error=signin");
+      jar.set("ca_mobile_handoff", signHandoff(challenge));
+      expect(location(await POST(req()))).toBe("captivo://auth/access?error=signin");
+    }
+    webRow.value = { ...WEB, idp: null };
+    getSessionUser.mockResolvedValue({ id: "s1", role: "ADMIN", email: "platform-support@captivo.local" });
+    jar.set("ca_mobile_handoff", signHandoff(challenge));
+    expect(location(await POST(req()))).toBe("captivo://auth/access?error=signin");
+    expect(issueMobileCode).not.toHaveBeenCalled();
+  });
+
   it("without the hand-off cookie there is no code", async () => {
     jar.delete("ca_mobile_handoff");
     expect(location(await POST(req()))).toBe("captivo://auth/access?error=expired");

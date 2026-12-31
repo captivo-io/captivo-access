@@ -3,6 +3,8 @@ import { getCurrentUser } from "@/lib/current-user";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { workspaceView } from "@/lib/mobile/views";
+import { db } from "@/lib/db";
+import { endTenantConnections } from "@/lib/platform/tenant-admin";
 import { closeRefusalFor, softDeleteCurrentTenant, SUPPORT_ADDRESS } from "@/lib/workspace/close";
 import { restorableUntil } from "@/lib/workspace/close-gate";
 import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
@@ -59,7 +61,10 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const recipients = (await getAdminEmails()).filter((e) => e !== SUPPORT_USER_EMAIL);
   // Read before the close: the notice names the moment in the workspace's zone (UTC when it has none).
   const zone = (await workspaceTimeZone().catch(() => null)) ?? "UTC";
+  const signIns = (await db.session.findMany({ select: { tokenHash: true } })).map((s) => s.tokenHash);
   await softDeleteCurrentTenant();
+  // The sign-ins are gone with it; what they and the agents' tokens have open is closed at the data plane.
+  await endTenantConnections(tenantId, signIns);
 
   // Best-effort and after the close itself: a mail that fails must not keep the
   // workspace open, and one sent for a close that then failed would mislead.

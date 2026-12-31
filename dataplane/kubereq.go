@@ -111,6 +111,21 @@ func (k kubeReq) forwarding() bool {
 	return (k.Resource == "pods" && k.Sub == "portforward") || k.Sub == "proxy"
 }
 
+// nodeProxyReads are the kubelet's pages a node's proxy may open while the
+// resource records or lists commands. The kubelet also runs commands in any
+// container (run, exec, attach, cri), which would skip both.
+var nodeProxyReads = map[string]bool{"metrics": true, "stats": true, "pods": true, "runningpods": true, "containerLogs": true, "logs": true, "healthz": true, "configz": true, "spec": true}
+
+// nodeCommand: a request to a node's kubelet for anything else than reading.
+func (k kubeReq) nodeCommand(path string) bool {
+	if k.Resource != "nodes" || k.Sub != "proxy" || k.Group != "" {
+		return false
+	}
+	_, rest, _ := strings.Cut(path, "/proxy/")
+	page, _, _ := strings.Cut(rest, "/")
+	return !k.reads() || !nodeProxyReads[page]
+}
+
 func (k kubeReq) reads() bool { return k.Verb == "get" || k.Verb == "list" || k.Verb == "watch" }
 
 // The reviews kubectl auth can-i and tools ask; they change nothing.

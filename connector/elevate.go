@@ -75,6 +75,11 @@ func (sp elevSpec) ops(allow *TargetMatcher) (elevOps, string, error) {
 			return nil, "", errors.New("administrator rights are given to an ordinary account named in lower case letters, digits, _ and -")
 		}
 		addr := net.JoinHostPort(sp.host, sp.port)
+		if !egressAllowed(allow, addr) {
+			denied()
+			logDenied("elevate", addr)
+			return nil, "", errors.New("the server is not allowed by this connector")
+		}
 		return &linuxElev{t: &linuxTarget{addr: addr, username: sp.account, pinned: sp.pinned, reconcile: &reconcileSecret{username: e.Username, secret: secret, isKey: e.SecretKey}}, secret: secret}, secret, nil
 	case "windows":
 		if e.SecretKey {

@@ -182,9 +182,7 @@ func rdpFront(c net.Conn, up net.Conn, negFlags uint8, cert func(*tls.ClientHell
 				}
 				continue
 			}
-			if client != nil {
-				client(pdu)
-			}
+			seenByClient(pdu, client)
 			if _, err := w.Write(pdu); err != nil {
 				break
 			}

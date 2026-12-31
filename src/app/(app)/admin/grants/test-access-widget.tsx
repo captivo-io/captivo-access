@@ -12,6 +12,7 @@ const REASON_LABEL: Record<Exclude<DecisionReason, "allow">, string> = {
   denied: "Grant denied",
   pending_approval: "Awaiting approval",
   user_disabled: "User is disabled",
+  workspace_inactive: "The workspace is suspended",
 };
 
 type CheckResult = { allow: boolean; reason: DecisionReason } | { error: string };

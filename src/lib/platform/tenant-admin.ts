@@ -119,11 +119,16 @@ export async function forceLogoutTenant(tenantId: string): Promise<number> {
     const { count } = await db.session.deleteMany({});
     return { hashes: rows.map((r) => r.tokenHash), n: count };
   });
+  await endTenantConnections(tenantId, hashes);
+  return n;
+}
+
+/** Tells the data plane that a workspace's tickets and these sign-ins of it (Session.tokenHash) ended. */
+export async function endTenantConnections(tenantId: string, hashes: string[]): Promise<void> {
   await revokeTickets({ tenantId, tokenHashes: hashes.slice(0, REVOKE_BATCH) }, "session_ended");
   for (let i = REVOKE_BATCH; i < hashes.length; i += REVOKE_BATCH) {
     await revokeTickets({ tokenHashes: hashes.slice(i, i + REVOKE_BATCH) }, "session_ended");
   }
-  return n;
 }
 
 // Full JSON export of a tenant's configuration and records (recordings excluded

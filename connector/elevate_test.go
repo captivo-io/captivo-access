@@ -133,3 +133,25 @@ func TestRdpRecStreamFailsClosedWhenTheRightsCannotBeGiven(t *testing.T) {
 		t.Fatalf("answer %+v", resp)
 	}
 }
+
+func TestLinuxElevationKeepsToTheConnectorsTargets(t *testing.T) {
+	key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := vaultKey
+	vaultKey = key
+	defer func() { vaultKey = old }()
+	sealed := sealForTest(t, key.PublicKey(), "pw", vaultReconcileAAD("10.0.0.5", "22", "admin"))
+	sp := elevSpec{platform: "linux", host: "10.0.0.5", port: "22", account: "deploy", admin: &tunnel.RotateReconcile{Host: "10.0.0.5", Port: "22", Username: "admin", Sealed: sealed}}
+	only, err := ParseAllowedTargets("10.9.9.9:22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := sp.ops(only); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("a host outside the list: %v", err)
+	}
+	if _, _, err := sp.ops(&TargetMatcher{open: true}); err != nil {
+		t.Fatalf("an allowed host: %v", err)
+	}
+}

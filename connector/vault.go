@@ -46,8 +46,9 @@ import (
 // formats, as the Guacamole instruction "target,<hostname>,<port>,<username>;"
 // -- and the connector takes those values from the connect instruction
 // actually going to guacd. So a secret only ever opens for the host, port and
-// user it was entered for: whoever runs the cloud cannot point it at another
-// machine. The shared vector is testdata/vault-seal-v2-vector.json.
+// user it was entered for. Re-entering it for another target (retarget) and
+// showing it for a check-out (reveal) are the console's own requests, which the
+// connector carries out (rotate.go). The shared vector is testdata/vault-seal-v2-vector.json.
 const (
 	vaultSealPrefix   = "cv1:"
 	vaultSealPrefixV2 = "cv2:"

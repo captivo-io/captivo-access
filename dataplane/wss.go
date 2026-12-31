@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/mlkem"
 	"encoding/base64"
+	"log"
 	"net"
 	"net/http"
 	"strings"
@@ -64,14 +65,27 @@ func (s *Server) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 
 	sess := &Session{mux: mux, kasmToken: kasmTokenFromHeader(r.Header.Get("X-Kasm-Control-Token"))}
 	s.reg.Set(connectorID, sess)
-	policy, logLevel, rec := s.ctrl.ReportStatus(connectorID, "ONLINE", r.RemoteAddr, r.Header.Get("X-Connector-Version"), vaultPublicKeyFromHeader(r.Header.Get("X-Vault-Public-Key")), vaultKemKeyFromHeader(r.Header.Get("X-Vault-Kem-Key")), connectorPlatform(r.Header.Get("X-Connector-Platform")), sshCAKeyFromHeader(r.Header.Get("X-SSH-CA-Public-Key")))
-	// The tenant the connector belongs to: the directory endpoints refuse a
-	// request made for another tenant (ldaproutes.go).
-	sess.SetTenant(rec.TenantID)
-	go runControl(sess, connectorID, s.ctrl, policy, logLevel, rec)
+	online := func() (tunnel.Policy, error) {
+		policy, logLevel, rec, err := s.ctrl.ReportStatus(connectorID, "ONLINE", r.RemoteAddr, r.Header.Get("X-Connector-Version"), vaultPublicKeyFromHeader(r.Header.Get("X-Vault-Public-Key")), vaultKemKeyFromHeader(r.Header.Get("X-Vault-Kem-Key")), connectorPlatform(r.Header.Get("X-Connector-Platform")), sshCAKeyFromHeader(r.Header.Get("X-SSH-CA-Public-Key")))
+		// The tenant the connector belongs to: the directory endpoints refuse a
+		// request made for another tenant (ldaproutes.go).
+		if err == nil {
+			sess.SetTenant(rec.TenantID)
+		}
+		return connectPolicy(policy, logLevel, rec), err
+	}
+	if p, err := online(); err == nil {
+		go runControl(sess, connectorID, s.ctrl, &p)
+	} else {
+		// No answer is not an empty policy, which would open every target: the
+		// connector keeps what it has until the control plane says.
+		log.Printf("connector %s: the control plane did not take its status (%v); trying again", connectorID, err)
+		go runControl(sess, connectorID, s.ctrl, nil)
+		go pushWhenKnown(sess, mux.CloseChan(), online, statusRetryEvery)
+	}
 	defer func() {
 		if s.reg.RemoveIfSame(connectorID, sess) {
-			_, _, _ = s.ctrl.ReportStatus(connectorID, "OFFLINE", r.RemoteAddr, "", "", "", "", "")
+			_, _, _, _ = s.ctrl.ReportStatus(connectorID, "OFFLINE", r.RemoteAddr, "", "", "", "", "")
 		}
 		mux.Close()
 	}()

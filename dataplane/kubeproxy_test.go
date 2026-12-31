@@ -370,6 +370,35 @@ func TestKubeProxyRefusesAnUnrecordableExec(t *testing.T) {
 	if res.StatusCode != 501 || !strings.Contains(string(b), "recorded") {
 		t.Fatalf("%d %s", res.StatusCode, b)
 	}
+	// The upgrade named in a second Connection header is one too; an exec
+	// without any never reaches the cluster; nor does a node running commands.
+	for name, c := range map[string]struct {
+		path, connection string
+		want             int
+	}{
+		"second header": {"namespaces/web/pods/a/exec?command=sh", "Upgrade", 501},
+		"no upgrade":    {"namespaces/web/pods/a/exec?command=sh", "", 400},
+		"node run":      {"nodes/n1/proxy/run/web/a/c?cmd=sh", "", 403},
+	} {
+		cc, err := net.Dial("tcp", front.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		up := ""
+		if c.connection != "" {
+			up = "Upgrade: websocket\r\nConnection: keep-alive\r\nConnection: " + c.connection + "\r\n"
+		}
+		_, _ = io.WriteString(cc, "POST /k8s/site1/api/v1/"+c.path+" HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nAuthorization: Bearer good-ticket\r\n"+up+"\r\n")
+		_ = cc.SetReadDeadline(time.Now().Add(5 * time.Second))
+		res, err := http.ReadResponse(bufio.NewReader(cc), nil)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if res.StatusCode != c.want {
+			t.Errorf("%s: %d, want %d", name, res.StatusCode, c.want)
+		}
+		cc.Close()
+	}
 }
 
 type sinkRec struct {

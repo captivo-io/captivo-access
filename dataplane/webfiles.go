@@ -42,6 +42,15 @@ func multipartBoundary(r *http.Request) (string, bool) {
 	return params["boundary"], true
 }
 
+// oddMultipart: a request that says it is a multipart form in a way this proxy
+// can't read (a malformed or repeated Content-Type). The app may read it as one.
+func oddMultipart(r *http.Request) bool {
+	if _, ok := multipartBoundary(r); ok && len(r.Header.Values("Content-Type")) == 1 {
+		return false
+	}
+	return strings.Contains(strings.ToLower(strings.Join(r.Header.Values("Content-Type"), ",")), "multipart/form-data")
+}
+
 // filePart reports whether a multipart part carries a file: a filename
 // parameter that is not empty, or an empty one with content (a browser sends
 // filename="" with no content for a file input left empty).

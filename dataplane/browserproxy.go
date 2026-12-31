@@ -56,15 +56,16 @@ var hopByHopHeaders = map[string]bool{
 // denyReasonText maps a DecisionReason (control-plane's evaluateAccess) to a
 // short, human-readable message shown on the 403 deny page.
 var denyReasonText = map[string]string{
-	"no_grant":         "You don't have access to this application.",
-	"expired":          "Your access has expired.",
-	"not_yet":          "Your access hasn't started yet.",
-	"revoked":          "Your access was revoked.",
-	"pending_approval": "Your access is awaiting approval.",
-	"user_disabled":    "Your account is disabled.",
-	"off_schedule":     "Your access isn't available at this time.",
-	"denied":           "Your access request was declined.",
-	"ip_not_allowed":   "Access from your network isn't allowed.",
+	"no_grant":           "You don't have access to this application.",
+	"expired":            "Your access has expired.",
+	"not_yet":            "Your access hasn't started yet.",
+	"revoked":            "Your access was revoked.",
+	"pending_approval":   "Your access is awaiting approval.",
+	"user_disabled":      "Your account is disabled.",
+	"workspace_inactive": "This workspace is not active.",
+	"off_schedule":       "Your access isn't available at this time.",
+	"denied":             "Your access request was declined.",
+	"ip_not_allowed":     "Access from your network isn't allowed.",
 }
 
 // errPageTmpl renders the browser-facing proxy error page: a neutral,
@@ -440,6 +441,11 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// otherwise its files are noted on the way through for the audit log.
 	var reqBody io.Reader = r.Body
 	var uploads func() []webFile
+	if !allowUpload && oddMultipart(r) {
+		p.audit.Enqueue(webTransferEvent(true, false, webFile{name: "(unreadable form data)"}, userID, siteID, host, r))
+		errorPage(w, r, http.StatusForbidden, "Upload not allowed", "File uploads are turned off for this application.", "Contact your administrator if you need to send files.")
+		return
+	}
 	if boundary, ok := multipartBoundary(r); ok {
 		if !allowUpload {
 			fwd, f := screenUpload(r.Body, boundary)

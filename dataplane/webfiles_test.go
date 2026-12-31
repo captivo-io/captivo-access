@@ -291,3 +291,26 @@ func TestBrowserProxyInjectsFileGuardAndAsksForPlainHTML(t *testing.T) {
 		t.Fatalf("file guard not injected: %s", w.Body.String())
 	}
 }
+
+func TestBrowserProxyBlocksAFormItCannotRead(t *testing.T) {
+	for name, types := range map[string][]string{
+		"malformed":   {`multipart/form-data; boundary=x; =`},
+		"no boundary": {`multipart/form-data`},
+		"repeated":    {"text/plain", "multipart/form-data; boundary=x"},
+	} {
+		p, ctrl, got := webFileServer(t, map[string][]string{"Content-Type": {"text/plain"}}, "ok")
+		ctrl.fileTransferMode = "no_upload"
+		r := uploadRequest(t)
+		r.Header["Content-Type"] = types
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: status %d", name, w.Code)
+		}
+		select {
+		case <-got:
+			t.Errorf("%s: the upload reached the app", name)
+		default:
+		}
+	}
+}

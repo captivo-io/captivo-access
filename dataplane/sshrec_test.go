@@ -560,3 +560,27 @@ func TestRecordedSSHHoldsCommandsWhileInputIsPaused(t *testing.T) {
 	waitFor(t, func() bool { return strings.Contains(shown(), "out of pwd") })
 	c.Close()
 }
+
+// sftp -s starts the same server as a command: the file rule holds there too.
+func TestRecordedSSHTreatsAnSftpServerStartedByNameAsFileTransfer(t *testing.T) {
+	r := recordedJumpRig(t, sshTarget{Record: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD"})
+	c, _, err := r.innerClient(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := c.NewSession()
+	if out, err := s.Output("sudo -n /usr/lib/openssh/sftp-server -e"); err == nil || strings.Contains(string(out), "ran:") {
+		t.Fatalf("the file server ran: %q %v", out, err)
+	}
+	if reasons := strings.Join(auditReasons(r.audit), "|"); !strings.Contains(reasons, "native_ssh_sftp_off") {
+		t.Errorf("audit lacks the refusal: %s", reasons)
+	}
+	for cmd, want := range map[string]bool{
+		"/usr/lib/openssh/sftp-server": true, "internal-sftp": true, "sudo -u root /usr/libexec/sftp-server -l INFO": true, "exec sftp-server": true,
+		"ls -l /usr/lib/openssh/sftp-server": false, "sftp-server-check": false, "cat sftp-server": false,
+	} {
+		if sftpServer.MatchString(cmd) != want {
+			t.Errorf("%q: %v", cmd, !want)
+		}
+	}
+}

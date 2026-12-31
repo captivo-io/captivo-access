@@ -82,6 +82,7 @@ type kubeAuthorizer interface {
 func (c *ControlClient) KubeTarget(ticket, clientIP string) (kubeTarget, error) {
 	var out kubeTarget
 	err := c.post("/api/internal/gateway/kubernetes", map[string]string{"ticket": ticket, "clientIp": clientIP}, &out)
+	siteTenants.note(out.SiteID, out.TenantID)
 	return out, err
 }
 
@@ -179,6 +180,12 @@ func (p *kubeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if (t.Record || t.Commands.Active()) && k.nodeCommand(path) {
+		why := "a node's proxy can run commands past this resource's recording and command list; only its metrics, stats, logs and health are open"
+		s.refused(k, path, why)
+		writeKubeStatus(w, 403, why)
+		return
+	}
 	// Only the connector says who acts on the cluster.
 	r.Header.Del("Authorization")
 	for h := range r.Header {
@@ -190,6 +197,13 @@ func (p *kubeProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.upgrade(w, r, path, k)
 		return
 	}
+	if k.interactive() {
+		// Not a stream this proxy would record, so not one to pass on.
+		why := "kubectl exec and attach need a connection upgrade"
+		s.refused(k, path, why)
+		writeKubeStatus(w, 400, why)
+		return
+	}
 	s.forward(w, r, path, k)
 }
 
@@ -197,7 +211,8 @@ func isUpgrade(r *http.Request) bool {
 	if r.Header.Get("Upgrade") == "" {
 		return false
 	}
-	for _, v := range strings.Split(r.Header.Get("Connection"), ",") {
+	// Every Connection header: the proxy that forwards a plain request reads them all.
+	for _, v := range strings.Split(strings.Join(r.Header.Values("Connection"), ","), ",") {
 		if strings.EqualFold(strings.TrimSpace(v), "upgrade") {
 			return true
 		}

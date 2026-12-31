@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { workspaceInactive } from "@/lib/access/evaluate";
 import { agentTokenFrom, hashAgentToken } from "./tokens";
 
 // Who an /api/agent/v1 request is: the token's identity, if the token is live.
@@ -17,9 +18,9 @@ export async function authenticateAgent(authorization: string | null | undefined
   if (!raw) return null;
   const t = await db.apiToken.findFirst({
     where: { tokenHash: hashAgentToken(raw), revokedAt: null, expiresAt: { gt: now } },
-    select: { id: true, name: true, siteIds: true, maxMinutes: true, autoApprove: true, ratePerMinute: true, expiresAt: true, lastUsedAt: true, user: { select: { id: true, email: true, name: true, status: true } } },
+    select: { id: true, name: true, siteIds: true, maxMinutes: true, autoApprove: true, ratePerMinute: true, expiresAt: true, lastUsedAt: true, user: { select: { id: true, email: true, name: true, status: true, tenant: { select: { status: true, deletedAt: true } } } } },
   });
-  if (!t || t.user.status !== "ACTIVE") return null;
+  if (!t || t.user.status !== "ACTIVE" || workspaceInactive(t.user.tenant)) return null;
   if (!t.lastUsedAt || now.getTime() - t.lastUsedAt.getTime() > TOUCH_MS) {
     await db.apiToken.update({ where: { id: t.id }, data: { lastUsedAt: now } }).catch(() => undefined);
   }

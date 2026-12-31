@@ -118,9 +118,13 @@ describe("confirmations", () => {
     const res = await deletePOST(req("/d", { body: { confirmSlug: "acm" } }), params({ id: "t1" })) as Response;
     expect(res.status).toBe(400);
     expect(deleteTenant).not.toHaveBeenCalled();
+    expect(forceLogoutTenant).not.toHaveBeenCalled();
     const ok = await deletePOST(req("/d", { body: { confirmSlug: "acme" } }), params({ id: "t1" })) as Response;
     expect(ok.status).toBe(200);
     expect(recordPlatformAction).toHaveBeenCalledWith(expect.objectContaining({ action: "platform.tenant.delete" }));
+    // What the workspace has open is closed at the data plane, not only its rows removed.
+    expect(forceLogoutTenant).toHaveBeenCalledWith("t1");
+    expect(deleteTenant).toHaveBeenCalledWith("t1");
   });
 
   it("ending a tenant's sessions needs confirm:true", async () => {

@@ -113,6 +113,16 @@ describe.skipIf(!OWNER_URL)("internal/access/check is tenant-scoped via withTena
     expect(await resB.json()).toEqual({ allow: true, reason: "allow" });
   });
 
+  it("a suspended or deleted workspace allows nobody, though the grant stands", async () => {
+    for (const [off, on] of [[`status = 'SUSPENDED'`, `status = 'ACTIVE'`], [`"deletedAt" = now()`, `"deletedAt" = NULL`]]) {
+      await owner.$executeRawUnsafe(`UPDATE "Tenant" SET ${off} WHERE id = $1`, tenantA.id);
+      const res = await POST(checkReq({ userId: userA, siteId: siteA }));
+      expect(await res.json()).toEqual({ allow: false, reason: "workspace_inactive" });
+      await owner.$executeRawUnsafe(`UPDATE "Tenant" SET ${on} WHERE id = $1`, tenantA.id);
+    }
+    expect(await (await POST(checkReq({ userId: userA, siteId: siteA }))).json()).toEqual({ allow: true, reason: "allow" });
+  });
+
   it("does not leak a foreign tenant's user across the boundary: userA under siteB's (tenant B) scope is invisible", async () => {
     // siteId=siteB resolves the request to tenant B; userA only exists in
     // tenant A, so under tenant B's RLS scope db.user.findUnique(userA) sees

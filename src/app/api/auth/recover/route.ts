@@ -6,6 +6,7 @@ import { verifyTotp } from "@/lib/auth/totp";
 import { setRecoverToken } from "@/lib/auth/recover-token";
 import { normalizeEmail } from "@/lib/auth/email";
 import { currentTenantId } from "@/lib/tenant/context";
+import { withTenantRoute } from "@/lib/tenant/request";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { retireLocalSignIn, userLinkedNow } from "@/lib/auth/local-sign-in";
@@ -36,7 +37,7 @@ function failed(): NextResponse {
   return NextResponse.json({ error: "recover_failed" }, { status: 401 });
 }
 
-export async function POST(req: NextRequest) {
+async function handler(req: NextRequest) {
   const ip = clientIp(req.headers) ?? "unknown";
   const key = `${ip}:${new URL(req.url).pathname}`;
   if (!checkRateLimit(key, 10, 60_000)) {
@@ -95,3 +96,5 @@ export async function POST(req: NextRequest) {
   await setRecoverToken(user.id, { codeAt });
   return NextResponse.json({ ok: true });
 }
+
+export const POST = withTenantRoute(handler);
