@@ -355,8 +355,13 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 						}
 					}
 				}()
+			} else if d.Egress.Mode != "open" && !d.Egress.ReportOnly {
+				log.Printf("kasm-tunnel site=%s: refused, the connector did not take the resource's network rule: %v", siteID, e)
+				audit.Enqueue(auditEvent("DENY", "isolated_network_rule_unavailable", userID, siteID, d.NavigateUrl, r, http.StatusBadGateway, 0))
+				http.Error(w, "isolated browser unavailable", http.StatusBadGateway)
+				return
 			} else {
-				log.Printf("kasm-tunnel site=%s: no egress proxy on this connector (%v); the session runs unconfined", siteID, e)
+				log.Printf("kasm-tunnel site=%s: no egress proxy on this connector (%v)", siteID, e)
 			}
 		}
 		co, pi := clipboardToKasm(d.ClipboardMode)
@@ -403,9 +408,14 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 					defer recConn.Close()
 					resp, re := http.ReadResponse(bufio.NewReader(recConn), nil)
 					if re != nil {
+						log.Printf("kasm-tunnel site=%s: the recording did not start: %v", siteID, re)
 						return
 					}
 					defer resp.Body.Close()
+					if resp.StatusCode != http.StatusOK {
+						log.Printf("kasm-tunnel site=%s: the recording did not start: the browser host answered %d", siteID, resp.StatusCode)
+						return
+					}
 					buf := make([]byte, 65536)
 					for {
 						n, er := resp.Body.Read(buf)
@@ -467,7 +477,15 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 				}
 				log.Printf("kasm-tunnel site=%s: recording enabled key=%s", siteID, rw.key)
 			} else {
-				log.Printf("kasm-tunnel site=%s: recording dial failed err=%v", siteID, e)
+				// A session that must be recorded does not run unrecorded.
+				log.Printf("kasm-tunnel site=%s: refused, the recording could not start: %v", siteID, e)
+				if st, e := dialGuacd(sess, d.KasmControlAddr); e == nil {
+					_, _ = st.Write([]byte(buildKasmCloseRequest(d.KasmControlAddr, kasmAuth(sess), id)))
+					_ = st.Close()
+				}
+				audit.Enqueue(auditEvent("DENY", "isolated_recording_unavailable", userID, siteID, d.NavigateUrl, r, http.StatusBadGateway, 0))
+				http.Error(w, "isolated browser unavailable", http.StatusBadGateway)
+				return
 			}
 		}
 		defer func() {

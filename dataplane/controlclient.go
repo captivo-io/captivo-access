@@ -49,9 +49,9 @@ func (c *ControlClient) AuthConnector(token string) (string, error) {
 }
 
 // ReportStatus tells the control plane a connector went ONLINE/OFFLINE.
-// Best-effort: errors are swallowed since this must never block tunnel
-// teardown/setup.
-func (c *ControlClient) ReportStatus(connectorID, status, remoteAddr, version, vaultPublicKey, vaultKemKey, platform, sshCAPublicKey string) (egressPolicy, logLevel string, rec RecordingPolicy) {
+// An error must not block tunnel teardown/setup, but the answer's policy means
+// nothing then: an empty one would open every target.
+func (c *ControlClient) ReportStatus(connectorID, status, remoteAddr, version, vaultPublicKey, vaultKemKey, platform, sshCAPublicKey string) (egressPolicy, logLevel string, rec RecordingPolicy, err error) {
 	var out struct {
 		EgressPolicy           string   `json:"egressPolicy"`
 		LogLevel               string   `json:"logLevel"`
@@ -59,9 +59,9 @@ func (c *ControlClient) ReportStatus(connectorID, status, remoteAddr, version, v
 		RecordingRetentionDays int      `json:"recordingRetentionDays"`
 		PurgeRecordingKeys     []string `json:"purgeRecordingKeys"`
 	}
-	_ = c.post("/api/internal/connector/status",
+	err = c.post("/api/internal/connector/status",
 		map[string]string{"connectorId": connectorID, "status": status, "remoteAddr": remoteAddr, "version": version, "vaultPublicKey": vaultPublicKey, "vaultKemKey": vaultKemKey, "platform": platform, "sshCaPublicKey": sshCAPublicKey}, &out)
-	return out.EgressPolicy, out.LogLevel, RecordingPolicy{TenantID: out.TenantID, RetentionDays: out.RecordingRetentionDays, PurgeKeys: out.PurgeRecordingKeys}
+	return out.EgressPolicy, out.LogLevel, RecordingPolicy{TenantID: out.TenantID, RetentionDays: out.RecordingRetentionDays, PurgeKeys: out.PurgeRecordingKeys}, err
 }
 
 // RecordingPolicy is the recording half of a connector's policy, returned on
@@ -188,6 +188,7 @@ func (c *ControlClient) GatewayDescriptor(userID, siteID string) (conn GuacConn,
 	if err := c.post("/api/internal/gateway/descriptor", map[string]string{"userId": userID, "siteId": siteID}, &out); err != nil {
 		return GuacConn{}, "", nil, "", false, false, moderationRef{}, err
 	}
+	siteTenants.note(siteID, out.TenantID)
 	return GuacConn{
 		Protocol:     out.Protocol,
 		Hostname:     out.TargetHost,
@@ -246,6 +247,7 @@ func (c *ControlClient) NativeRdpTarget(userID, siteID string) (rdpTarget, error
 	if err := c.post("/api/internal/gateway/native-rdp", map[string]string{"userId": userID, "siteId": siteID}, &out); err != nil {
 		return rdpTarget{}, err
 	}
+	siteTenants.note(siteID, out.TenantID)
 	return rdpTarget{
 		Host: out.TargetHost, Port: strconv.Itoa(out.TargetPort), ConnectorID: out.ConnectorID, TenantID: out.TenantID, SiteName: out.SiteName,
 		RedirectFlags: out.RedirectFlags, Candidates: candidatesOr(out.Connectors, out.ConnectorID),
@@ -330,6 +332,7 @@ func (c *ControlClient) NativeSshTarget(userID, siteID string) (sshTarget, error
 	if err := c.post("/api/internal/gateway/native-ssh", map[string]string{"userId": userID, "siteId": siteID}, &out); err != nil {
 		return sshTarget{}, err
 	}
+	siteTenants.note(siteID, out.TenantID)
 	return sshTarget{
 		rdpTarget: rdpTarget{Host: out.TargetHost, Port: strconv.Itoa(out.TargetPort), ConnectorID: out.ConnectorID, TenantID: out.TenantID, SiteName: out.SiteName, Candidates: candidatesOr(out.Connectors, out.ConnectorID)},
 		Record:    out.Record, Keystrokes: out.Keystrokes, FileTransfer: out.FileTransfer,
@@ -376,6 +379,7 @@ func (c *ControlClient) SiteByHost(host string) (siteRoute, error) {
 		}
 		return siteRoute{}, err
 	}
+	siteTenants.note(out.SiteID, out.TenantID)
 	// A manager that predates web app file control sends no mode: nothing
 	// was controlled then, so nothing is now.
 	if out.FileTransferMode == "" {
@@ -607,6 +611,7 @@ func (t dbTarget) databaseRefusal(db string) string {
 func (c *ControlClient) DatabaseTarget(ticket, clientIP string) (dbTarget, error) {
 	var out dbTarget
 	err := c.post("/api/internal/gateway/database", map[string]string{"ticket": ticket, "clientIp": clientIP}, &out)
+	siteTenants.note(out.SiteID, out.TenantID)
 	return out, err
 }
 

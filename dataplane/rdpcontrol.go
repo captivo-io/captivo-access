@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf16"
+
+	"github.com/kurtserdar/captivo-access/tunnel"
 )
 
 // Taking over a recorded native RDP session. The client's PDUs pass through
@@ -104,15 +106,15 @@ func (c *rdpControl) relayClient(w *bufio.Writer, pdu []byte, flush bool, seen f
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.w = w
-	if isFastPathInput(pdu) {
-		c.trackUser(pdu)
+	if input, ok := clientInput(pdu); ok {
+		for _, in := range input {
+			c.trackUser(in)
+		}
 		if c.held {
 			return nil
 		}
 	}
-	if seen != nil {
-		seen(pdu)
-	}
+	seenByClient(pdu, seen)
 	if _, err := w.Write(pdu); err != nil {
 		return err
 	}
@@ -391,6 +393,30 @@ func (c *rdpControl) trackUser(pdu []byte) {
 			return
 		}
 	}
+}
+
+// clientInput returns a client PDU's input as fast-path input PDUs, however the
+// client sent it. ok with none: input that could not be read.
+func clientInput(pdu []byte) (input [][]byte, ok bool) {
+	if isFastPathInput(pdu) {
+		return [][]byte{pdu}, true
+	}
+	return tunnel.RdpSlowPathInput(pdu)
+}
+
+// seenByClient hands a client PDU to its observer; slow-path input as the
+// fast-path input it amounts to.
+func seenByClient(pdu []byte, seen func([]byte)) {
+	if seen == nil {
+		return
+	}
+	if fast, slow := tunnel.RdpSlowPathInput(pdu); slow {
+		for _, f := range fast {
+			seen(f)
+		}
+		return
+	}
+	seen(pdu)
 }
 
 // isFastPathInput: a client fast-path PDU, all of which are input.

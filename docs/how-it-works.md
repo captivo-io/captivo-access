@@ -1396,7 +1396,8 @@ flowchart LR
   path and size. Each open, read, write and extension request is judged on its
   own: with uploads only, a file opened for writing can't be read back; with
   downloads only, nothing that changes the server passes. SFTP version 3 is
-  spoken, as OpenSSH does. `scp` and `rsync` are allowed or refused as a whole.
+  spoken, as OpenSSH does. An SFTP server the client starts as a command
+  (`sftp -s`) follows the same rule. `scp` and `rsync` are allowed or refused as a whole.
 - **Refused:** port forwarding (`-L`, `-R`, `-D`), agent and X11 forwarding, since
   they can't be recorded. VS Code Remote-SSH needs port forwarding, so it works
   only on resources that aren't recorded.

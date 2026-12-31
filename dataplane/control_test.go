@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func controlPair(t *testing.T, ctrl *ControlClient) net.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { dp.Close(); conn.Close() })
-	go runControl(&Session{mux: dp}, "c1", ctrl, "", "", RecordingPolicy{})
+	go runControl(&Session{mux: dp}, "c1", ctrl, &tunnel.Policy{})
 	st, err := conn.AcceptStream()
 	if err != nil {
 		t.Fatal(err)
@@ -143,5 +144,57 @@ func TestNotifyRecDoneOnlyToConnectorsThatKnowIt(t *testing.T) {
 		}
 		dp.Close()
 		conn.Close()
+	}
+}
+
+func TestAnUnansweredStatusPushesNoPolicy(t *testing.T) {
+	a, b := net.Pipe()
+	dp, _ := yamux.Client(a, nil)
+	conn, _ := yamux.Server(b, nil)
+	defer dp.Close()
+	defer conn.Close()
+	sess := &Session{mux: dp}
+	go runControl(sess, "c1", nil, nil)
+	st, err := conn.AcceptStream()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tunnel.ReadFrame(st); err != nil { // hello
+		t.Fatal(err)
+	}
+	var asked atomic.Int32
+	go pushWhenKnown(sess, dp.CloseChan(), func() (tunnel.Policy, error) {
+		if asked.Add(1) < 3 {
+			return connectPolicy("", "", RecordingPolicy{}), errors.New("down")
+		}
+		return connectPolicy("10.0.0.0/8:*", "", RecordingPolicy{}), nil
+	}, 10*time.Millisecond)
+	_ = st.SetReadDeadline(time.Now().Add(5 * time.Second))
+	f, err := tunnel.ReadFrame(st)
+	var p tunnel.Policy
+	if err != nil || json.Unmarshal(f, &p) != nil || p.EgressAllowedTargets != "10.0.0.0/8:*" {
+		t.Fatalf("the first policy the connector got: %s %v", f, err)
+	}
+}
+
+func TestAuditEventNamesTheWorkspaceOfItsResource(t *testing.T) {
+	siteTenants.note("site-gone", "t9")
+	q := NewAuditQueue(4)
+	q.Enqueue(AuditEvent{SiteID: "site-gone"})
+	q.Enqueue(AuditEvent{SiteID: "site-never-seen"})
+	if ev := q.drain(4); ev[0].TenantID != "t9" || ev[1].TenantID != "" {
+		t.Fatalf("%+v", ev)
+	}
+}
+
+func TestAWorkspaceSignOutClosesItsWebSockets(t *testing.T) {
+	siteTenants.note("site-ws-a", "ta")
+	siteTenants.note("site-ws-b", "tb")
+	a, b := false, false
+	defer watchWebSocket(&watchedWS{userID: "agent", siteID: "site-ws-a", close: func() { a = true }})()
+	defer watchWebSocket(&watchedWS{userID: "agent", siteID: "site-ws-b", close: func() { b = true }})()
+	endWebSockets(nil, ticketSelector{TenantID: "ta"}, "session_ended")
+	if !a || b {
+		t.Fatalf("closed: its own %v, another workspace's %v", a, b)
 	}
 }

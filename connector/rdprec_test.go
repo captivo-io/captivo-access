@@ -234,3 +234,18 @@ func TestRdpGoodbye(t *testing.T) {
 		t.Fatal("a Confirm Active taken for a goodbye")
 	}
 }
+
+func TestABlockedChannelIsFoundBehindANul(t *testing.T) {
+	ci, _, _ := rdpFixtures(t)
+	gccBlocks(ci, "Duca", func(typ uint16, b []byte) {
+		if typ == csNet {
+			copy(b[8:16], "rdpdr\x00X\x00")
+		}
+	})
+	rewriteConnectInitial(ci, rdpProtoHybrid, []string{"rdpdr"})
+	gccBlocks(ci, "Duca", func(typ uint16, b []byte) {
+		if typ == csNet && strings.HasPrefix(string(b[8:16]), "rdpdr") {
+			t.Fatalf("the channel went on as %q", b[8:16])
+		}
+	})
+}

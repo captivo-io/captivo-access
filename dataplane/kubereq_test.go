@@ -95,3 +95,24 @@ func TestKubeReqText(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeProxyOpensOnlyWhatReads(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/api/v1/nodes/n1/proxy/metrics/cadvisor":      false,
+		"/api/v1/nodes/n1/proxy/stats/summary":         false,
+		"/api/v1/nodes/n1/proxy/containerLogs/web/a/c": false,
+		"/api/v1/nodes/n1/proxy/run/web/a/c":           true,
+		"/api/v1/nodes/n1/proxy/exec/web/a/c":          true,
+		"/api/v1/nodes/n1/proxy/%72un/web/a/c":         true,
+		"/api/v1/nodes/n1/proxy":                       true,
+		"/api/v1/namespaces/web/pods/a/proxy/run":      false, // the pod's own app
+		"/api/v1/nodes/n1":                             false,
+	} {
+		if got := parseKubeReq("GET", path, nil).nodeCommand(path); got != want {
+			t.Errorf("%s: %v", path, got)
+		}
+	}
+	if p := "/api/v1/nodes/n1/proxy/metrics"; !parseKubeReq("POST", p, nil).nodeCommand(p) {
+		t.Error("a POST to the kubelet was taken as reading")
+	}
+}

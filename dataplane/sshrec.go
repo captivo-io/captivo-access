@@ -630,20 +630,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 				c.deny(q, "the "+p.Name+" subsystem is not allowed on a recorded session")
 				continue
 			}
-			mode := r.target.FileTransfer
-			if mode == "" || mode == "none" {
-				r.term.marker("File transfer (SFTP) refused: off for this resource")
-				r.j.enqueue("DENY", "native_ssh_sftp_off", r.target.Host, 0)
-				c.deny(q, "file transfer is off for this resource")
-				continue
-			}
-			if !c.awaitStart("File transfer (SFTP)") {
-				continue
-			}
-			c.mu.Lock()
-			c.gate = newSftpGate(mode, c.writeUserPacket, c.transferDone, c.sftpChange)
-			c.mu.Unlock()
-			c.start(q, chanSftp, "File transfer (SFTP) started")
+			c.sftp(q)
 		case "x11-req":
 			r.refuse("X11 forwarding refused: this session is recorded")
 			c.deny(q, "")
@@ -656,10 +643,30 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 	}
 }
 
-// Commands that move files: scp in either direction, rsync's server side.
+// sftp starts a file transfer whose every packet the resource's rule decides on.
+func (c *sshRecChannel) sftp(q *ssh.Request) {
+	r := c.r
+	mode := r.target.FileTransfer
+	if mode == "" || mode == "none" {
+		r.term.marker("File transfer (SFTP) refused: off for this resource")
+		r.j.enqueue("DENY", "native_ssh_sftp_off", r.target.Host, 0)
+		c.deny(q, "file transfer is off for this resource")
+		return
+	}
+	if !c.awaitStart("File transfer (SFTP)") {
+		return
+	}
+	c.mu.Lock()
+	c.gate = newSftpGate(mode, c.writeUserPacket, c.transferDone, c.sftpChange)
+	c.mu.Unlock()
+	c.start(q, chanSftp, "File transfer (SFTP) started")
+}
+
+// Commands that move files: the SFTP server started by name (sftp -s), scp in either direction, rsync's server side.
 var (
 	scpUpload   = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*t\b`)
 	scpDownload = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*f\b`)
+	sftpServer  = regexp.MustCompile(`^\s*(?:(?:exec|command|env|sudo|doas)\s+(?:-\S+\s+(?:\w+\s+)?)*)*(?:\S*/)?(?:sftp-server|internal-sftp)(?:\s|$)`)
 	rsyncServer = regexp.MustCompile(`^\s*(?:\S*/)?rsync\s+--server\b`)
 )
 
@@ -670,6 +677,10 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 		r.term.marker("Command refused: " + why)
 		r.j.enqueue("DENY", "native_ssh_command_denied", r.target.Host, 0)
 		c.deny(q, "Captivo Access: command refused ("+why+")")
+		return
+	}
+	if sftpServer.MatchString(command) {
+		c.sftp(q)
 		return
 	}
 	if !c.awaitStart("Command") {

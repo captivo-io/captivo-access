@@ -113,3 +113,36 @@ func TestRdpControlHandsInputOver(t *testing.T) {
 		t.Fatalf("typed %+v", typed)
 	}
 }
+
+// slowKey is one key press as a slow-path Input PDU (tunnel.RdpSlowPathInput).
+func slowKey(sc byte) []byte {
+	ev := []byte{0, 0, 0, 0, 4, 0, 0, 0, sc, 0, 0, 0}
+	share := append([]byte{34, 0, 0x17, 0, 0xEA, 3, 1, 0, 1, 0, 0, 1, 34, 0, 28, 0, 0, 0, 1, 0, 0, 0}, ev...)
+	return append([]byte{3, 0, 0, byte(14 + len(share)), 2, 0xF0, 0x80, 25 << 2, 0, 6, 0x03, 0xEB, 0x70, byte(len(share))}, share...)
+}
+
+func TestSlowPathInputIsHeldAndSeenLikeTheRest(t *testing.T) {
+	var sent bytes.Buffer
+	w := bufio.NewWriter(&sent)
+	c := newRdpControl(time.Now(), nil, nil)
+	var seen [][]byte
+	see := func(p []byte) { seen = append(seen, p) }
+
+	_ = c.relayClient(w, slowKey(0x2A), true, see)
+	if !bytes.Equal(sent.Bytes(), slowKey(0x2A)) {
+		t.Fatal("the user's slow-path input did not go on as it was")
+	}
+	if len(seen) != 1 || !isFastPathInput(seen[0]) || !c.userKeys[0x2A] {
+		t.Fatalf("the typed-text log saw %x, held %v", seen, c.userKeys)
+	}
+	sent.Reset()
+	c.setHeld(true)
+	if ev := events(t, sent.Bytes()); len(ev) != 1 || !bytes.Equal(ev[0], fpScancode(0x2A, false)) {
+		t.Fatalf("released %x", ev)
+	}
+	sent.Reset()
+	_ = c.relayClient(w, slowKey(0x1E), true, see)
+	if sent.Len() != 0 || len(seen) != 1 {
+		t.Fatal("the user typed through slow-path input while an admin held control")
+	}
+}

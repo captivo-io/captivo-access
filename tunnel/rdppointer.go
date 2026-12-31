@@ -10,8 +10,16 @@ import "encoding/binary"
 // record of the dump: PointerRecord. Nothing else of the input goes with it.
 
 // RdpFastPathPointer returns the last absolute pointer position in a client
-// fast-path input PDU.
+// input PDU (fast-path, or a slow-path one read as such).
 func RdpFastPathPointer(pdu []byte) (x, y uint16, ok bool) {
+	if fast, slow := RdpSlowPathInput(pdu); slow {
+		for _, f := range fast {
+			if fx, fy, fok := RdpFastPathPointer(f); fok {
+				x, y, ok = fx, fy, true
+			}
+		}
+		return x, y, ok
+	}
 	if len(pdu) < 2 || pdu[0]&0x03 != 0 || pdu[0]&0x80 != 0 {
 		return 0, 0, false // not fast-path input, or RDP-encrypted
 	}

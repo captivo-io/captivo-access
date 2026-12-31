@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
 )
@@ -10,7 +11,7 @@ import (
 // hello, and stores each telemetry frame the connector reports. Returns when the
 // stream (or session) dies. Safe against old connectors: they don't understand the
 // control kind, the stream errors out, and telemetry simply stays nil.
-func runControl(sess *Session, connectorID string, ctrl *ControlClient, initialPolicy, initialLogLevel string, rec RecordingPolicy) {
+func runControl(sess *Session, connectorID string, ctrl *ControlClient, initial *tunnel.Policy) {
 	if sess == nil || sess.mux == nil {
 		return
 	}
@@ -27,14 +28,10 @@ func runControl(sess *Session, connectorID string, ctrl *ControlClient, initialP
 	// Push the connector's saved policy on connect, INCLUDING the recording half
 	// (retention window + any erasures it still owes) so a reconnecting connector
 	// resumes sweeping and completes pending deletions without waiting for an
-	// unrelated policy change.
-	_ = sess.PushPolicy(tunnel.Policy{
-		EgressAllowedTargets:   initialPolicy,
-		LogLevel:               initialLogLevel,
-		TenantID:               rec.TenantID,
-		RecordingRetentionDays: rec.RetentionDays,
-		PurgeRecordingKeys:     rec.PurgeKeys,
-	})
+	// unrelated policy change. nil: not known yet (pushWhenKnown).
+	if initial != nil {
+		_ = sess.PushPolicy(*initial)
+	}
 	for {
 		b, err := tunnel.ReadFrame(st)
 		if err != nil {
@@ -79,6 +76,43 @@ func runControl(sess *Session, connectorID string, ctrl *ControlClient, initialP
 		var t tunnel.Telemetry
 		if json.Unmarshal(b, &t) == nil {
 			sess.SetTelemetry(&t)
+		}
+	}
+}
+
+func connectPolicy(egress, logLevel string, rec RecordingPolicy) tunnel.Policy {
+	return tunnel.Policy{
+		EgressAllowedTargets:   egress,
+		LogLevel:               logLevel,
+		TenantID:               rec.TenantID,
+		RecordingRetentionDays: rec.RetentionDays,
+		PurgeRecordingKeys:     rec.PurgeKeys,
+	}
+}
+
+const statusRetryEvery = 5 * time.Second
+
+// pushWhenKnown asks for a connector's policy until the control plane answers,
+// and pushes it. It ends with the connector's connection.
+func pushWhenKnown(sess *Session, closed <-chan struct{}, ask func() (tunnel.Policy, error), every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	var known *tunnel.Policy
+	for {
+		select {
+		case <-closed:
+			return
+		case <-t.C:
+		}
+		if known == nil {
+			p, err := ask()
+			if err != nil {
+				continue
+			}
+			known = &p
+		}
+		if sess.PushPolicy(*known) == nil {
+			return
 		}
 	}
 }

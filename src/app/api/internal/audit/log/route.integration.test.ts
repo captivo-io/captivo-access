@@ -118,6 +118,18 @@ describe.skipIf(!OWNER_URL)("internal/audit/log groups a batch by per-event tena
     expect(total[0].count).toBe(BigInt(0));
   });
 
+  it("a session on a deleted resource is logged in its own workspace, never in the one its target is named after", async () => {
+    const gone = { siteId: "deleted-site", method: "GET", status: 200, decision: "ALLOW" };
+    const [{ hostname }] = await owner.$queryRawUnsafe<{ hostname: string }[]>(`SELECT hostname FROM "Site" WHERE id = $1`, siteB);
+    const res = await POST(logReq([
+      { ...gone, tenantId: tenantA.id, host: hostname, path: "/gone/a" },
+      { ...gone, host: hostname, path: "/gone/unknown" }, // from a data plane that names no workspace
+    ]));
+    expect(await res.json()).toEqual({ inserted: 1, dropped: 1, failed: [] });
+    const rows = await owner.$queryRawUnsafe<{ tenantId: string; path: string }[]>(`SELECT "tenantId", path FROM "AuditEvent" WHERE path LIKE '/gone/%'`);
+    expect(rows).toEqual([{ tenantId: tenantA.id, path: "/gone/a" }]);
+  });
+
   it("an unauthenticated POST is 403 and never resolves or appends anything", async () => {
     const res = await POST(logReq([{ siteId: siteA, path: "/should-not-land" }], { "x-dataplane-secret": "wrong" }));
     expect(res.status).toBe(403);

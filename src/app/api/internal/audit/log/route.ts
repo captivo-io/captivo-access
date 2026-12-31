@@ -32,11 +32,18 @@ function sendTicketNotes(tenantId: string | null): void {
 // event resolves its own tenant and the batch is grouped + appended per group,
 // since the per-tenant audit chain (appendAuditEvents keys on
 // currentTenantId()) requires each event to land under its own tenant.
-async function resolveEventTenant(e: AuditInput): Promise<string | null> {
+//
+// An event of a resource deleted meanwhile (its sessions end after it) goes to
+// the workspace the data plane saw the resource in. Its host never decides:
+// that is the resource's target, which its admin typed and which may be another
+// workspace's host name.
+async function resolveEventTenant(e: LogEvent): Promise<string | null> {
   // NUL is refused by PostgreSQL; neither an id nor a host has one.
-  if (e.siteId && !e.siteId.includes("\0")) {
+  if (e.siteId) {
+    if (e.siteId.includes("\0")) return null;
     const tid = await resolveTenantBySite(e.siteId);
     if (tid) return tid;
+    return e.tenantId && !e.tenantId.includes("\0") ? e.tenantId : null;
   }
   if (e.host && !e.host.includes("\0")) return resolveTenantByHostname(e.host);
   return null;
@@ -46,7 +53,8 @@ async function resolveEventTenant(e: AuditInput): Promise<string | null> {
 // plane's client gives up at 10 s, and what it does not hear about it sends again.
 const TRY_FOR_MS = 6_000;
 
-type Indexed = { i: number; e: AuditInput };
+type LogEvent = AuditInput & { tenantId?: string };
+type Indexed = { i: number; e: LogEvent };
 
 /**
  * Appends a group; when that fails, its halves, down to the event that cannot
@@ -76,7 +84,7 @@ async function appendOrSplit(group: Indexed[], append: (events: AuditInput[]) =>
 }
 
 async function handler(req: NextRequest) {
-  const body = (await req.json().catch(() => null)) as { events?: AuditInput[] } | null;
+  const body = (await req.json().catch(() => null)) as { events?: LogEvent[] } | null;
   // Not JSON is not "no events": the sender keeps its batch.
   if (!body) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
   const events = Array.isArray(body.events) ? body.events : [];

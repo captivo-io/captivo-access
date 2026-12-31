@@ -38,6 +38,9 @@ type AuditEvent struct {
 	Reason    string    `json:"reason,omitempty"`
 	ClientIP  string    `json:"clientIp,omitempty"`
 	UserAgent string    `json:"userAgent,omitempty"`
+	// The workspace the resource belongs to, when known: a session can end after
+	// its resource was deleted, and the control plane then can't look it up.
+	TenantID string `json:"tenantId,omitempty"`
 
 	tries int // times the control plane refused this one event
 }
@@ -66,6 +69,9 @@ func NewAuditQueue(capacity int) *AuditQueue {
 // Enqueue appends ev, dropping the oldest queued event first if the queue
 // is already at capacity.
 func (q *AuditQueue) Enqueue(ev AuditEvent) {
+	if ev.TenantID == "" {
+		ev.TenantID = siteTenants.of(ev.SiteID)
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if len(q.buf) >= q.cap {

@@ -24,7 +24,7 @@ func hostPair(t *testing.T) (*Session, net.Conn) {
 	}
 	t.Cleanup(func() { dp.Close(); conn.Close() })
 	sess := &Session{mux: dp}
-	go runControl(sess, "c1", nil, "", "", RecordingPolicy{})
+	go runControl(sess, "c1", nil, &tunnel.Policy{})
 	st, err := conn.AcceptStream()
 	if err != nil {
 		t.Fatal(err)

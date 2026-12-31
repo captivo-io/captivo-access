@@ -614,6 +614,10 @@ func iisRedirected(b []byte) bool {
 	}
 }
 
+// usageXMLDepth is far past IIS' own nesting; up() walks the open elements, so
+// a file nested without end would take the connector's time without end.
+const usageXMLDepth = 64
+
 func parseIIS(b []byte) ([]foundUse, error) {
 	d := winXML(b)
 	var stack []xml.StartElement
@@ -664,6 +668,9 @@ func parseIIS(b []byte) ([]foundUse, error) {
 					where = "All sites"
 				}
 				out = append(out, foundUse{kind: "iis_anonymous", name: where, account: user})
+			}
+			if len(stack) >= usageXMLDepth {
+				return nil, errors.New("the IIS configuration file is not understood")
 			}
 			stack = append(stack, e.Copy())
 		}

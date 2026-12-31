@@ -199,3 +199,11 @@ func TestWindowsUsageE2E(t *testing.T) {
 		t.Fatal(r.Error)
 	}
 }
+
+func TestParseIISStopsAtADeepFile(t *testing.T) {
+	deep := strings.Repeat("<a>", 200_000)
+	start := time.Now()
+	if _, err := parseIIS([]byte(deep)); err == nil || time.Since(start) > time.Second {
+		t.Fatalf("%v after %s", err, time.Since(start))
+	}
+}

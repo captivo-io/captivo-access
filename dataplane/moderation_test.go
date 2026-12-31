@@ -126,3 +126,21 @@ func TestAnEndedSessionsTimerLeavesTheNextOneAlone(t *testing.T) {
 		t.Fatal("a session that had already ended noted a moderator_left end")
 	}
 }
+
+func TestNobodyControlsTheirOwnModeratedSession(t *testing.T) {
+	_, ls, _ := moderatedSession(t, time.Hour)
+	if err := ls.setControlAs("vendor", adminWho, true); err != errOwnModerated {
+		t.Fatalf("the user took control of their own session: %v", err)
+	}
+	if err := ls.setControlAs("guest:g1", "Ada (guest)", false); err != nil {
+		t.Fatal(err)
+	}
+	if ls.viewerInputAllowed("guest:g1") {
+		t.Fatal("a guest typed before the moderator watched")
+	}
+	_, done := ls.watch(context.Background(), watcher{id: "admin1"})
+	defer done()
+	if !ls.viewerInputAllowed("guest:g1") {
+		t.Fatal("a guest's input paused while the moderator watches")
+	}
+}

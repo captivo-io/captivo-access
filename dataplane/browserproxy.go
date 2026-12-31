@@ -441,6 +441,11 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// otherwise its files are noted on the way through for the audit log.
 	var reqBody io.Reader = r.Body
 	var uploads func() []webFile
+	if !allowUpload && oddMultipart(r) {
+		p.audit.Enqueue(webTransferEvent(true, false, webFile{name: "(unreadable form data)"}, userID, siteID, host, r))
+		errorPage(w, r, http.StatusForbidden, "Upload not allowed", "File uploads are turned off for this application.", "Contact your administrator if you need to send files.")
+		return
+	}
 	if boundary, ok := multipartBoundary(r); ok {
 		if !allowUpload {
 			fwd, f := screenUpload(r.Body, boundary)
