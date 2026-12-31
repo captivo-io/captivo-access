@@ -50,6 +50,7 @@ describe.skipIf(!OWNER_URL)("account discovery", () => {
   let route: typeof import("@/app/api/admin/sites/[id]/discovery/route");
   let fakeDataplane: Server;
   const asked: Record<string, unknown>[] = [];
+  let usageAnswer: Record<string, unknown> = {};
 
   const post = (body: Record<string, unknown>, id = site) => route.POST(new Request(`http://x/api/admin/sites/${id}/discovery`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }) as unknown as NextRequest, { params: Promise.resolve({ id }) });
 
@@ -70,6 +71,7 @@ describe.skipIf(!OWNER_URL)("account discovery", () => {
       if (rq.headers["x-dataplane-secret"] !== DP_SECRET || rq.url !== "/vault-rotate") return void res.writeHead(404).end();
       const { request } = JSON.parse(raw) as { request: Record<string, unknown> };
       asked.push(request);
+      if (request.op === "usage") return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(usageAnswer));
       const accounts = request.method === "mongodb"
         ? [{ name: "app@shop", uid: 0, shell: "", home: "", login: true, passAgeDays: -1 }, { name: "ops", uid: 0, shell: "", home: "", login: true, admin: true, passAgeDays: -1 }]
         : ACCOUNTS;
@@ -224,6 +226,34 @@ describe.skipIf(!OWNER_URL)("account discovery", () => {
     const again = await (await post({ action: "scan" }, mongoSite)).json();
     expect(again.accounts.find((a: { name: string }) => a.name === "app@shop").managedBy).not.toBeNull();
     expect(again.accounts.find((a: { name: string }) => a.name === "ops").managedBy).not.toBeNull();
+  });
+
+  it("looks up what on a Windows server uses a saved password, through the administrator account only", async () => {
+    const usage = await import("@/app/api/admin/sites/[id]/usage/route");
+    const look = (id: string) => usage.POST(new Request(`http://x/api/admin/sites/${id}/usage`, { method: "POST" }) as unknown as NextRequest, { params: Promise.resolve({ id }) });
+    expect((await look("nope")).status).toBe(404);
+    expect((await look(site)).status).toBe(400); // a Linux server
+    const old = await look(winSite); // the connector is on 2.78.0
+    expect([old.status, (await old.json()).error]).toEqual([409, "usage_waiting"]);
+
+    await owner.$executeRawUnsafe(`UPDATE "Connector" SET version='2.116.0' WHERE id=$1`, conn);
+    asked.length = 0;
+    usageAnswer = { outcome: "ok", uses: [{ kind: "service", name: "Backup", label: "Nightly backup", state: "running", account: "FS01\\alice", mine: true, command: "x" }], unread: ["IIS: could not be read"] };
+    const res = await look(winSite);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ uses: [{ kind: "service", name: "Backup", label: "Nightly backup", state: "running", account: "FS01\\alice", mine: true }], unread: ["IIS: could not be read"], account: "alice", host: "10.0.0.9" });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ op: "usage", method: "windows", host: "10.0.0.9", port: "3389", username: "alice", reconcile: { host: "10.0.0.9", port: "3389", username: "Administrator", secretKey: false } });
+    expect(asked[0]).not.toHaveProperty("current"); // the resource's own password stays out of it
+    const audit = await owner.adminAuditEvent.findFirst({ where: { action: "resource.usage_scan", targetId: winSite } });
+    expect(audit?.summary).toBe('Looked up what on 10.0.0.9 uses a saved account password from "File server" (1 for alice, 1 in all)');
+
+    usageAnswer = { error: "the administrator account could not sign in" };
+    const bad = await look(winSite);
+    expect([bad.status, (await bad.json()).detail]).toEqual([502, "the administrator account could not sign in"]);
+
+    await owner.$executeRawUnsafe(`UPDATE "VaultCredential" SET "reconcileUsername"=NULL, "reconcileSeals"=NULL WHERE id=$1`, `divw-${suffix}`);
+    expect((await (await look(winSite)).json()).error).toBe("usage_needs_account");
   });
 
   it("asks for one to twenty accounts", async () => {
