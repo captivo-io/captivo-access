@@ -192,8 +192,8 @@ func (f *rfbViewFilter) begin() (bool, error) {
 
 // relayKasmView joins a viewer's websocket to the session's display, its input
 // passing the filter.
-func relayKasmView(ls *liveSession, viewerUserID, addr string, dial func() (net.Conn, error), w http.ResponseWriter, r *http.Request) {
-	ctx, done := ls.watch(r.Context(), watcher{id: viewerUserID})
+func relayKasmView(ls *liveSession, viewer watcher, addr string, dial func() (net.Conn, error), w http.ResponseWriter, r *http.Request) {
+	ctx, done := ls.watch(r.Context(), viewer)
 	defer done()
 	var protocols []string
 	if strings.Contains(r.Header.Get("Sec-Websocket-Protocol"), "binary") {
@@ -225,7 +225,7 @@ func relayKasmView(ls *liveSession, viewerUserID, addr string, dial func() (net.
 	errc := make(chan error, 2)
 	go func() { errc <- copyWebsocket(ctx, c, up) }()
 	go func() {
-		f := &rfbViewFilter{mayAct: func() bool { return ls.viewerInputAllowed(viewerUserID) }}
+		f := &rfbViewFilter{mayAct: func() bool { return ls.viewerInputAllowed(viewer.id) }}
 		for {
 			_, b, err := c.Read(ctx)
 			if err != nil {

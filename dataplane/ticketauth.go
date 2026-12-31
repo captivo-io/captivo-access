@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +40,7 @@ const (
 	ticketSignedOut     = "signed_out"
 	ticketSessionEnded  = "session_ended"
 	ticketUserDisabled  = "user_disabled"
+	resourceRemoved     = "resource_removed"
 	ticketExpired       = "expired"
 	ticketUnknown       = "unknown"
 	ticketCheckFailed   = "check_failed" // the manager could not answer; nothing remembered
@@ -47,7 +49,7 @@ const (
 )
 
 func isRevokeReason(r string) bool {
-	return r == ticketSignedOut || r == ticketSessionEnded || r == ticketUserDisabled
+	return r == ticketSignedOut || r == ticketSessionEnded || r == ticketUserDisabled || r == resourceRemoved
 }
 
 // issuedTicket is one ticket the manager registered: an SSH command's jump
@@ -176,7 +178,7 @@ func (t *ticketStore) takeConnsLocked(k string) []func() {
 	return out
 }
 
-// ticketSelector is what a revocation names: a user, some sign-ins, or a whole
+// ticketSelector is what a revocation names: a user, some sign-ins, some resources (deleted ones), or a whole
 // workspace (a platform operator ending all its sessions). Empty matches nothing.
 //
 // TokenHashes names console sign-ins by the SHA-256 (hex) of their token, as
@@ -188,11 +190,12 @@ type ticketSelector struct {
 	UserIDs     []string `json:"userIds"`
 	SignInIDs   []string `json:"signInIds"`
 	TokenHashes []string `json:"tokenHashes"`
+	SiteIDs     []string `json:"siteIds"`
 	TenantID    string   `json:"tenantId"`
 }
 
 func (s ticketSelector) empty() bool {
-	return len(s.UserIDs) == 0 && len(s.SignInIDs) == 0 && len(s.TokenHashes) == 0 && s.TenantID == ""
+	return len(s.UserIDs) == 0 && len(s.SignInIDs) == 0 && len(s.TokenHashes) == 0 && len(s.SiteIDs) == 0 && s.TenantID == ""
 }
 
 // tokenHash is the manager's Session.tokenHash for a console token.
@@ -215,7 +218,14 @@ func (s ticketSelector) namesToken(token string) bool {
 	return false
 }
 
+func (s ticketSelector) namesSite(siteID string) bool {
+	return siteID != "" && slices.Contains(s.SiteIDs, siteID)
+}
+
 func (s ticketSelector) matches(tk issuedTicket) bool {
+	if s.namesSite(tk.SiteID) {
+		return true
+	}
 	if s.TenantID != "" && tk.TenantID == s.TenantID {
 		return true
 	}
@@ -385,6 +395,7 @@ func serveTicketRevoke(store *ticketStore, hub *SessionHub, audit *AuditQueue, s
 		sessions += endNativeSessions(hub, audit, body.ticketSelector, body.Reason)
 		sessions += endBrowserSessions(hub, audit, body.ticketSelector, body.Reason)
 		sessions += endWebSockets(audit, body.ticketSelector, body.Reason)
+		hub.endViews(body.ticketSelector)
 		if tickets > 0 || sessions > 0 {
 			log.Printf("tickets: revoked %d ticket(s), ended %d session(s): %s", tickets, sessions, body.Reason)
 		}

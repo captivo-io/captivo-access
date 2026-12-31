@@ -21,6 +21,8 @@ export function sessionEndMessage(reason: string): string {
       return "You are connecting from a network that is not allowed for this resource.";
     case "moderator_left":
       return "The session ended because no moderator was watching it.";
+    case "resource_removed":
+      return "This resource was deleted.";
     case "signed_out":
       return "You were signed out: your sign-in expired or was ended.";
     case "ended_by_admin":

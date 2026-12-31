@@ -118,7 +118,7 @@ func serveRdpView(ls *liveSession, s *Session, watchID string, v watcher, w http
 		}
 	case <-ctx.Done():
 		// A guest an admin removed, or whose invite ran out.
-		log.Printf("rdp-view session=%s viewer=%s: view closed: the invite ended", ls.id, viewerUserID)
-		_ = c.Close(websocket.StatusPolicyViolation, "the invite ended")
+		log.Printf("rdp-view session=%s viewer=%s: view closed: may no longer watch", ls.id, viewerUserID)
+		_ = c.Close(websocket.StatusPolicyViolation, "you may no longer watch this session")
 	}
 }

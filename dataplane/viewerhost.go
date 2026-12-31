@@ -423,7 +423,7 @@ func serveViewerKasm(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	return func(w http.ResponseWriter, r *http.Request, p *viewerPage) {
 		at := kasmMount{prefix: "/v/" + p.id + "/c", framedBy: "'self' " + p.Console}
 		if p.Watch != "" {
-			relayKasmWatch(hub, ctrl, reg, p.UserID, p.Watch, at, w, r)
+			relayKasmWatch(hub, ctrl, reg, watcher{id: p.UserID, token: p.Token}, p.Watch, at, w, r)
 			return
 		}
 		d, ok := kasmDescriptor(ctrl, p.UserID, p.SiteID)

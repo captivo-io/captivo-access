@@ -13,13 +13,16 @@ import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
  * hold the sign-in's token, not its row id, so a sign-in is also named by its
  * Session.tokenHash. A user named by id ends theirs too.
  *
+ * Deleting a resource names it here too: its live sessions are not listed in the
+ * console any more, so nobody could end them there.
+ *
  * Best effort: a sign-out never fails because the data plane is away. It does
  * not need to be told to be safe -- it checks a ticket's sign-in when the
  * ticket is used and every open session's every minute -- this only makes the
  * end immediate and lets the refusal say why.
  */
 
-export type TicketRevokeReason = "signed_out" | "session_ended" | "user_disabled";
+export type TicketRevokeReason = "signed_out" | "session_ended" | "user_disabled" | "resource_removed";
 
 export type TicketSelector = {
   /** Every ticket of these users. */
@@ -28,6 +31,8 @@ export type TicketSelector = {
   signInIds?: string[];
   /** The same console sign-ins by Session.tokenHash (sha256 hex of the token, never the token). */
   tokenHashes?: string[];
+  /** Every ticket and open session of these resources, which were deleted. */
+  siteIds?: string[];
   /** Every ticket of a workspace. */
   tenantId?: string;
 };
@@ -40,10 +45,11 @@ export async function revokeTickets(sel: TicketSelector, reason: TicketRevokeRea
     userIds: (sel.userIds ?? []).filter(Boolean),
     signInIds: (sel.signInIds ?? []).filter(Boolean),
     ...(sel.tokenHashes?.filter(Boolean).length ? { tokenHashes: sel.tokenHashes.filter(Boolean) } : {}),
+    ...(sel.siteIds?.length ? { siteIds: sel.siteIds } : {}),
     tenantId: sel.tenantId ?? "",
     reason,
   };
-  if (!secret || (!body.userIds.length && !body.signInIds.length && !body.tokenHashes?.length && !body.tenantId)) return;
+  if (!secret || (!body.userIds.length && !body.signInIds.length && !body.tokenHashes?.length && !body.siteIds?.length && !body.tenantId)) return;
   const base = process.env.DATAPLANE_URL || "http://access-dataplane:3102";
   try {
     const res = await fetchWithTimeout(`${base}/tickets/revoke`, {

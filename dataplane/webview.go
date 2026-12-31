@@ -26,7 +26,7 @@ func serveWebView(live *WebLiveHub, ctrl viewAuthorizer, w http.ResponseWriter, 
 		http.Error(w, "missing key", http.StatusBadRequest)
 		return
 	}
-	_, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
+	token, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || viewerUserID == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -67,12 +67,19 @@ func serveWebView(live *WebLiveHub, ctrl viewAuthorizer, w http.ResponseWriter, 
 	}
 	idle := time.NewTicker(30 * time.Second)
 	defer idle.Stop()
+	check := time.NewTicker(recheckInterval)
+	defer check.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case events := <-ch:
 			if send(events) != nil {
+				return
+			}
+		case <-check.C:
+			if !mayStillWatch(ctrl, viewerUserID, siteID, token) {
+				_ = c.Close(websocket.StatusPolicyViolation, "you may no longer watch this session")
 				return
 			}
 		case <-idle.C:

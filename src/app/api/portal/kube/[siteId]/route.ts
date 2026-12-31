@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/current-user";
-import { currentSessionToken } from "@/lib/auth/session";
-import { SUPPORT_COOKIE } from "@/lib/support/session";
-import { sha256 } from "@/lib/auth/tokens";
+import { consoleSignIn } from "@/lib/gateway/ticket-sign-in";
 import { issueKubeTicket } from "@/lib/kubernetes/issue";
 import { withTenantRoute } from "@/lib/tenant/request";
 
@@ -16,9 +13,9 @@ export const dynamic = "force-dynamic";
 export const POST = withTenantRoute(async (req: Request, ctx: { params: Promise<{ siteId: string }> }) => {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const c = await cookies();
-  const token = c.get(SUPPORT_COOKIE)?.value || (await currentSessionToken()) || "";
-  const session = token ? await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { id: true, expiresAt: true } }) : null;
+  // This user's own sign-in, not whatever another cookie names.
+  const signIn = await consoleSignIn(user.id);
+  const session = signIn && "sessionId" in signIn ? await db.session.findUnique({ where: { id: signIn.sessionId }, select: { id: true, expiresAt: true } }) : null;
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { siteId } = await ctx.params;
   const r = await issueKubeTicket(user, session, siteId, req);

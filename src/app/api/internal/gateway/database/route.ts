@@ -6,6 +6,7 @@ import { resolvedVendorIpAllowlist } from "@/lib/settings/platform";
 import { ipAllowed } from "@/lib/net/cidr";
 import { databaseTarget } from "@/lib/database/target";
 import { dbTicketHash } from "@/lib/database/ticket";
+import { ticketSignInHolds } from "@/lib/auth/session";
 import { requireDataplaneSecret, resolveTenantByDbTicket, withTenantFrom } from "@/lib/tenant/internal";
 
 export const runtime = "nodejs";
@@ -30,9 +31,9 @@ async function handler(req: NextRequest) {
   const now = new Date();
   const row = await db.dbTicket.findUnique({
     where: { codeHash: dbTicketHash(ticket) },
-    select: { id: true, userId: true, siteId: true, sessionId: true, expiresAt: true, lastUsedAt: true, session: { select: { expiresAt: true } } },
+    select: { id: true, userId: true, siteId: true, sessionId: true, expiresAt: true, lastUsedAt: true },
   });
-  if (!row || row.expiresAt <= now || row.session.expiresAt <= now) return NextResponse.json({ error: "unknown_ticket" }, { status: 404 });
+  if (!row || row.expiresAt <= now || !(await ticketSignInHolds(row.sessionId))) return NextResponse.json({ error: "unknown_ticket" }, { status: 404 });
 
   const allowlist = await resolvedVendorIpAllowlist();
   if (allowlist && !ipAllowed(allowlist, clientIp)) return NextResponse.json({ error: "forbidden", reason: "ip_not_allowed" }, { status: 403 });

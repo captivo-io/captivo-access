@@ -102,6 +102,7 @@ type watcher struct {
 	name  string // a guest's name, as the user and the feed are told it
 	guest bool
 	until time.Time // a guest's invite ends here; zero for an admin
+	token string    // an admin's console sign-in, checked again while they watch (recheckViews)
 }
 
 // who names the watcher to the user: admins stay anonymous, a guest does not.
