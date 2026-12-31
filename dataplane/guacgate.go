@@ -80,6 +80,26 @@ func (k *guacCmdGate) modifier(keysym int, down bool) bool {
 	return true
 }
 
+// sendsSequence: cursor and editing keys, F keys and Tab, whose bytes depend on the modifiers.
+func sendsSequence(keysym int) bool {
+	switch {
+	case keysym >= 0xff50 && keysym <= 0xff57, keysym >= 0xff95 && keysym <= 0xff9c, // Home..End, and on the number pad
+		keysym >= 0xffbe && keysym <= 0xffc9, keysym >= 0xff91 && keysym <= 0xff94, // F keys
+		keysym == 0xff63, keysym == 0xff9e, keysym == 0xffff, keysym == 0xff9f, // Insert, Delete
+		keysym == 0xff09, keysym == 0xff89: // Tab
+		return true
+	}
+	return false
+}
+
+// unknown: a key whose effect on the shell's line cannot be told.
+func (k *guacCmdGate) unknown() {
+	if !k.g.alt.on {
+		k.g.esc = 0
+		k.g.lost()
+	}
+}
+
 // press is what guacd sends to the shell for a key-down, nil for nothing. paste: it would paste.
 func (k *guacCmdGate) press(keysym int) (b []byte, paste bool) {
 	switch {
@@ -88,6 +108,12 @@ func (k *guacCmdGate) press(keysym int) (b []byte, paste bool) {
 	case (keysym == 'C' && k.ctrl) || (keysym == 'c' && k.meta):
 		return nil, false
 	case k.shift && (keysym == 0xff55 || keysym == 0xff56): // scrolls the terminal
+		return nil, false
+	}
+	if (k.ctrl || k.alt || k.shift) && sendsSequence(keysym) {
+		// As an xterm guacd sends these with the modifier in the sequence (guacd/xterm-keys.patch), as a
+		// Linux console it does not. Either way the cursor may be anywhere in the line now.
+		k.unknown()
 		return nil, false
 	}
 	if k.alt {
@@ -118,9 +144,7 @@ func (k *guacCmdGate) press(keysym int) (b []byte, paste bool) {
 		return append(b, byte(keysym-0xff80)), false
 	case keysym >= 0xffbe && keysym <= 0xffc9, keysym >= 0xff91 && keysym <= 0xff94:
 		// F keys. What a shell makes of them is its own affair: the line can no longer be told.
-		if !k.g.alt.on {
-			k.g.lost()
-		}
+		k.unknown()
 		return b, false
 	}
 	return append(b, ksSequence[keysym]...), false

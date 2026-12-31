@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // type feeds the keys to the gate and returns what is forwarded and what was refused.
@@ -135,5 +136,119 @@ func TestCheckArgvMatchesWordsAsTheyAre(t *testing.T) {
 		if ok, why := a.CheckArgv(c.argv); ok != c.ok {
 			t.Errorf("allow %v: got %v (%s)", c.argv, ok, why)
 		}
+	}
+}
+
+// A password typed at sudo's question is no command: it goes through and is never told to anyone.
+func TestGateLeavesAPasswordAlone(t *testing.T) {
+	ask := func(prompt string) (*cmdGate, *time.Time) {
+		g, now := newCmdGate(allow("sudo", "ls")), time.Now()
+		g.now = func() time.Time { return now }
+		g.shown([]byte("\x1b[?2004h$ "))
+		if _, refused := typeKeys(g, "sudo ls\r"); len(refused) != 0 {
+			t.Fatal(refused)
+		}
+		g.shown([]byte("sudo ls\r\n\x1b[?2004l\r" + prompt))
+		return g, &now
+	}
+	g, now := ask("[sudo] password for ada: ")
+	typeKeys(g, "hunter2")
+	*now = now.Add(time.Second)
+	if fwd, refused := typeKeys(g, "\r"); fwd != "\r" || len(refused) != 0 {
+		t.Errorf("a password: %q %v", fwd, refused)
+	}
+	if _, refused := typeKeys(g, "rm x\r"); len(refused) != 1 {
+		t.Error("the line after it went unchecked")
+	}
+	// sudo may show a star for each key.
+	g, now = ask("Password: ")
+	typeKeys(g, "hun")
+	g.shown([]byte("***"))
+	*now = now.Add(time.Second)
+	if _, refused := typeKeys(g, "\r"); len(refused) != 0 {
+		t.Errorf("a password shown as stars: %v", refused)
+	}
+	// What is shown as it is typed is not a password, nor is what came with its Enter.
+	g, now = ask("password: ")
+	typeKeys(g, "rm x #password:")
+	g.shown([]byte("rm x #password:"))
+	*now = now.Add(time.Second)
+	if _, refused := typeKeys(g, "\r"); len(refused) != 1 {
+		t.Error("a command shown after a false question ran")
+	}
+	g, _ = ask("password: ")
+	_, refused := typeKeys(g, "hunter2\r")
+	if len(refused) != 1 || strings.Contains(refused[0], "hunter2") {
+		t.Errorf("at once: %v", refused)
+	}
+	// No refusal of an allow list repeats what was typed.
+	for _, line := range []string{"hunter2\r", "hunt=er2\r", "$hunter2\r", "sudo -hunter2\r", "ls; hunter2\r"} {
+		if _, refused := typeKeys(newCmdGate(allow("ls")), line); len(refused) != 1 || strings.Contains(refused[0], "unter2") || strings.Contains(refused[0], "er2") {
+			t.Errorf("%q: %v", line, refused)
+		}
+	}
+}
+
+func TestGateKeysAProgramMayHaveRead(t *testing.T) {
+	const on, off = "\x1b[?2004h", "\x1b[?2004l"
+	// "ls " went to a pager; the shell got "rm x".
+	for name, p := range map[string]*CommandPolicy{"allow": allow("ls"), "deny": deny("rm")} {
+		g := newCmdGate(p)
+		g.shown([]byte(on + "$ "))
+		typeKeys(g, "ls\r")
+		g.shown([]byte("ls\r\n" + off + "--More--"))
+		typeKeys(g, "ls")
+		g.shown([]byte("\r\n" + on + "$ "))
+		typeKeys(g, "rm x")
+		g.shown([]byte("rm x"))
+		if _, refused := typeKeys(g, "\r"); len(refused) != 1 {
+			t.Errorf("%s: %v", name, refused)
+		}
+	}
+	// Typed ahead and shown by the shell: nothing else had it.
+	g := newCmdGate(allow("ls"))
+	typeKeys(g, "ls -")
+	g.shown([]byte(on + "$ "))
+	g.shown([]byte("ls -"))
+	if _, refused := typeKeys(g, "l", "\r"); len(refused) != 0 {
+		t.Errorf("typed ahead: %v", refused)
+	}
+	// Stopped with Ctrl-Z on a server whose shell does not mark its prompt.
+	g = newCmdGate(deny("rm"))
+	if _, refused := typeKeys(g, "x\x1arm x\r"); len(refused) != 1 {
+		t.Error("after Ctrl-Z")
+	}
+}
+
+func TestGatePasteMarksAndLinesPutAside(t *testing.T) {
+	// A paste mark while a command runs opens no paste.
+	g := newCmdGate(allow("ls"))
+	g.shown([]byte("\x1b[?2004h$ "))
+	typeKeys(g, "ls\r")
+	g.shown([]byte("\x1b[?2004l"))
+	typeKeys(g, "\x1b[200~")
+	g.shown([]byte("\x1b[?2004h$ "))
+	if _, refused := typeKeys(g, "rm x\r"); len(refused) != 1 {
+		t.Error("an open paste mark let a line through")
+	}
+	// zsh: a line put aside comes back on the next prompt, after a refusal too.
+	for _, aside := range []string{"\x1bq", "\x1bQ", "\x11"} {
+		g, now := newCmdGate(allow("ls")), time.Now()
+		g.now = func() time.Time { return now }
+		for i, step := range []struct {
+			keys    string
+			refused int
+		}{{"rm x" + aside + "ls\r", 1}, {"\r", 1}, {"\x15ls\r", 0}, {"\r", 1}, {"ls\r", 0}} {
+			now = now.Add(2 * time.Second)
+			if _, refused := typeKeys(g, step.keys); len(refused) != step.refused {
+				t.Errorf("%q, step %d: %v", aside, i, refused)
+			}
+		}
+		if _, refused := typeKeys(newCmdGate(allow("ls")), "rm x"+aside+"\x03", "\r"); len(refused) != 1 {
+			t.Errorf("%q and Ctrl-C: %v", aside, refused)
+		}
+	}
+	if _, refused := typeKeys(newCmdGate(deny("rm")), "rm x\x1ba"); len(refused) != 1 {
+		t.Error("ESC a runs the line in zsh")
 	}
 }

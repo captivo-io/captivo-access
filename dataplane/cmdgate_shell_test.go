@@ -18,7 +18,7 @@ import (
 var editKeys = []string{
 	"\x01", "\x02", "\x04", "\x05", "\x06", "\x07", "\x08", "\x0b", "\x0c", "\x0e", "\x0f", "\x10", "\x12", "\x14",
 	"\x15", "\x16", "\x17", "\x19", "\x1d", "\x1f", "\x7f", "\x03", "\x1b", "\t",
-	"\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[H", "\x1b[F", "\x1b[3~", "\x1b[", "\x1bb", "\x1bf", "\x1b.", "\x1bd", "\x1bt",
+	"\x1b[A", "\x1b[B", "\x1b[C", "\x1b[D", "\x1b[H", "\x1b[F", "\x1b[3~", "\x1b[", "\x1bb", "\x1bf", "\x1b.", "\x1bd", "\x1bt", "\x1bq", "\x1ba", "\x1b#", "\x11", "\x1a", "\x1c",
 	"\x1b[200~", "\x1b[201~", "\x1b[200~\r", "\x1b[200~\x03", "\xc3\xb6", "e\xcc\x81",
 }
 
@@ -131,6 +131,10 @@ func TestNoKeysGetACommandPastAnAllowListInARealBash(t *testing.T) {
 		{"\x1b[200~ok\rbad x\r\x1b[201~", "\r"},
 		{"ok", "\x1b", "\x03", "bad x", "\r"},
 	}
+	fixed = append(fixed, []string{"\x1b[200~ok\rbad x\x1b[201~", "\x1b#"}, []string{"bad x", "\x16", "\x1b[200~\r", "\r"},
+		[]string{"bad x", "\x16", "a\x03", "\r"})
+	fixed = append(fixed, []string{"\x12", "a", "\x1b", "\r", "\r"}, []string{"\x1b[200~\r", "\x1b", "\x1b[", "\x1b[201~", "\x7f", "bad x", "\r"})
+	fixed = append(fixed, []string{"ok", "\x1ba", "bad x", "\r"}, []string{"bad x", "\x1bq", "\r", "\r"}, []string{"ok", "\x1a", "\x1c", "\r"})
 	n := 60
 	if s := os.Getenv("GATE_FUZZ"); s != "" {
 		fmt.Sscan(s, &n)
