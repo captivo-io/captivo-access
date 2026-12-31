@@ -149,7 +149,7 @@ func TestKasmViewRelay(t *testing.T) {
 	ls := hub.RegisterIsolated("s1", "site1", "vendor", "https://x.test", time.Now(), "c1", addr, 1, "b1", "", "", "captivo:pw")
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		setKasmVNCAuth(r, true, "captivo:pw")
-		relayKasmView(ls, "admin1", addr, func() (net.Conn, error) { return net.Dial("tcp", addr) }, w, r)
+		relayKasmView(ls, watcher{id: "admin1"}, addr, func() (net.Conn, error) { return net.Dial("tcp", addr) }, w, r)
 	}))
 	defer front.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

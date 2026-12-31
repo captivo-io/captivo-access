@@ -130,8 +130,12 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 			log.Printf("guac-view session=%s viewer=%s: view ended err=%v", sessionID, viewerUserID, err)
 		}
 	case <-vctx.Done():
-		// A guest an admin removed, or whose invite ran out.
-		log.Printf("guac-view session=%s viewer=%s: view closed: the invite ended", sessionID, viewerUserID)
-		_ = c.Close(websocket.StatusPolicyViolation, "the invite ended")
+		// A guest an admin removed or whose invite ran out, or a console user who may no longer watch.
+		why := "the invite ended"
+		if !v.guest {
+			why = "you may no longer watch this session"
+		}
+		log.Printf("guac-view session=%s viewer=%s: view closed: %s", sessionID, viewerUserID, why)
+		_ = c.Close(websocket.StatusPolicyViolation, why)
 	}
 }

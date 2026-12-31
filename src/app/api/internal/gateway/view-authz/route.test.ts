@@ -29,7 +29,7 @@ describe("POST /api/internal/gateway/view-authz", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("DATAPLANE_SECRET", SECRET);
-    userFindUnique.mockResolvedValue({ role: "AUDITOR" });
+    userFindUnique.mockResolvedValue({ role: "AUDITOR", status: "ACTIVE" });
     siteFindUnique.mockResolvedValue({ id: "site_own" });
   });
 
@@ -46,8 +46,13 @@ describe("POST /api/internal/gateway/view-authz", () => {
     expect(await (await POST(req({ userId: "u1" }) as never)).json()).toEqual({ allow: false });
   });
 
+  it("a disabled user is refused", async () => {
+    userFindUnique.mockResolvedValue({ role: "ADMIN", status: "DISABLED" });
+    expect(await (await POST(req({ userId: "u1", siteId: "site_own" }) as never)).json()).toEqual({ allow: false });
+  });
+
   it("a vendor is refused even on an own site", async () => {
-    userFindUnique.mockResolvedValue({ role: "VENDOR" });
+    userFindUnique.mockResolvedValue({ role: "VENDOR", status: "ACTIVE" });
     expect(await (await POST(req({ userId: "u1", siteId: "site_own" }) as never)).json()).toEqual({ allow: false });
   });
 });

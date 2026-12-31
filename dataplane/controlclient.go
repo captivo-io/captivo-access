@@ -149,7 +149,7 @@ func (c *ControlClient) ViewAuthz(userID, siteID string) (bool, error) {
 		Allow bool `json:"allow"`
 	}
 	if err := c.post("/api/internal/gateway/view-authz", map[string]string{"userId": userID, "siteId": siteID}, &out); err != nil {
-		if isHTTPStatus(err) {
+		if isRefusal(err) {
 			return false, nil
 		}
 		return false, err
@@ -426,7 +426,7 @@ func (c *ControlClient) RecorderJS() ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, &httpError{resp.StatusCode}
+		return nil, &httpError{code: resp.StatusCode}
 	}
 	b, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -468,6 +468,9 @@ func (c *ControlClient) CheckAccess(userID, siteID, clientIP string) (allow bool
 		Reason string `json:"reason"`
 	}
 	if err := c.post("/api/internal/access/check", map[string]string{"userId": userID, "siteId": siteID, "clientIp": clientIP}, &out); err != nil {
+		if h, ok := err.(*httpError); ok && h.code == http.StatusNotFound && h.reason == "unknown_tenant" {
+			return false, resourceRemoved, nil // no workspace has it: it was deleted
+		}
 		return false, "", err
 	}
 	return out.Allow, out.Reason, nil
@@ -521,7 +524,11 @@ func (c *ControlClient) post(path string, body any, out any) error {
 	// Accept any 2xx as success: most internal routes reply 200, but
 	// /api/internal/recording/ingest replies 204 (no body) on success.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &httpError{resp.StatusCode}
+		var body struct {
+			Error string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body)
+		return &httpError{resp.StatusCode, body.Error}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -529,7 +536,10 @@ func (c *ControlClient) post(path string, body any, out any) error {
 	return nil
 }
 
-type httpError struct{ code int }
+type httpError struct {
+	code   int
+	reason string // the manager's own word for it, if it gave one
+}
 
 func (e *httpError) Error() string { return "control-plane returned non-200" }
 

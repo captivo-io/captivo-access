@@ -32,6 +32,7 @@ import { nativeBlocksRotation, rotationOn } from "@/lib/vault/rotation";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
 import { sshCaProblem } from "@/lib/vault/ssh-ca";
 import { elevationProblem } from "@/lib/vault/elevation";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
 
 
@@ -346,6 +347,7 @@ export const DELETE = withTenantRoute(async (req: NextRequest, ctx: { params: Pr
   if (!existing) return NextResponse.json({ error: "not_found" }, { status: 404 });
   await pinRecordingsToConnectors([id]);
   await db.site.delete({ where: { id } }); // cascades the Site's AccessGrant rows
+  await revokeTickets({ siteIds: [id] }, "resource_removed"); // and ends its live sessions
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "resource.delete", targetType: "resource", targetId: id,

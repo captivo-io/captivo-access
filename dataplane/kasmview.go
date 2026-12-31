@@ -14,7 +14,7 @@ import (
 // It mirrors the vendor tunnel's reverse-proxy shape but attaches to an existing hub
 // session instead of opening a new one.
 func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.ResponseWriter, r *http.Request) {
-	_, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
+	token, viewerUserID, _, err := resolveSessionCookie(ctrl, r)
 	if err != nil || viewerUserID == "" {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
@@ -30,17 +30,17 @@ func serveKasmView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 	if r.URL.Query().Get("session") != "" {
 		http.SetCookie(w, &http.Cookie{Name: "ca_kasm_view", Value: sessionID, Path: "/kasm-view", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	}
-	relayKasmWatch(hub, ctrl, reg, viewerUserID, sessionID, kasmMount{prefix: "/kasm-view", framedBy: "'self'"}, w, r)
+	relayKasmWatch(hub, ctrl, reg, watcher{id: viewerUserID, token: token}, sessionID, kasmMount{prefix: "/kasm-view", framedBy: "'self'"}, w, r)
 }
 
 // relayKasmWatch relays one request of a viewer's page to the session's display.
-func relayKasmWatch(hub *SessionHub, ctrl *ControlClient, reg *Registry, viewerUserID, sessionID string, at kasmMount, w http.ResponseWriter, r *http.Request) {
+func relayKasmWatch(hub *SessionHub, ctrl *ControlClient, reg *Registry, viewer watcher, sessionID string, at kasmMount, w http.ResponseWriter, r *http.Request) {
 	ls := hub.Get(sessionID)
 	if ls == nil {
 		http.Error(w, "session not found", http.StatusNotFound)
 		return
 	}
-	if allow, e := ctrl.ViewAuthz(viewerUserID, ls.siteID); e != nil || !allow {
+	if allow, e := ctrl.ViewAuthz(viewer.id, ls.siteID); e != nil || !allow {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -58,7 +58,7 @@ func relayKasmWatch(hub *SessionHub, ctrl *ControlClient, reg *Registry, viewerU
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") { // live RFB on the vendor's display
 		addr := kasmSessionAddr(kasmAddr, kasmPort)
 		setKasmVNCAuth(r, true, vncAuth)
-		relayKasmView(ls, viewerUserID, addr, func() (net.Conn, error) { return dialGuacd(sess, addr) }, w, r)
+		relayKasmView(ls, viewer, addr, func() (net.Conn, error) { return dialGuacd(sess, addr) }, w, r)
 		return
 	}
 	// The static web client, from the always-on hub, through the connector.

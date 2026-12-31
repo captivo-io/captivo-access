@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import type { Prisma } from "@/generated/prisma/client";
 import { reportCenterActivity } from "./center-activity";
 import { reportLastProduct } from "@/lib/auth/captivo-id-client";
 import { clientIp } from "@/lib/request-ip";
@@ -175,7 +176,25 @@ export function effectiveIdleMinutes(workspace: number | null | undefined, signI
 export async function getSessionUser(token: string, opts: { activity?: boolean; supportOnly?: boolean } = {}) {
   if (!token) return null;
   const s = await db.session.findFirst({ where: { tokenHash: sha256(token) }, include: { user: true } });
-  if (!s || s.expiresAt < new Date()) return null;
+  return s ? liveSessionUser(s, opts) : null;
+}
+
+/**
+ * Whether the sign-in a database or Kubernetes ticket came from still holds,
+ * the idle timeout included. The data plane asks when the ticket is used and
+ * every minute of an open session, so, as with a remote desktop, an open
+ * session keeps the sign-in from going idle. An agent's sign-in (lib/agent/session.ts)
+ * is no console session: it holds until it expires.
+ */
+export async function ticketSignInHolds(sessionId: string): Promise<boolean> {
+  const s = await db.session.findUnique({ where: { id: sessionId }, include: { user: true } });
+  if (!s || s.expiresAt <= new Date()) return false;
+  if (s.mobile) return s.user.status === "ACTIVE";
+  return !!(await liveSessionUser(s, { activity: true }));
+}
+
+async function liveSessionUser(s: Prisma.SessionGetPayload<{ include: { user: true } }>, opts: { activity?: boolean; supportOnly?: boolean }) {
+  if (s.expiresAt < new Date()) return null;
   // A support session lives only as long as the platform operator's own
   // console sign-in that opened it (lib/support/origin.ts): signing out there,
   // being disabled at Captivo ID (its back-channel logout ends that sign-in)

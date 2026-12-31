@@ -77,7 +77,7 @@ func (p *CommandPolicy) checkAllow(line string) (bool, string) {
 		case redirects:
 			why = "a file redirection is not allowed while an allow list is active"
 		case why == "":
-			why = name + " is not on the allow list"
+			why = "the command is not on the allow list"
 		}
 		return false, why
 	}
@@ -212,7 +212,7 @@ func allowedCommand(cmd string) (name, why string) {
 			return "", "a variable set for a command is not allowed while an allow list is active"
 		}
 		if !plainWord.MatchString(w) {
-			return "", w + " cannot be checked against the allow list"
+			return "", "the command cannot be checked against the allow list"
 		}
 		wrapper := w
 		if m := systemDir.FindStringSubmatch(w); m != nil {
@@ -236,7 +236,7 @@ func allowedCommand(cmd string) (name, why string) {
 			case strings.Contains(userFlags, " "+words[j]+" ") && j+1 < len(words) && userName.MatchString(words[j+1]):
 				j++
 			default:
-				return "", wrapper + " " + words[j] + " cannot be checked against the allow list"
+				return "", "an option of " + wrapper + " cannot be checked against the allow list"
 			}
 		}
 		if j == len(words) {

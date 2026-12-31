@@ -202,3 +202,23 @@ func TestBrowserSSHGateReadsKeysAsTheTerminalDoes(t *testing.T) {
 		t.Errorf("the line after a refused one: %v", notes)
 	}
 }
+
+func TestBrowserSSHGateKnowsModifiedCursorKeysMove(t *testing.T) {
+	for _, mod := range []int{ksControlL, 0xffe9, 0xffe1} {
+		for _, key := range []int{0xff51, 0xff50, 0xff57, 0xffff, 0xff09} {
+			k := newGuacCmdGate(allow("ls"))
+			typeText(k, "ls")
+			typeSyms(k, mod, key, -key, -mod)
+			if _, notes := typeText(k, "\r"); len(notes) != 1 {
+				t.Errorf("modifier %x, key %x: %v", mod, key, notes)
+			}
+		}
+	}
+	// Ctrl+Left, then Ctrl+U: what is behind the cursor stays.
+	k := newGuacCmdGate(deny("rm"))
+	typeText(k, "rm x")
+	typeSyms(k, ksControlL, 0xff50, -0xff50, 'u', -'u', -ksControlL)
+	if _, notes := typeText(k, "\r"); len(notes) != 1 {
+		t.Errorf("Ctrl+Home, Ctrl+U: %v", notes)
+	}
+}

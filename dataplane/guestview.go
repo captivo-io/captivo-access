@@ -44,9 +44,9 @@ func viewerOf(ctrl viewerAuthorizer, r *http.Request, ls *liveSession) (watcher,
 	status := http.StatusUnauthorized
 	if len(sessionCookies(r)) > 0 {
 		status = http.StatusForbidden
-		if _, uid, _, err := resolveSessionCookie(ctrl, r); err == nil && uid != "" {
+		if token, uid, _, err := resolveSessionCookie(ctrl, r); err == nil && uid != "" {
 			if ok, err := ctrl.ViewAuthz(uid, ls.siteID); err == nil && ok {
-				return watcher{id: uid}, 0
+				return watcher{id: uid, token: token}, 0
 			}
 		}
 	}

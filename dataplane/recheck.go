@@ -16,7 +16,7 @@ import (
 // session is closed, the reason audited, and the vendor's page told why
 // (watch-status "ended").
 
-const recheckInterval = 60 * time.Second
+var recheckInterval = 60 * time.Second // a var for tests
 
 // A recent policy end, so the vendor's page can say why it was disconnected.
 type policyEnd struct {
@@ -149,7 +149,7 @@ func endBrowserSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, 
 	}
 	n := 0
 	for _, t := range hub.browserSessions() {
-		if !sel.namesBrowser(t.userID, t.auth.Token) {
+		if !sel.namesBrowser(t.userID, t.auth.Token) && !sel.namesSite(t.siteID) {
 			continue
 		}
 		if endByPolicy(hub, audit, t.id, t.userID, t.siteID, reason) {
@@ -170,7 +170,7 @@ func endNativeSessions(hub *SessionHub, audit *AuditQueue, sel ticketSelector, r
 	hub.mu.RLock()
 	for _, ls := range hub.m {
 		ls.mu.Lock()
-		if ls.native && ls.ticket == nil && ls.signInID != "" && sel.matches(issuedTicket{TenantID: ls.tenantID, UserID: ls.userID, SignIn: signIn{ID: ls.signInID}}) {
+		if ls.native && ls.ticket == nil && (ls.signInID != "" || sel.namesSite(ls.siteID)) && sel.matches(issuedTicket{TenantID: ls.tenantID, SiteID: ls.siteID, UserID: ls.userID, SignIn: signIn{ID: ls.signInID}}) {
 			hit = append(hit, recheckTarget{id: ls.id, userID: ls.userID, siteID: ls.siteID})
 		}
 		ls.mu.Unlock()
@@ -193,7 +193,7 @@ func endWebSockets(audit *AuditQueue, sel ticketSelector, reason string) int {
 	webSockets.Lock()
 	var hit []*watchedWS
 	for _, w := range webSockets.m {
-		if sel.namesBrowser(w.userID, w.auth.Token) {
+		if sel.namesBrowser(w.userID, w.auth.Token) || sel.namesSite(w.siteID) {
 			hit = append(hit, w)
 		}
 	}
@@ -325,11 +325,82 @@ func recheckWebSockets(ctrl accessChecker, audit *AuditQueue) {
 	}
 }
 
-func runPolicyRecheck(ctrl accessChecker, hub *SessionHub, audit *AuditQueue) {
+// viewChecker is what says whether a console user may go on watching.
+type viewChecker interface {
+	ResolveSession(token string) (userID, email string, err error)
+	ViewAuthz(userID, siteID string) (bool, error)
+}
+
+// mayStillWatch is false once the viewer's sign-in ended, or they may no longer
+// watch this resource (disabled, another role). No answer changes nothing.
+func mayStillWatch(ctrl viewChecker, userID, siteID, token string) bool {
+	if token != "" {
+		if uid, _, err := ctrl.ResolveSession(token); err == nil && uid != userID {
+			return false
+		}
+	}
+	allow, err := ctrl.ViewAuthz(userID, siteID)
+	return err != nil || allow
+}
+
+type openView struct {
+	sessionID, siteID string
+	w                 watcher
+}
+
+// openViews are the console users watching live sessions now, guests left out:
+// their views end with the invite.
+func (h *SessionHub) openViews() []openView {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var out []openView
+	for _, ls := range h.m {
+		ls.mu.Lock()
+		for _, v := range ls.views {
+			if !v.w.guest && v.w.id != "" {
+				out = append(out, openView{sessionID: ls.id, siteID: ls.siteID, w: v.w})
+			}
+		}
+		ls.mu.Unlock()
+	}
+	return out
+}
+
+// recheckViews closes the views, and takes back the control, of console users
+// who may no longer watch.
+func recheckViews(ctrl viewChecker, hub *SessionHub) {
+	for _, v := range hub.openViews() {
+		if !mayStillWatch(ctrl, v.w.id, v.siteID, v.w.token) {
+			log.Printf("policy-recheck: session %s viewer=%s may no longer watch", v.sessionID, v.w.id)
+			hub.KickViewer(v.sessionID, v.w.id)
+		}
+	}
+}
+
+// endViews closes, at once, the views of the users and sign-ins a revocation names.
+func (h *SessionHub) endViews(sel ticketSelector) {
+	if h == nil {
+		return
+	}
+	for _, v := range h.openViews() {
+		if sel.namesBrowser(v.w.id, v.w.token) {
+			h.KickViewer(v.sessionID, v.w.id)
+		}
+	}
+}
+
+// policyChecker is what the minute recheck asks the manager.
+type policyChecker interface {
+	accessChecker
+	ViewAuthz(userID, siteID string) (bool, error)
+}
+
+func runPolicyRecheck(ctrl policyChecker, hub *SessionHub, audit *AuditQueue) {
 	t := time.NewTicker(recheckInterval)
 	defer t.Stop()
 	for range t.C {
 		recheckOnce(ctrl, hub, audit)
 		recheckWebSockets(ctrl, audit)
+		recheckViews(ctrl, hub)
 	}
 }

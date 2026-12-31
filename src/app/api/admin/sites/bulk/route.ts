@@ -11,6 +11,7 @@ import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { reshareGroupSecrets } from "@/lib/vault/reshare";
+import { revokeTickets } from "@/lib/gateway/ticket-revoke";
 import { pinRecordingsToConnectors } from "@/lib/recording/connector-of";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +39,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     const ids = sites.map((s) => s.id);
     await pinRecordingsToConnectors(ids);
     await db.site.deleteMany({ where: { id: { in: ids } } }); // cascades each Site's AccessGrant rows
+    await revokeTickets({ siteIds: ids }, "resource_removed"); // and ends their live sessions
     for (const s of sites) {
       await recordAdminAction({ actor, action: "resource.delete", targetType: "resource", targetId: s.id, summary: `Deleted resource ${s.id}`, clientIp: ip });
     }
