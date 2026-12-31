@@ -18,6 +18,9 @@ package tunnel
 //	         resource): the password moves with the resource and is never shown
 //	discover list the accounts on a Linux server, through the reconcile
 //	         account (Current is not used)
+//	usage    list what on a Windows server signs in with an account's saved
+//	         password (services, scheduled tasks, IIS), through the reconcile
+//	         account (Current is not used; from 2.116.0)
 type RotateRequest struct {
 	Kind     string `json:"kind"` // "rotate"
 	Op       string `json:"op"`
@@ -47,6 +50,8 @@ type RotateRequest struct {
 	Directory *RotateDirectory `json:"directory,omitempty"`
 	// A database account: how to connect, as the resource's sessions do.
 	DB *RotateDB `json:"db,omitempty"`
+	// usage: the resource's domain, for a user name without one ("alice").
+	Domain string `json:"domain,omitempty"`
 	// Shown in the connector's own record of rotated passwords (show-password).
 	Label string `json:"label,omitempty"`
 }
@@ -87,6 +92,20 @@ type RotateResponse struct {
 	Error      string            `json:"error,omitempty"`
 	// discover: the server's accounts. Never a hash.
 	Accounts []DiscoveredAccount `json:"accounts,omitempty"`
+	// usage: what was found, and in Unread what could not be looked at.
+	Uses   []AccountUse `json:"uses,omitempty"`
+	Unread []string     `json:"unread,omitempty"`
+}
+
+// AccountUse is one thing on a Windows server that holds a copy of an
+// account's password (connector/usage_win.go).
+type AccountUse struct {
+	Kind    string `json:"kind"` // "service" | "task" | "iis_pool" | "iis_folder" | "iis_anonymous"
+	Name    string `json:"name"`
+	Label   string `json:"label,omitempty"` // a service's display name
+	State   string `json:"state,omitempty"` // "running" | "stopped" | "disabled" | "enabled"
+	Account string `json:"account"`         // DOMAIN\name, or its SID when the server does not know it
+	Mine    bool   `json:"mine,omitempty"`  // it is the resource's own account
 }
 
 // DiscoveredAccount is one account of a Linux server (connector/discover.go).

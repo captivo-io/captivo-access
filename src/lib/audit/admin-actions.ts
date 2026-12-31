@@ -91,6 +91,7 @@ const LABELS: Record<string, string> = {
   "credential.checkin": "Password checked in",
   "grant.auto_approved": "Grant approved automatically for an agent",
   "resource.discovery_scan": "Accounts listed from a resource",
+  "resource.usage_scan": "Uses of saved passwords looked up on a resource",
   "resource.elevation_update": "Administrator rights during sessions changed",
   "resource.vault_check": "Saved credential checked",
   "review.create": "Access review started",
