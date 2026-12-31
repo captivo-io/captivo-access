@@ -109,13 +109,18 @@ func (k *guacCmdGate) press(keysym int) (b []byte, paste bool) {
 		return b, false
 	}
 	switch {
+	case keysym&0xfffff800 == 0x0100d800: // half a character: guacd sends its three bytes as they are
+		c := keysym & 0xffff
+		return append(b, byte(0xe0|c>>12), byte(0x80|c>>6&0x3f), byte(0x80|c&0x3f)), false
 	case keysym <= 0xff || keysym&0xffff0000 == 0x01000000:
 		return utf8.AppendRune(b, rune(keysym&0xffff)), false
 	case keysym >= 0xffaa && keysym <= 0xffb9: // number pad
 		return append(b, byte(keysym-0xff80)), false
 	case keysym >= 0xffbe && keysym <= 0xffc9, keysym >= 0xff91 && keysym <= 0xff94:
 		// F keys. What a shell makes of them is its own affair: the line can no longer be told.
-		k.g.uncertain = true
+		if !k.g.alt.on {
+			k.g.lost()
+		}
 		return b, false
 	}
 	return append(b, ksSequence[keysym]...), false
