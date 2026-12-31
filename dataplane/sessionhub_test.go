@@ -78,3 +78,42 @@ func TestTerminateBeforeTheCloserIsSetStillEndsTheSession(t *testing.T) {
 		t.Fatal("there is no such session")
 	}
 }
+
+func TestAPageThatNamesNoSessionGetsTheOneItsUserIsAt(t *testing.T) {
+	h := NewSessionHub()
+	now := time.Now()
+	add := func(id string, at time.Time) *liveSession {
+		return h.RegisterIsolated(id, "site1", "u1", "h", at, "c-"+id, "k", 1, "b-"+id, "ctl", "allow", "")
+	}
+	phone := add("phone", now)
+	desk := add("desk", now.Add(-time.Hour))
+	target := func() string { _, _, sid, _, _, _ := h.IsolatedFileTarget("u1", "site1"); return sid }
+	for range 20 { // the order of a map changes
+		if target() != "b-phone" {
+			t.Fatal("the newest of two in use")
+		}
+	}
+	phone.away.Store(true)
+	for range 20 {
+		if target() != "b-desk" {
+			t.Fatal("one that waits for its user came before one in use")
+		}
+	}
+	desk.away.Store(true)
+	if target() != "b-phone" {
+		t.Fatal("the newest of two that wait")
+	}
+}
+
+func TestAnAdministratorsEndIsTold(t *testing.T) {
+	h := NewSessionHub()
+	closed := false
+	h.Register("s1", "site1", "u1", "ssh", "h", time.Now(), "$c", "c1", "g")
+	h.SetCloser("s1", func() { closed = true })
+	if !h.TerminateByAdmin("s1") || !closed || h.EndedReason("u1", "site1") != endByAdmin {
+		t.Fatalf("closed=%v reason=%q", closed, h.EndedReason("u1", "site1"))
+	}
+	if h.TerminateByAdmin("gone") {
+		t.Fatal("a session that is not there")
+	}
+}

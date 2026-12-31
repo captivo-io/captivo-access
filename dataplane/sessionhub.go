@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -64,6 +65,8 @@ type liveSession struct {
 	native                             bool          // a native client's session (RD Gateway, jump host, database...)
 	ticket                             *issuedTicket // the ticket a native session was started with (ticketauth.go)
 	tenantID, signInID                 string        // a database or cluster session: its workspace and the console sign-in its ticket came from
+
+	away atomic.Bool // kept for a user who is not there right now
 
 	mu           sync.Mutex
 	controlOwner string // userID holding control, or "" for the vendor
@@ -378,12 +381,8 @@ func (h *SessionHub) RegisterIsolated(sessionID, siteID, userID, host string, st
 // IsolatedFileTarget finds the caller's active isolated session for a site and
 // returns what the file-transfer relay needs. ok=false if none is active.
 func (h *SessionHub) IsolatedFileTarget(userID, siteID string) (connectorID, kasmControlAddr, brokerSID, mode, host string, ok bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, ls := range h.m {
-		if ls.kind == "isolated" && ls.userID == userID && ls.siteID == siteID {
-			return ls.connectorID, ls.kasmControlAddr, ls.brokerSID, ls.ftMode, ls.host, true
-		}
+	if ls := h.of(userID, siteID, true); ls != nil {
+		return ls.connectorID, ls.kasmControlAddr, ls.brokerSID, ls.ftMode, ls.host, true
 	}
 	return "", "", "", "", "", false
 }
@@ -453,6 +452,35 @@ func (h *SessionHub) Terminate(id string) bool {
 	return true
 }
 
+// endByAdmin: the page says so, and a phone's page does not open the session again.
+const endByAdmin = "ended_by_admin"
+
+func (h *SessionHub) TerminateByAdmin(id string) bool {
+	ls := h.Get(id)
+	if ls == nil {
+		return false
+	}
+	h.noteEnded(ls.userID, ls.siteID, endByAdmin)
+	return h.Terminate(id)
+}
+
+// of finds the session a user's page on this site is about when it names none:
+// one its user is at before one that waits for them, then the newest.
+func (h *SessionHub) of(userID, siteID string, isolated bool) *liveSession {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	var best *liveSession
+	for _, ls := range h.m {
+		if ls.userID != userID || ls.siteID != siteID || (isolated && ls.kind != "isolated") {
+			continue
+		}
+		if best == nil || (best.away.Load() && !ls.away.Load()) || (best.away.Load() == ls.away.Load() && ls.startedAt.After(best.startedAt)) {
+			best = ls
+		}
+	}
+	return best
+}
+
 func (h *SessionHub) SetControl(id, ownerUserID string) error {
 	return h.SetControlAs(id, ownerUserID, adminWho, false)
 }
@@ -496,31 +524,19 @@ func (h *SessionHub) ReleaseControl(id, ownerUserID string) {
 // ModerationOf is the moderation state of this user's session on this site;
 // nil when it isn't moderated or isn't there.
 func (h *SessionHub) ModerationOf(userID, siteID string) *ModerationState {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	for _, ls := range h.m {
-		if ls.userID == userID && ls.siteID == siteID {
-			ls.mu.Lock()
-			st := ls.moderationLocked()
-			ls.mu.Unlock()
-			return st
-		}
+	ls := h.of(userID, siteID, false)
+	if ls == nil {
+		return nil
 	}
-	return nil
+	ls.mu.Lock()
+	defer ls.mu.Unlock()
+	return ls.moderationLocked()
 }
 
 // WatchStatus is what the user's session page shows: whether anyone watches,
 // the guests among them, and who holds control ("" when nobody does).
 func (h *SessionHub) WatchStatus(userID, siteID string) (watching bool, guests []string, controlBy string) {
-	h.mu.RLock()
-	var found *liveSession
-	for _, ls := range h.m {
-		if ls.userID == userID && ls.siteID == siteID {
-			found = ls
-			break
-		}
-	}
-	h.mu.RUnlock()
+	found := h.of(userID, siteID, false)
 	if found == nil {
 		return false, nil, ""
 	}

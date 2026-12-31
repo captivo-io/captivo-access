@@ -332,6 +332,10 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 			return
 		}
 		if by.keep != "" {
+			if keptBrowsers.refused(keptKasmKey(by)) {
+				http.Error(w, "session ended", http.StatusGone)
+				return
+			}
 			if k := keptBrowsers.get(keptKasmKey(by)); k != nil && k.back(by.token, clientIP) && k.show(at, w, r) {
 				return // the request that opened it closes it
 			}
@@ -492,12 +496,13 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 		hub.clearEnded(userID, siteID)
 		if by.keep != "" {
 			kept = &keptKasm{
-				backendAddr: backendAddr, vncAuth: vncAuth, usual: backendAddr == d.KasmAddr, left: time.Now(), auth: kls.SetAuth,
+				backendAddr: backendAddr, vncAuth: vncAuth, usual: backendAddr == d.KasmAddr, left: time.Now(), auth: kls.SetAuth, away: &kls.away,
 				dial: func() (net.Conn, error) { return dialGuacd(sess, backendAddr) },
 			}
 		}
 		hub.SetCloser(sessionID, func() {
 			if kept != nil {
+				keptBrowsers.refuse(keptKasmKey(by))
 				kept.end()
 				return
 			}

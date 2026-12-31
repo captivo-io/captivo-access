@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -63,13 +64,16 @@ type guacLink struct {
 	heldLen int
 	files   []byte // guacd's offer of the session's files, for a browser that comes back
 	timer   *time.Timer
-	keys    map[string]bool // held down by the user
-	mouse   []string        // where the pointer is, if a button is down
+	keys    map[string]bool     // held down by the user
+	mouse   []string            // where the pointer is, if a button is down
+	touches map[string][]string // fingers down (Windows touch), and where
+	gate    *guacCmdGate        // the command list, which must hear of what is let go here
+	away    *atomic.Bool        // the hub's: the user is not there
 	serve   func(*guacBrowser)
 }
 
 func newGuacLink(guac net.Conn, id string, keep bool) *guacLink {
-	return &guacLink{guac: guac, id: id, keep: keep, end: make(chan error, 1), keys: map[string]bool{}}
+	return &guacLink{guac: guac, id: id, keep: keep, end: make(chan error, 1), keys: map[string]bool{}, touches: map[string][]string{}}
 }
 
 func (l *guacLink) finish(err error) {
@@ -201,6 +205,12 @@ func (l *guacLink) typed(data []byte) {
 			l.mouse = in.args[:2]
 		case in.op == "mouse":
 			l.mouse = nil
+		case in.op == "touch" && len(in.args) >= 7: // id, x, y, radii, angle, force
+			if f, err := strconv.ParseFloat(in.args[6], 64); err == nil && f > 0 {
+				l.touches[in.args[0]] = in.args[1:3]
+			} else {
+				delete(l.touches, in.args[0])
+			}
 		}
 	}
 }
@@ -213,6 +223,9 @@ func (l *guacLink) leave(out *guacBrowser) {
 		return
 	}
 	l.out, l.joining, l.held, l.heldLen = nil, false, nil, 0
+	if l.away != nil {
+		l.away.Store(true)
+	}
 	var up []byte
 	for k := range l.keys {
 		up = append(up, encodeInstruction("key", k, "0")...)
@@ -220,7 +233,10 @@ func (l *guacLink) leave(out *guacBrowser) {
 	if l.mouse != nil {
 		up = append(up, encodeInstruction("mouse", l.mouse[0], l.mouse[1], "0")...)
 	}
-	l.keys, l.mouse = map[string]bool{}, nil
+	for id, at := range l.touches {
+		up = append(up, encodeInstruction("touch", id, at[0], at[1], "0", "0", "0", "0")...)
+	}
+	l.keys, l.mouse, l.touches = map[string]bool{}, nil, map[string][]string{}
 	if l.timer != nil {
 		l.timer.Stop()
 	}
@@ -234,6 +250,9 @@ func (l *guacLink) leave(out *guacBrowser) {
 	})
 	l.mu.Unlock()
 	_ = out.c.CloseNow()
+	if l.gate != nil && len(up) > 0 {
+		up, _ = l.gate.process(up)
+	}
 	if len(up) > 0 {
 		_ = l.toGuacd(up)
 	}
@@ -260,6 +279,9 @@ func (l *guacLink) take(c *websocket.Conn) (*guacBrowser, error) {
 		l.timer.Stop()
 	}
 	l.out, l.joining, l.held, l.heldLen = out, true, nil, 0
+	if l.away != nil {
+		l.away.Store(false)
+	}
 	return out, nil
 }
 
@@ -426,6 +448,9 @@ func (l *guacLink) show(out *guacBrowser, ls *liveSession, reg *Registry, r *htt
 
 // SetLink makes a session one its user can come back to.
 func (ls *liveSession) SetLink(l *guacLink) {
+	l.mu.Lock()
+	l.away = &ls.away
+	l.mu.Unlock()
 	ls.mu.Lock()
 	ls.link = l
 	ls.mu.Unlock()

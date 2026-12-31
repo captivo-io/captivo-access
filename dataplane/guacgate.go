@@ -13,15 +13,24 @@ import (
 // the typed line, not a boundary). When Enter would run a refused line the Enter is swallowed and
 // Ctrl-C is sent in its place.
 //
+// What a key does is guacd's to say, so press() below is guacd's own key handling (1.6.0,
+// src/terminal/terminal.c, __guac_terminal_send_key), quirks included: one flag per modifier
+// whatever key set it, the number pad, Alt as an ESC in front. Where the two differ, the gate
+// judges another line than the shell gets.
+//
 // Pasting is turned off while a list is active: a paste arrives as a clipboard (or pipe)
-// stream the gate cannot read as keys, and a pasted newline would run a line unseen.
+// stream the gate cannot read as keys, and a pasted newline would run a line unseen. The
+// terminal pastes by itself too, what was selected in it: Ctrl+Shift+V, Cmd+V, and the middle
+// and right mouse buttons.
 type guacCmdGate struct {
-	mu        sync.Mutex
-	g         *cmdGate
-	ctrl      int          // control keys currently held
-	swallowUp map[int]bool // key-ups owed for a swallowed key-down
-	dropped   map[string]bool
+	mu                     sync.Mutex
+	g                      *cmdGate
+	ctrl, alt, meta, shift bool         // as guacd has them
+	swallowUp              map[int]bool // key-ups owed for a swallowed key-down
+	dropped                map[string]bool
 }
+
+const pasteOff = "pasting is off while this resource has a command list"
 
 func newGuacCmdGate(p *CommandPolicy) *guacCmdGate {
 	return &guacCmdGate{g: newCmdGate(p), swallowUp: map[int]bool{}, dropped: map[string]bool{}}
@@ -40,64 +49,76 @@ func (k *guacCmdGate) setAlt(on bool) {
 
 const (
 	ksControlL = 0xffe3
-	ksControlR = 0xffe4
 	ksReturn   = 0xff0d
 	ksKPEnter  = 0xff8d
-	ksEscape   = 0xff1b
-	ksDelete   = 0xffff
-	ksHome     = 0xff50
-	ksLeft     = 0xff51
-	ksUp       = 0xff52
-	ksRight    = 0xff53
-	ksDown     = 0xff54
-	ksPageUp   = 0xff55
-	ksPageDown = 0xff56
-	ksEnd      = 0xff57
 )
 
-// keyBytes is what a terminal sends for a key-down, or nil for a key that sends nothing (a modifier).
-func keyBytes(keysym int, ctrl bool) []byte {
+// Keys that send a sequence of their own.
+var ksSequence = map[int]string{
+	0xff1b: "\x1b", 0xff09: "\t", 0xff89: "\t", ksReturn: "\r", ksKPEnter: "\r", 0xff08: "\x7f",
+	0xff50: "\x1b[1~", 0xff95: "\x1b[1~", 0xff57: "\x1b[4~", 0xff9c: "\x1b[4~", // Home, End
+	0xff51: "\x1b[D", 0xff96: "\x1b[D", 0xff52: "\x1b[A", 0xff97: "\x1b[A", // Left, Up
+	0xff53: "\x1b[C", 0xff98: "\x1b[C", 0xff54: "\x1b[B", 0xff99: "\x1b[B", // Right, Down
+	0xff55: "\x1b[5~", 0xff9a: "\x1b[5~", 0xff56: "\x1b[6~", 0xff9b: "\x1b[6~", // Page up, down
+	0xff63: "\x1b[2~", 0xff9e: "\x1b[2~", 0xffff: "\x1b[3~", 0xff9f: "\x1b[3~", // Insert, Delete
+}
+
+// modifier notes a modifier key; false for any other key.
+func (k *guacCmdGate) modifier(keysym int, down bool) bool {
 	switch keysym {
-	case ksReturn, ksKPEnter:
-		return []byte{'\r'}
-	case ksBackspace:
-		return []byte{0x7f}
-	case ksTab:
-		return []byte{'\t'}
-	case ksEscape:
-		return []byte{0x1b}
-	case ksDelete:
-		return []byte("\x1b[3~")
-	case ksUp:
-		return []byte("\x1b[A")
-	case ksDown:
-		return []byte("\x1b[B")
-	case ksRight:
-		return []byte("\x1b[C")
-	case ksLeft:
-		return []byte("\x1b[D")
-	case ksHome:
-		return []byte("\x1b[H")
-	case ksEnd:
-		return []byte("\x1b[F")
-	case ksPageUp:
-		return []byte("\x1b[5~")
-	case ksPageDown:
-		return []byte("\x1b[6~")
+	case 0xffe3, 0xffe4:
+		k.ctrl = down
+	case 0xffe7, 0xffe8:
+		k.meta = down
+	case 0xffe9, 0xffea:
+		k.alt = down
+	case 0xffe1, 0xffe2:
+		k.shift = down
+	default:
+		return false
 	}
-	if ctrl && ((keysym >= 'a' && keysym <= 'z') || (keysym >= 'A' && keysym <= 'Z')) {
-		return []byte{byte(keysym) & 0x1f}
+	return true
+}
+
+// press is what guacd sends to the shell for a key-down, nil for nothing. paste: it would paste.
+func (k *guacCmdGate) press(keysym int) (b []byte, paste bool) {
+	switch {
+	case (keysym == 'V' && k.ctrl) || (keysym == 'v' && k.meta):
+		return nil, true
+	case (keysym == 'C' && k.ctrl) || (keysym == 'c' && k.meta):
+		return nil, false
+	case k.shift && (keysym == 0xff55 || keysym == 0xff56): // scrolls the terminal
+		return nil, false
 	}
-	if keysym >= 0x20 && keysym <= 0x7e {
-		return []byte{byte(keysym)}
+	if k.alt {
+		b = append(b, 0x1b)
 	}
-	if keysym >= 0x1000000 && keysym <= 0x110ffff { // a Unicode keysym
-		return utf8.AppendRune(nil, rune(keysym-0x1000000))
+	if k.ctrl {
+		switch {
+		case keysym >= '@' && keysym <= '_':
+			return append(b, byte(keysym-'@')), false
+		case keysym >= 'a' && keysym <= 'z':
+			return append(b, byte(keysym-'a'+1)), false
+		case keysym == '?':
+			return append(b, 0x7f), false
+		case keysym == '2':
+			return append(b, 0), false
+		case keysym >= '3' && keysym <= '7':
+			return append(b, byte(keysym-'3'+0x1b)), false
+		}
+		return b, false
 	}
-	if keysym >= 0xa0 && keysym <= 0xff { // Latin-1
-		return utf8.AppendRune(nil, rune(keysym))
+	switch {
+	case keysym <= 0xff || keysym&0xffff0000 == 0x01000000:
+		return utf8.AppendRune(b, rune(keysym&0xffff)), false
+	case keysym >= 0xffaa && keysym <= 0xffb9: // number pad
+		return append(b, byte(keysym-0xff80)), false
+	case keysym >= 0xffbe && keysym <= 0xffc9, keysym >= 0xff91 && keysym <= 0xff94:
+		// F keys. What a shell makes of them is its own affair: the line can no longer be told.
+		k.g.uncertain = true
+		return b, false
 	}
-	return nil
+	return append(b, ksSequence[keysym]...), false
 }
 
 func ctrlC() []byte {
@@ -124,12 +145,25 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 		switch {
 		case (op == "clipboard" || op == "pipe") && len(args) >= 1:
 			k.dropped[args[0]] = true
-			notices = append(notices, "pasting is off while this resource has a command list")
+			notices = append(notices, pasteOff)
 			continue
 		case (op == "blob" || op == "end") && len(args) >= 1 && k.dropped[args[0]]:
 			if op == "end" {
 				delete(k.dropped, args[0])
 			}
+			continue
+		case op == "mouse" && len(args) >= 3:
+			mask, ok := plainInt(args[2])
+			if !ok {
+				continue
+			}
+			if mask&(mouseMiddle|mouseRight) != 0 {
+				moved := append([]string{"mouse"}, args...)
+				moved[3] = strconv.Itoa(mask &^ (mouseMiddle | mouseRight))
+				out.Write(encodeInstruction(moved...))
+				continue
+			}
+			out.Write(in.raw)
 			continue
 		case op != "key":
 			out.Write(in.raw)
@@ -137,13 +171,8 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 		}
 		keysym, _ := strconv.Atoi(args[0])
 		down := args[1] == "1"
-		if keysym == ksControlL || keysym == ksControlR {
-			if down {
-				k.ctrl++
-			} else if k.ctrl > 0 {
-				k.ctrl--
-			}
-			out.Write(encodeInstruction("key", args[0], args[1]))
+		if k.modifier(keysym, down) {
+			out.Write(in.raw)
 			continue
 		}
 		if !down {
@@ -151,22 +180,28 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 				delete(k.swallowUp, keysym)
 				continue
 			}
-			out.Write(encodeInstruction("key", args[0], args[1]))
+			out.Write(in.raw)
 			continue
 		}
-		b := keyBytes(keysym, k.ctrl > 0)
-		if b == nil {
-			out.Write(encodeInstruction("key", args[0], args[1]))
+		b, paste := k.press(keysym)
+		if paste {
+			k.swallowUp[keysym] = true
+			notices = append(notices, pasteOff)
 			continue
 		}
-		fwd, refused := k.g.filter(b)
-		if len(refused) == 0 || !bytes.Equal(fwd, []byte{0x03}) {
-			out.Write(encodeInstruction("key", args[0], args[1]))
+		if len(b) == 0 {
+			out.Write(in.raw)
+			continue
+		}
+		_, refused := k.g.filter(b)
+		if len(refused) == 0 {
+			out.Write(in.raw)
 			continue
 		}
 		// The Enter is replaced by Ctrl-C: the shell drops the line and shows a fresh prompt.
 		k.swallowUp[keysym] = true
 		out.Write(ctrlC())
+		k.ctrl = false // its last key-up
 		for _, why := range refused {
 			notices = append(notices, "Command refused ("+why+")")
 		}
@@ -174,3 +209,7 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 	return out.Bytes(), notices
 }
 
+const (
+	mouseMiddle = 2
+	mouseRight  = 4
+)

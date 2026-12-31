@@ -48,6 +48,10 @@ func (g *cmdGate) filter(b []byte) (out []byte, refusals []string) {
 		r, size := utf8.DecodeRune(b[i:])
 		raw := b[i : i+size]
 		i += size
+		if g.esc != 0 && (r == '\r' || r == '\n') {
+			// No sequence holds an Enter: a shell in vi mode, or a plain sh, runs the line.
+			g.esc, g.uncertain = 0, true
+		}
 		switch {
 		case g.esc == 1:
 			g.esc = 0

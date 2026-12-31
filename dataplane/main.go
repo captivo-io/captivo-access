@@ -237,7 +237,7 @@ func main() {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_body"})
 			return
 		}
-		found := hub.Terminate(body.SessionID)
+		found := hub.TerminateByAdmin(body.SessionID)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "found": found})
 	})
 	registerLdapRoutes(in, reg, secret)
