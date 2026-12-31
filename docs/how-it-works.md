@@ -1854,7 +1854,9 @@ flowchart LR
     never changed.
   - *Port forwarding* (off unless turned on): `kubectl port-forward` and the API
     server's proxy to pods, services and nodes. What crosses them is not
-    recorded; each is logged.
+    recorded; each is logged. On a resource that records or has a command list, a
+    node's proxy opens only its metrics, stats, logs and health: the rest of the
+    kubelet runs commands past both.
 - **Every request is logged.** A ticket's requests from one address are one
   session in **Live sessions** (the feed shows them as they come) and one
   recording: the request log, kept on the connector, with each request's verb,
