@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/tenant/request", () => ({ withTenantRoute: (h: unknown) => h }));
 vi.mock("@/lib/tenant/scope", () => ({ withTenant: (_t: string, fn: () => Promise<unknown>) => fn(), SLOW_SCOPE_BUDGET_MS: 30_000 }));
 vi.mock("@/lib/tenant/enabled", () => ({ multiTenantEnabled: () => state.multiTenant }));
-vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => state.tenantId }));
+vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => state.tenantId, afterCommit: (fn: () => Promise<unknown>) => fn() }));
 vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => state.user }));
 vi.mock("@/lib/mobile/views", () => ({ workspaceView: async () => ({ name: "Acme", slug: "acme", origin: "https://acme.cloud.example" }) }));
 vi.mock("next/headers", () => ({

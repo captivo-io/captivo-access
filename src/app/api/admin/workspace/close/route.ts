@@ -11,7 +11,7 @@ import { PURGE_AFTER_DAYS } from "@/lib/platform/tenants";
 import { getAdminEmails, sendMail } from "@/lib/email/mailer";
 import { workspaceClosedEmail } from "@/lib/email/templates";
 import { SUPPORT_USER_EMAIL } from "@/lib/support/session";
-import { currentTenantId } from "@/lib/tenant/context";
+import { afterCommit, currentTenantId } from "@/lib/tenant/context";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
 import { withTenant, SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -70,7 +70,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   // workspace open, and one sent for a close that then failed would mislead.
   if (recipients.length) {
     const fmt = formatWorkspaceTime(until, "datetime", zone);
-    await sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS, supportUrl: supportUrl(process.env, "ACCESS") }) });
+    await afterCommit(() => sendMail({ to: recipients, ...workspaceClosedEmail({ workspace: ws.name || slug, closedBy: user.email, restorableUntil: fmt, support: SUPPORT_ADDRESS, supportUrl: supportUrl(process.env, "ACCESS") }) }));
   }
   return NextResponse.json({ ok: true, restorableUntil: until.toISOString() });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });

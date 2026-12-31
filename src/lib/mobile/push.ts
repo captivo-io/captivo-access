@@ -4,6 +4,7 @@ import { fetchWithTimeout } from "@/lib/net/fetch-timeout";
 import { withTenant } from "@/lib/tenant/scope";
 import { multiTenantEnabled } from "@/lib/tenant/enabled";
 import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
+import { afterCommit } from "@/lib/tenant/context";
 
 /**
  * Push to the Captivo Admin app through Expo's push service (the relay to
@@ -12,7 +13,7 @@ import { PLATFORM_TENANT_ID } from "@/lib/tenant/constants";
  * holds two rows and hears from both.
  *
  * Best-effort everywhere: a push never decides or delays anything. Callers run
- * inside the tenant's scope.
+ * inside the tenant's scope; the send waits until its transaction is through.
  */
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 const EXPO_CHUNK = 100;
@@ -40,12 +41,14 @@ async function tokensFor(cap: Capability): Promise<string[]> {
 
 /** Every phone of every active person in this workspace who holds `cap`. */
 export async function pushToCapability(cap: Capability, payload: PushPayload): Promise<void> {
-  try {
-    const dead = await sendExpo(await tokensFor(cap), payload);
-    if (dead.length) await db.mobileDevice.deleteMany({ where: { expoPushToken: { in: dead } } });
-  } catch (err) {
-    console.warn("[push] send failed:", err instanceof Error ? err.message : err);
-  }
+  await afterCommit(async () => {
+    try {
+      const dead = await sendExpo(await tokensFor(cap), payload);
+      if (dead.length) await db.mobileDevice.deleteMany({ where: { expoPushToken: { in: dead } } });
+    } catch (err) {
+      console.warn("[push] send failed:", err instanceof Error ? err.message : err);
+    }
+  });
 }
 
 /**

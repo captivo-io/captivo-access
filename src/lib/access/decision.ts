@@ -9,6 +9,7 @@ import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { checksTickets, grantTicketData, loadTicketSystem, lookup, systemLabel } from "@/lib/ticketing/system";
 import { refusalText, snapshot, verdict, type TicketKind } from "@/lib/ticketing/rules";
 import { workspaceView } from "@/lib/mobile/views";
+import { afterCommit } from "@/lib/tenant/context";
 
 export type DecisionOutcome = "ok" | "not_pending" | { ticket: string };
 
@@ -77,7 +78,7 @@ export async function applyGrantDecision(input: {
           siteName: grant.site.name,
           consoleUrl: await consoleBaseUrl(),
         });
-        await sendMail({ to: grant.user.email, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to: grant.user.email, subject: m.subject, html: m.html, text: m.text }));
       }
     } catch {
       // Best-effort: emailing the vendor must never change the decision outcome.
