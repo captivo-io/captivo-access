@@ -52,6 +52,7 @@ export async function nativeRdpTarget(userId: string, siteId: string, now: Date)
     accessMode: site.accessMode, nativeRdp: site.nativeRdp, protocol: cred?.protocol,
     recorded: await effectiveSiteRecording(site.recordSessions),
     recordingRequired: await recordingRequired(), connectorVersion: newestVersion(site),
+    singleProgram: !!parseGuacParams(cred?.guacParams).remoteApp,
   });
   if (mode !== "recorded" && mode !== "direct") return { ok: false, status: 409, error: mode };
   if (!cred) return { ok: false, status: 409, error: "not_rdp" };

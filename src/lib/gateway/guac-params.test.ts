@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { parseGuacParams, resolveGuacParams, toGuacArgs } from "./guac-params";
+import { badRemoteApp, parseGuacParams, resolveGuacParams, toGuacArgs } from "./guac-params";
+import { guacFieldsToParams, paramsToGuacFields } from "./guac-fields";
 
 describe("parseGuacParams", () => {
   it("keeps curated valid keys and drops the rest", () => {
@@ -133,5 +134,31 @@ describe("audio / printing / terminal params", () => {
     expect(toGuacArgs({ terminalType: "linux" }, "allow", "SSH", "root")["terminal-type"]).toBe("linux");
     expect(toGuacArgs({}, "allow", "SSH", "root")["terminal-type"]).toBeUndefined();
     expect(toGuacArgs({ terminalType: "linux" }, "allow", "RDP")["terminal-type"]).toBeUndefined();
+  });
+});
+
+describe("one Windows program (RemoteApp)", () => {
+  it("takes a published name with or without the marker, and a full path as it is", () => {
+    expect(parseGuacParams({ remoteApp: " excel " })).toEqual({ remoteApp: "||excel" });
+    expect(parseGuacParams({ remoteApp: "||SAP Logon" })).toEqual({ remoteApp: "||SAP Logon" });
+    for (const p of ["C:\\Program Files\\App (x86)\\app.exe", "\\\\srv\\share\\app.exe", "%ProgramFiles%\\App\\app.exe"]) expect(parseGuacParams({ remoteApp: p })).toEqual({ remoteApp: p });
+    expect(parseGuacParams({ remoteApp: "excel", remoteAppArgs: "/r \"a b.xlsx\"", remoteAppDir: "D:\\Data" })).toEqual({ remoteApp: "||excel", remoteAppArgs: "/r \"a b.xlsx\"", remoteAppDir: "D:\\Data" });
+  });
+  it("saving refuses what would be dropped: the whole desktop must not open instead", () => {
+    for (const bad of [{ remoteApp: "a\\b" }, { remoteApp: "||" }, { remoteApp: "x\ny" }, { remoteApp: 5 }, { remoteApp: "x".repeat(261) }, { remoteApp: "excel", remoteAppArgs: "a\tb" }, { remoteAppArgs: "/x" }]) {
+      expect(badRemoteApp(bad), JSON.stringify(bad)).toBe(true);
+    }
+    for (const ok of [undefined, {}, { remoteApp: "" }, { remoteApp: "excel" }]) expect(badRemoteApp(ok)).toBe(false);
+  });
+  it("goes to the session engine for RDP only, from the resource and never from the Policy", () => {
+    expect(toGuacArgs({ remoteApp: "||excel", remoteAppDir: "D:\\Data", remoteAppArgs: "/r" }, "allow", "RDP")).toEqual({ "remote-app": "||excel", "remote-app-dir": "D:\\Data", "remote-app-args": "/r" });
+    expect(toGuacArgs({ remoteApp: "||excel" }, "allow", "VNC")).toEqual({});
+    expect(resolveGuacParams({}, { remoteApp: "||excel" }).remoteApp).toBeUndefined();
+    expect(resolveGuacParams({ remoteApp: "||excel" }, {}).remoteApp).toBe("||excel");
+  });
+  it("the form's fields survive a round trip", () => {
+    const p = { remoteApp: "||excel", remoteAppDir: "D:\\Data", remoteAppArgs: "/r" };
+    expect(guacFieldsToParams(paramsToGuacFields(p))).toEqual(p);
+    expect(guacFieldsToParams({ ...paramsToGuacFields(p), remoteApp: " " })).toEqual({});
   });
 });

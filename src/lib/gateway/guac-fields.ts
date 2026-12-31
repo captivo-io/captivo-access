@@ -20,12 +20,16 @@ export interface GuacFields {
   blockDownload: string;
   sftpRoot: string;
   rdpSecurity: string;
+  remoteApp: string;
+  remoteAppDir: string;
+  remoteAppArgs: string;
 }
 
 export const EMPTY_GUAC_FIELDS: GuacFields = {
   serverLayout: "", colorDepth: "", enableWallpaper: "", enableTheming: "", enableFontSmoothing: "", enableFullWindowDrag: "",
   fileTransfer: "", blockUpload: "", blockDownload: "", sftpRoot: "", rdpSecurity: "",
   audio: "", printing: "", terminalFontSize: "", terminalColorScheme: "", terminalScrollback: "", terminalType: "",
+  remoteApp: "", remoteAppDir: "", remoteAppArgs: "",
 };
 
 export const TOGGLES: { key: keyof GuacFields; label: string }[] = [
@@ -55,6 +59,9 @@ export function paramsToGuacFields(p: GuacParams): GuacFields {
     terminalScrollback: p.terminalScrollback?.toString() ?? "",
     terminalType: p.terminalType ?? "",
     rdpSecurity: p.rdpSecurity ?? "",
+    remoteApp: p.remoteApp ?? "",
+    remoteAppDir: p.remoteAppDir ?? "",
+    remoteAppArgs: p.remoteAppArgs ?? "",
   };
 }
 
@@ -82,5 +89,11 @@ export function guacFieldsToParams(f: GuacFields): GuacParams {
   if (f.terminalScrollback.trim()) p.terminalScrollback = Number(f.terminalScrollback);
   if (f.terminalType === "xterm-256color" || f.terminalType === "linux") p.terminalType = f.terminalType;
   if (f.rdpSecurity) p.rdpSecurity = f.rdpSecurity;
+  // As typed: the server refuses a name it can't use (badRemoteApp).
+  if (f.remoteApp.trim()) {
+    p.remoteApp = f.remoteApp.trim();
+    if (f.remoteAppDir.trim()) p.remoteAppDir = f.remoteAppDir.trim();
+    if (f.remoteAppArgs.trim()) p.remoteAppArgs = f.remoteAppArgs.trim();
+  }
   return p;
 }

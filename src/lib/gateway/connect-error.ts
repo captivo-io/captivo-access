@@ -49,7 +49,7 @@ export function sessionFailure(status: { code?: number; message?: string } | nul
     case CODE.UPSTREAM_ERROR:
       return out(
         "The computer could not be reached",
-        "The connector could not open a session to it. It may be turned off, or its address, port or security settings may be wrong. " + ASK_ADMIN,
+        "The connector could not open a session to it. It may be turned off, or its address, port or security settings may be wrong. If this resource opens one program, the program may not be published on it. " + ASK_ADMIN,
       );
     case CODE.UPSTREAM_TIMEOUT:
       return out("The computer did not answer in time", "It may be busy or turned off. Try again in a moment.");

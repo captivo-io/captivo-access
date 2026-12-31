@@ -4,7 +4,7 @@ import { can } from "@/lib/auth/roles";
 import { vaultEnabled } from "@/lib/vault/enabled";
 import { setVaultCredential, clearVaultCredential, secretInputFrom, VaultInputError } from "@/lib/vault/store";
 import { db } from "@/lib/db";
-import { parseGuacParams } from "@/lib/gateway/guac-params";
+import { badRemoteApp, parseGuacParams } from "@/lib/gateway/guac-params";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -36,6 +36,7 @@ export const PUT = withTenantRoute(async (req: NextRequest, { params }: { params
   if (!targetHost || !Number.isInteger(port) || port < 1 || port > 65535 || !username || !secret) {
     return NextResponse.json({ error: "invalid_fields" }, { status: 400 });
   }
+  if (protocol === "RDP" && badRemoteApp(b.guacParams)) return NextResponse.json({ error: "invalid_remote_app" }, { status: 400 });
   // The resource must be this tenant's (RLS hides others'): without this check an
   // upsert for another tenant's resource id created a stray row under ours that
   // then blocked that resource's own credential.

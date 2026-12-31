@@ -136,6 +136,7 @@ function errorMessage(code: string | undefined, edit: boolean, detail?: string):
     case "connector_platform": return "This connector is installed as a program, so it can't serve remote desktops, SSH or isolated browsers. Pick a connector installed with Docker.";
     case "remote_desktop_fields_required": return "Enter the internal address, username and password.";
     case "invalid_port": return "The port must be between 1 and 65535.";
+    case "invalid_remote_app": return "Check the program to open: a published name (for example excel) or a full path such as C:\\Program Files\\App\\app.exe. A folder or arguments need a program.";
     case "native_gateway_disabled": return "Remote desktop and SSH are not enabled on this installation.";
     case "isolation_disabled": return "The isolated browser is not enabled on this installation.";
     case "vault_secret_required": return "Enter the password again: it was encrypted for the previous address, username or connector.";
@@ -493,7 +494,9 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
   const nativeRdpShown = kind === "remote" && protocol === "RDP";
   const nativeRdpLocked = ctx.recordingEnabled && ctx.recordingMode === "required";
   const nativeUnrecorded = ctx.recordingEnabled && effRecord;
-  const nativeRdpOn = nativeRdpShown && nativeRdp;
+  // One program only: the user's own client could ask for the whole desktop, so browser sessions only.
+  const singleProgram = nativeRdpShown && guac.remoteApp.trim() !== "";
+  const nativeRdpOn = nativeRdpShown && nativeRdp && !singleProgram;
   const nativeRdpRecorded = nativeUnrecorded || nativeRdpLocked;
   const rdpRecordedReady = routeConnectors.length === 0 || routeConnectors.some((c) => compareSemver(c.version, NATIVE_RDP_RECORDED_MIN_CONNECTOR) !== -1);
   // On a group, native sessions go through members new enough; only all-old is a problem.
@@ -924,10 +927,12 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
             </Row>
           )}
           {nativeRdpShown && (
-            <Row title="Native RDP client" custom={nativeRdpOn} desc={nativeRdpRecorded
+            <Row title="Native RDP client" custom={nativeRdpOn} desc={singleProgram
+              ? "Off while this resource opens one program: a user's own Remote Desktop app could ask for the whole desktop, so the program opens in the browser only."
+              : nativeRdpRecorded
               ? "Users can also download an .rdp file and connect with their own Remote Desktop app (Windows, the Windows App on a Mac or iPhone, FreeRDP). Captivo signs them in with the saved account, so they type no password, and records the screen and the typed text like a session in the browser. The clipboard and drives follow the rules below."
               : "Users can also download an .rdp file and connect with their own Remote Desktop app. Those sessions aren't recorded or watchable, and users sign in to the server with their own account."}>
-              <button type="button" role="switch" aria-checked={nativeRdpOn} aria-label="Native RDP client" className={nativeRdpOn ? "toggle on" : "toggle"} onClick={() => setNativeRdp(!nativeRdp)}><span /></button>
+              <button type="button" role="switch" aria-checked={nativeRdpOn} aria-label="Native RDP client" disabled={singleProgram} className={nativeRdpOn ? "toggle on" : "toggle"} onClick={() => setNativeRdp(!nativeRdp)}><span /></button>
             </Row>
           )}
           {nativeRdpOldConnector && <p className="rf-msg bad">The connector {connector?.name} runs {connector?.version}; native RDP needs {NATIVE_RDP_MIN_CONNECTOR} or later. Update it before users connect.</p>}
