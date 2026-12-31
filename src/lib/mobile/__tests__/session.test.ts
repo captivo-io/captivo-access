@@ -103,6 +103,13 @@ describe("app sign-in codes and tokens", () => {
     expect(reachableFrom({ ...CAPTIVO, idp: "oidc", idpSid: null })).toBe(true);
   });
 
+  it("a token of the support user opens nothing", async () => {
+    const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
+    const { token } = (await redeemMobileCode(code, verifier))!;
+    Object.assign(rows[0].user, { email: "platform-support@captivo.local" });
+    expect(await mobileSessionFromRequest(bearer(token))).toBeNull();
+  });
+
   it("a disabled person's token stops working", async () => {
     const code = await issueMobileCode("u1", challenge, { amr: [], from: LOCAL });
     const { token } = (await redeemMobileCode(code, verifier))!;

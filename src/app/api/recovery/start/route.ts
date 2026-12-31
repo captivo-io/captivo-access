@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import QRCode from "qrcode";
 import { getCurrentUser } from "@/lib/current-user";
+import { withTenantRoute } from "@/lib/tenant/request";
 import { userLinkedNow } from "@/lib/auth/local-sign-in";
 import { generateTotpSecret, totpKeyUri } from "@/lib/auth/totp";
 
@@ -9,7 +10,7 @@ export const runtime = "nodejs";
 // The secret is NOT SAVED here yet — it's only encrypted and stored after
 // the code is verified via /api/recovery POST (an unconfirmed secret never
 // lands in the DB).
-export async function POST() {
+export const POST = withTenantRoute(async () => {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -31,4 +32,4 @@ export async function POST() {
     qr = null; // manual entry still works
   }
   return NextResponse.json({ secret, otpauth, qr });
-}
+});

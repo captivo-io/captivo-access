@@ -56,15 +56,16 @@ var hopByHopHeaders = map[string]bool{
 // denyReasonText maps a DecisionReason (control-plane's evaluateAccess) to a
 // short, human-readable message shown on the 403 deny page.
 var denyReasonText = map[string]string{
-	"no_grant":         "You don't have access to this application.",
-	"expired":          "Your access has expired.",
-	"not_yet":          "Your access hasn't started yet.",
-	"revoked":          "Your access was revoked.",
-	"pending_approval": "Your access is awaiting approval.",
-	"user_disabled":    "Your account is disabled.",
-	"off_schedule":     "Your access isn't available at this time.",
-	"denied":           "Your access request was declined.",
-	"ip_not_allowed":   "Access from your network isn't allowed.",
+	"no_grant":           "You don't have access to this application.",
+	"expired":            "Your access has expired.",
+	"not_yet":            "Your access hasn't started yet.",
+	"revoked":            "Your access was revoked.",
+	"pending_approval":   "Your access is awaiting approval.",
+	"user_disabled":      "Your account is disabled.",
+	"workspace_inactive": "This workspace is not active.",
+	"off_schedule":       "Your access isn't available at this time.",
+	"denied":             "Your access request was declined.",
+	"ip_not_allowed":     "Access from your network isn't allowed.",
 }
 
 // errPageTmpl renders the browser-facing proxy error page: a neutral,

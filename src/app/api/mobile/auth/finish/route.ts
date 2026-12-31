@@ -10,6 +10,7 @@ import { CONFIRM_PAGE_CSP, confirmPage } from "@/lib/mobile/confirm-page";
 import { workspaceView } from "@/lib/mobile/views";
 import { mobileCan } from "@/lib/mobile/route";
 import { issueMobileCode, reachableFrom } from "@/lib/mobile/session";
+import { isSupportSession } from "@/lib/support/origin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 
@@ -32,7 +33,10 @@ async function arrival() {
   const admin = mobileCan(user.role, "read_console") || mobileCan(user.role, "manage_tenants");
   // The app's sign-in belongs to the provider session this browser signed in
   // with: closing that device at Captivo ID (back-channel logout) ends it.
-  const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true, idp: true, idpIssuer: true, idpSub: true, idpSid: true } });
+  const web = await db.session.findFirst({ where: { tokenHash: sha256(token) }, select: { amr: true, emergency: true, supportOriginId: true, idp: true, idpIssuer: true, idpSub: true, idpSid: true } });
+  // A support session and an emergency passkey's sign-in last an hour and end
+  // with what they came from; the app's would last thirty days with no tie to it.
+  if (!web || web.emergency || isSupportSession({ supportOriginId: web.supportOriginId, user })) return { error: "signin" } as const;
   return { challenge, token, user, admin, web } as const;
 }
 
@@ -80,8 +84,8 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   if (answer !== "yes") return toApp({ error: "cancelled" });
   if (!at.admin) return toApp({ error: "not_admin" });
 
-  const from = { idp: at.web?.idp ?? null, idpIssuer: at.web?.idpIssuer ?? null, idpSub: at.web?.idpSub ?? null, idpSid: at.web?.idpSid ?? null };
-  if (!at.web || !reachableFrom(from)) return toApp({ error: "signin" });
+  const from = { idp: at.web.idp ?? null, idpIssuer: at.web.idpIssuer ?? null, idpSub: at.web.idpSub ?? null, idpSid: at.web.idpSid ?? null };
+  if (!reachableFrom(from)) return toApp({ error: "signin" });
   const code = await issueMobileCode(at.user.id, at.challenge, {
     amr: at.web.amr,
     userAgent: "Captivo Admin app",

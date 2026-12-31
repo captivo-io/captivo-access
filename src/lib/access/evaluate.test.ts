@@ -37,6 +37,13 @@ describe("evaluateAccess", () => {
     mockUser(null);
     expect(await evaluateAccess("u", "s", NOW)).toEqual({ allow: false, reason: "user_disabled" });
   });
+  it("denies everything in a suspended or deleted workspace, grant or not", async () => {
+    for (const tenant of [{ status: "SUSPENDED", deletedAt: null }, { status: "ACTIVE", deletedAt: NOW }]) {
+      vi.mocked(db.user.findUnique).mockResolvedValue({ status: "ACTIVE", tenant } as unknown as User);
+      mockGrants([grant()]);
+      expect(await evaluateAccess("u", "s", NOW)).toEqual({ allow: false, reason: "workspace_inactive" });
+    }
+  });
   it("denies no_grant when the user has no grants for the site", async () => {
     mockUser("ACTIVE"); mockGrants([]);
     expect(await evaluateAccess("u", "s", NOW)).toEqual({ allow: false, reason: "no_grant" });

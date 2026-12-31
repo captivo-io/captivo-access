@@ -226,6 +226,29 @@ export function passkeyAddedEmail(input: {
   return { subject, html, text };
 }
 
+/** To the person: their recovery app was set up, replaced or removed. */
+export function recoveryAppEmail(input: {
+  name: string;
+  workspace: string;
+  change: "set up" | "replaced" | "removed";
+  ip: string | null;
+  userAgent: string | null;
+  consoleUrl: string;
+}): { subject: string; html: string; text: string } {
+  const subject = `Your recovery app in ${input.workspace} was ${input.change}`;
+  const effect = input.change === "removed" ? "Its codes no longer open your account." : `Its codes can add a new passkey to your account${input.change === "replaced" ? "; the previous app's codes no longer work" : ""}.`;
+  const { html, text } = renderEmail({
+    heading: `Your recovery app was ${input.change}`,
+    bodyLines: [
+      `Hello ${escapeHtml(input.name)}, the recovery app of your account in <b>${escapeHtml(input.workspace)}</b> was ${input.change}${input.ip ? `, from ${escapeHtml(input.ip)}` : ""}. ${effect}`,
+      ...(input.userAgent ? [`Browser: ${escapeHtml(input.userAgent.slice(0, 200))}`] : []),
+      "If this was you, there is nothing to do. If not, tell your administrator now.",
+    ],
+    button: input.consoleUrl ? { label: "Open your recovery settings", url: `${input.consoleUrl}/settings/recovery` } : undefined,
+  });
+  return { subject, html, text };
+}
+
 /** To every owner: an emergency passkey was used or turned on. */
 export function emergencyPasskeyEmail(input: {
   kind: "used" | "enabled";

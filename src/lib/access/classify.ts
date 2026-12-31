@@ -4,7 +4,7 @@ import { parseSchedule, isWithinSchedule } from "./schedule";
 // page) can share it with the access check in evaluate.ts.
 
 export type DecisionReason =
-  | "allow" | "user_disabled" | "no_grant"
+  | "allow" | "user_disabled" | "workspace_inactive" | "no_grant"
   | "revoked" | "denied" | "not_yet" | "off_schedule" | "expired" | "pending_approval";
 
 export interface Decision { allow: boolean; reason: DecisionReason }
