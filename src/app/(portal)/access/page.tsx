@@ -11,6 +11,7 @@ import { remaining } from "@/lib/portal/time-remaining";
 import { securityStatus } from "@/lib/portal/security-status";
 import { launchHref } from "@/lib/portal/launch-href";
 import { nativeRdpMode } from "@/lib/gateway/native-rdp";
+import { parseGuacParams } from "@/lib/gateway/guac-params";
 import { moderationRequired } from "@/lib/moderation/rules";
 import { nativeSshMode } from "@/lib/gateway/native-ssh";
 import { tunnelBlock } from "@/lib/gateway/tcp-tunnel";
@@ -67,7 +68,7 @@ async function AccessPageImpl() {
 
     // Needs a moderator: only what a moderator can watch opens (lib/moderation/rules.ts).
     const moderated = moderationRequired(g.site);
-    const rdpMode = nativeRdpMode({ accessMode: g.site.accessMode, nativeRdp: g.site.nativeRdp, protocol: g.site.vaultCredential?.protocol, recorded, recordingRequired: required, connectorVersion: newestVersion(g.site) });
+    const rdpMode = nativeRdpMode({ accessMode: g.site.accessMode, nativeRdp: g.site.nativeRdp, protocol: g.site.vaultCredential?.protocol, recorded, recordingRequired: required, connectorVersion: newestVersion(g.site), singleProgram: !!parseGuacParams(g.site.vaultCredential?.guacParams).remoteApp });
     const sshMode = nativeSshMode({ accessMode: g.site.accessMode, nativeSsh: g.site.nativeSsh, protocol: g.site.vaultCredential?.protocol, recorded, recordingRequired: required, connectorVersion: newestVersion(g.site) });
     const startISO = g.startsAt ? g.startsAt.toISOString() : null;
     const endISO = g.endsAt ? g.endsAt.toISOString() : null;

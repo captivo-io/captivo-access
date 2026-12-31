@@ -20,7 +20,7 @@ export const NATIVE_RDP_MIN_CONNECTOR = "2.39.0";
 /** Connectors sign in for a recorded native RDP session from this release on. */
 export const NATIVE_RDP_RECORDED_MIN_CONNECTOR = "2.52.0";
 
-export type NativeRdpBlock = "off" | "not_rdp" | "recording_required" | "connector_outdated";
+export type NativeRdpBlock = "off" | "not_rdp" | "recording_required" | "connector_outdated" | "single_program";
 export type NativeRdpMode = "recorded" | "direct";
 
 type NativeRdpFacts = {
@@ -28,12 +28,16 @@ type NativeRdpFacts = {
   /** Sessions on this resource are recorded (the Policy and its own setting). */
   recorded?: boolean;
   recordingRequired: boolean; connectorVersion: string | null | undefined;
+  /** The resource opens one program only (guac-params.ts remoteApp). */
+  singleProgram?: boolean;
 };
 
 /** How the user's own RDP client reaches this resource now, or why it can't. */
 export function nativeRdpMode(s: NativeRdpFacts): NativeRdpMode | NativeRdpBlock {
   if (s.accessMode !== "GATEWAY" || String(s.protocol ?? "").toUpperCase() !== "RDP") return "not_rdp";
   if (!s.nativeRdp) return "off";
+  // The .rdp file is the user's to edit, so their own client could ask for the whole desktop.
+  if (s.singleProgram) return "single_program";
   const recorded = s.recorded || s.recordingRequired;
   // A version that isn't plain semver (a dev build) is let through; the gateway
   // still reports a connector that can't carry the stream.

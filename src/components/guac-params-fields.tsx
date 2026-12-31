@@ -34,6 +34,23 @@ export function GuacParamsFields({ value, onChange, protocol, policy }: { value:
   const scrollLabel = policy?.terminalScrollback ? `Inherit policy (${policy.terminalScrollback} lines)` : inherit("1000 lines");
   return (
     <div className="guac-fields">
+      {protocol === "RDP" && (
+        <label className="field"><span className="field-label">Open one program</span>
+          <input className="input" type="text" value={value.remoteApp} placeholder="Empty: the whole desktop" maxLength={260} onChange={(e) => set("remoteApp", e.target.value)} />
+          <span className="field-hint">The name the program is published under on the Windows server (RemoteApp), or its full path if the server allows it. The session then shows only that program. Windows decides which programs may start; Captivo doesn&apos;t limit what the program itself can open.</span>
+        </label>
+      )}
+      {protocol === "RDP" && value.remoteApp.trim() !== "" && (
+        <>
+          <label className="field"><span className="field-label">Program arguments</span>
+            <input className="input" type="text" value={value.remoteAppArgs} placeholder="None" maxLength={1000} onChange={(e) => set("remoteAppArgs", e.target.value)} />
+            <span className="field-hint">Not for passwords: everyone who can edit this resource sees them.</span>
+          </label>
+          <label className="field"><span className="field-label">Start in folder</span>
+            <input className="input" type="text" value={value.remoteAppDir} placeholder="The program&apos;s default" maxLength={260} onChange={(e) => set("remoteAppDir", e.target.value)} />
+          </label>
+        </>
+      )}
       {showLayout && (
         <label className="field"><span className="field-label">Keyboard layout {protocol ? "" : "(RDP)"}</span>
           <select className="select" value={value.serverLayout} onChange={(e) => set("serverLayout", e.target.value)}>

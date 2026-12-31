@@ -13,6 +13,7 @@ describe("nativeRdpBlock", () => {
     expect(nativeRdpBlock({ ...base, protocol: "SSH" })).toBe("not_rdp");
     expect(nativeRdpBlock({ ...base, accessMode: "ISOLATED" })).toBe("not_rdp");
     expect(nativeRdpBlock({ ...base, nativeRdp: false })).toBe("off");
+    expect(nativeRdpBlock({ ...base, singleProgram: true })).toBe("single_program");
     expect(nativeRdpBlock({ ...base, recordingRequired: true })).toBe("connector_outdated");
     expect(nativeRdpBlock({ ...base, connectorVersion: "2.35.1" })).toBe("connector_outdated");
   });

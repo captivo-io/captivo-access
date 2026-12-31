@@ -19,6 +19,42 @@ export interface GuacParams {
   terminalScrollback?: number;
   /** SSH: what the server is told the terminal is. guacd (patched) defaults to xterm-256color; "linux" is for old systems without it. */
   terminalType?: "xterm-256color" | "linux";
+  /**
+   * RDP: open one published Windows program (RemoteApp) instead of the desktop.
+   * A registered name as "||name", or a path the server allows. The resource's
+   * own setting, never the Policy's.
+   */
+  remoteApp?: string;
+  remoteAppDir?: string;
+  remoteAppArgs?: string;
+}
+
+const APP_PATH = /^([A-Za-z]:\\|\\\\|%[A-Za-z_]+%\\)/;
+const text = (v: unknown, max: number): string | undefined => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return s && s.length <= max && !/[\x00-\x1f\x7f]/.test(s) ? s : undefined;
+};
+
+/** The program as Windows takes it: a full path as it is, a bare registered name with the "||" that marks one. */
+function programName(v: unknown): string | undefined {
+  const s = text(v, 260);
+  if (!s) return undefined;
+  if (APP_PATH.test(s)) return s;
+  const name = s.replace(/^\|\|/, "").trim();
+  return name && !/[\\/|<>:"*?]/.test(name) ? `||${name}` : undefined;
+}
+
+/**
+ * A single program was asked for but can't be stored. Saving must refuse it:
+ * dropped, the resource would open the whole desktop.
+ */
+export function badRemoteApp(input: unknown): boolean {
+  const o = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const given = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
+  return (given(o.remoteApp) && !programName(o.remoteApp))
+    || (given(o.remoteAppDir) && !text(o.remoteAppDir, 260))
+    || (given(o.remoteAppArgs) && !text(o.remoteAppArgs, 1000))
+    || (!given(o.remoteApp) && (given(o.remoteAppDir) || given(o.remoteAppArgs)));
 }
 
 export const TERMINAL_COLOR_SCHEMES: { value: string; label: string }[] = [
@@ -75,6 +111,14 @@ export function parseGuacParams(input: unknown): GuacParams {
   const sb = typeof o.terminalScrollback === "string" && o.terminalScrollback.trim() ? Number(o.terminalScrollback) : o.terminalScrollback;
   if (typeof sb === "number" && Number.isInteger(sb) && sb >= 100 && sb <= 100000) out.terminalScrollback = sb;
   if (o.terminalType === "xterm-256color" || o.terminalType === "linux") out.terminalType = o.terminalType;
+  const app = programName(o.remoteApp);
+  if (app) {
+    out.remoteApp = app;
+    const dir = text(o.remoteAppDir, 260);
+    const args = text(o.remoteAppArgs, 1000);
+    if (dir) out.remoteAppDir = dir;
+    if (args) out.remoteAppArgs = args;
+  }
   return out;
 }
 
@@ -98,6 +142,9 @@ export function resolveGuacParams(resource: GuacParams, policy: GuacParams): Gua
     terminalColorScheme: resource.terminalColorScheme ?? policy.terminalColorScheme,
     terminalScrollback: resource.terminalScrollback ?? policy.terminalScrollback,
     terminalType: resource.terminalType ?? policy.terminalType,
+    remoteApp: resource.remoteApp,
+    remoteAppDir: resource.remoteAppDir,
+    remoteAppArgs: resource.remoteAppArgs,
   };
 }
 
@@ -122,6 +169,11 @@ export function toGuacArgs(p: GuacParams, clipboardMode: string, protocol: "RDP"
   if (clipboardMode === "no_copy" || clipboardMode === "none") a["disable-copy"] = "true";
   if (clipboardMode === "no_paste" || clipboardMode === "none") a["disable-paste"] = "true";
   if (protocol === "RDP" && p.rdpSecurity) a["security"] = p.rdpSecurity;
+  if (protocol === "RDP" && p.remoteApp) {
+    a["remote-app"] = p.remoteApp;
+    if (p.remoteAppDir) a["remote-app-dir"] = p.remoteAppDir;
+    if (p.remoteAppArgs) a["remote-app-args"] = p.remoteAppArgs;
+  }
   if (protocol === "RDP" && p.disableAudio) a["disable-audio"] = "true";
   if (protocol === "RDP" && p.enablePrinting) {
     a["enable-printing"] = "true";

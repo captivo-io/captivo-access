@@ -1,6 +1,6 @@
 import { isEgressMode, parseEgressHosts, type EgressMode } from "@/lib/isolation/egress";
 import { secretInputFrom, type SecretInput } from "@/lib/vault/secret-input";
-import { parseGuacParams, type GuacParams } from "@/lib/gateway/guac-params";
+import { badRemoteApp, parseGuacParams, type GuacParams } from "@/lib/gateway/guac-params";
 import { CHECKOUT_DEFAULT_MINUTES, validCheckoutMinutes } from "@/lib/vault/checkout-limits";
 import { DB_ENGINES, dbParamsFrom, type DbEngine, type DbParams } from "@/lib/database/params";
 import { kubeParamsFrom, parseApiServer, type KubeParams } from "@/lib/kubernetes/params";
@@ -212,6 +212,7 @@ export function validateSiteInput(
     if (!targetHost || !username) return { ok: false, error: "remote_desktop_fields_required" };
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) return { ok: false, error: "invalid_port" };
     if (opts.requireSecret && !secret) return { ok: false, error: "remote_desktop_fields_required" };
+    if (protocol === "RDP" && badRemoteApp(body.guacParams)) return { ok: false, error: "invalid_remote_app" };
     return {
       ok: true,
       mode: "GATEWAY",
