@@ -168,7 +168,7 @@ func TestAnUnansweredStatusPushesNoPolicy(t *testing.T) {
 			return connectPolicy("", "", RecordingPolicy{}), errors.New("down")
 		}
 		return connectPolicy("10.0.0.0/8:*", "", RecordingPolicy{}), nil
-	}, 10*time.Millisecond)
+	}, func() {}, 10*time.Millisecond)
 	_ = st.SetReadDeadline(time.Now().Add(5 * time.Second))
 	f, err := tunnel.ReadFrame(st)
 	var p tunnel.Policy
@@ -196,5 +196,42 @@ func TestAWorkspaceSignOutClosesItsWebSockets(t *testing.T) {
 	endWebSockets(nil, ticketSelector{TenantID: "ta"}, "session_ended")
 	if !a || b {
 		t.Fatalf("closed: its own %v, another workspace's %v", a, b)
+	}
+}
+
+// The connection ends while the control plane is still answering "online".
+func TestAnOnlineThatCameTooLateIsTakenBack(t *testing.T) {
+	closed := make(chan struct{})
+	var asked, gone atomic.Int32
+	done := make(chan struct{})
+	go func() {
+		pushWhenKnown(nil, closed, func() (tunnel.Policy, error) {
+			asked.Add(1)
+			close(closed)
+			return tunnel.Policy{}, nil
+		}, func() { gone.Add(1) }, time.Millisecond)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("still asking for a connector that is gone")
+	}
+	if asked.Load() != 1 || gone.Load() != 1 {
+		t.Fatalf("asked %d, taken back %d", asked.Load(), gone.Load())
+	}
+}
+
+// What an isolated session's last events say after its resource was deleted.
+func TestAnIsolatedSessionsResourceIsRemembered(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"transport":"kasm","tenantId":"t-iso"}`))
+	}))
+	defer srv.Close()
+	if _, ok := kasmDescriptor(&ControlClient{BaseURL: srv.URL, HTTP: srv.Client()}, "u", "site-iso"); !ok {
+		t.Fatal("no descriptor")
+	}
+	if got := siteTenants.of("site-iso"); got != "t-iso" {
+		t.Fatalf("workspace %q", got)
 	}
 }

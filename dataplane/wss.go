@@ -74,14 +74,22 @@ func (s *Server) HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		}
 		return connectPolicy(policy, logLevel, rec), err
 	}
+	// Only while no newer connection of this connector has taken its place.
+	offline := func() {
+		if s.reg.Get(connectorID) == nil {
+			_, _, _, _ = s.ctrl.ReportStatus(connectorID, "OFFLINE", r.RemoteAddr, "", "", "", "", "")
+		}
+	}
 	if p, err := online(); err == nil {
 		go runControl(sess, connectorID, s.ctrl, &p)
 	} else {
 		// No answer is not an empty policy, which would open every target: the
-		// connector keeps what it has until the control plane says.
+		// connector keeps what it has until the control plane says. One that has
+		// just started has no rule of the console's yet, only its own environment's;
+		// no new session is allowed without the control plane either.
 		log.Printf("connector %s: the control plane did not take its status (%v); trying again", connectorID, err)
 		go runControl(sess, connectorID, s.ctrl, nil)
-		go pushWhenKnown(sess, mux.CloseChan(), online, statusRetryEvery)
+		go pushWhenKnown(sess, mux.CloseChan(), online, offline, statusRetryEvery)
 	}
 	defer func() {
 		if s.reg.RemoveIfSame(connectorID, sess) {

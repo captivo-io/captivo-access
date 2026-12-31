@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/kurtserdar/captivo-access/tunnel"
+	"log"
 
 	"bytes"
 	"encoding/json"
@@ -485,7 +486,8 @@ func (c *ControlClient) CheckAccess(userID, siteID, clientIP string) (allow bool
 // RunAuditFlush. An answer this cannot read still means the batch was taken.
 func (c *ControlClient) SendAudit(events []AuditEvent) (refused []int, err error) {
 	var out struct {
-		Failed []int `json:"failed"`
+		Failed  []int `json:"failed"`
+		Dropped int   `json:"dropped"`
 	}
 	if err := c.post("/api/internal/audit/log", map[string]any{"events": events}, &out); err != nil {
 		var syntax *json.SyntaxError
@@ -493,6 +495,9 @@ func (c *ControlClient) SendAudit(events []AuditEvent) (refused []int, err error
 			return nil, nil
 		}
 		return nil, err
+	}
+	if out.Dropped > 0 {
+		log.Printf("audit: %d event(s) belong to no workspace the control plane knows and were not stored", out.Dropped)
 	}
 	return out.Failed, nil
 }

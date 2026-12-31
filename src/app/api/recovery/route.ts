@@ -10,6 +10,7 @@ import { recoveryAppEmail } from "@/lib/email/templates";
 import { workspaceView } from "@/lib/mobile/views";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
+import { afterCommit } from "@/lib/tenant/context";
 
 /** Whoever holds the recovery app can add a passkey later: setting, replacing or removing it is written down and told to the owner, like a passkey. */
 async function recoveryAppChanged(req: NextRequest, user: { id: string; email: string; name: string }, change: "set up" | "replaced" | "removed"): Promise<void> {
@@ -25,7 +26,8 @@ async function recoveryAppChanged(req: NextRequest, user: { id: string; email: s
   });
   try {
     const ws = await workspaceView();
-    await sendMail({ to: user.email, ...recoveryAppEmail({ name: user.name, workspace: ws.slug ?? ws.name, change, ip, userAgent: req.headers.get("user-agent"), consoleUrl: ws.origin }) });
+    const mail = recoveryAppEmail({ name: user.name, workspace: ws.slug ?? ws.name, change, ip, userAgent: req.headers.get("user-agent"), consoleUrl: ws.origin });
+    await afterCommit(() => sendMail({ to: user.email, ...mail }));
   } catch (e) {
     console.warn(`[auth] recovery app notice not sent for ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
   }

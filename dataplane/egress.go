@@ -20,7 +20,7 @@ type kasmEgress struct {
 
 // egressCall registers or releases a session's rule on the connector. A
 // connector that predates the egress proxy answers with no token: the session
-// then runs as before (its browser still has a network of its own).
+// is then refused, unless its rule is open or only reports (kasmtunnel.go).
 func egressCall(s *Session, req tunnel.EgressRequest) (tunnel.EgressResponse, error) {
 	var out tunnel.EgressResponse
 	if s == nil || s.mux == nil {

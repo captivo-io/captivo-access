@@ -196,9 +196,8 @@ func (ls *liveSession) controllable() bool {
 func (ls *liveSession) fromController(viewerUserID string, msg []byte) {
 	ls.mu.Lock()
 	input := ls.adminInput
-	ok := viewerUserID != "" && ls.controlOwner == viewerUserID
 	ls.mu.Unlock()
-	if ok && input != nil {
+	if input != nil && ls.viewerInputAllowed(viewerUserID) {
 		input(msg)
 	}
 }

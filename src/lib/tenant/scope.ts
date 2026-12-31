@@ -1,5 +1,5 @@
 import { base } from "@/lib/db";
-import { withScope } from "@/lib/tenant/context";
+import { outsideScope, withScope } from "@/lib/tenant/context";
 import { multiTenantEnabled } from "@/lib/tenant/enabled";
 
 // Establishes the tenant scope for `fn` (and everything it awaits).
@@ -72,11 +72,12 @@ export function withTenant<T>(
 ): Promise<T> {
   if (!multiTenantEnabled()) return withScope({ tenantId }, fn);
   const startedAt = Date.now();
-  return base
+  const after: (() => Promise<unknown>)[] = [];
+  const done = base
     .$transaction(
       async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.current_tenant', ${tenantId}, true)`;
-        return withScope({ tenantId, tx }, fn);
+        return withScope({ tenantId, tx, after }, fn);
       },
       { timeout: opts?.budgetMs ?? DEFAULT_SCOPE_BUDGET_MS },
     )
@@ -88,4 +89,13 @@ export function withTenant<T>(
         console.warn(`tenant scope held a connection for ${heldMs}ms (budget ${opts?.budgetMs ?? DEFAULT_SCOPE_BUDGET_MS}ms)`);
       }
     });
+  // afterCommit's work: the caller has its answer already, each piece is on its own.
+  return done.then((result) => {
+    for (const work of after) {
+      void outsideScope(() => withTenant(tenantId, work, { budgetMs: SLOW_SCOPE_BUDGET_MS })).catch((e) =>
+        console.warn(`work after a request failed: ${e instanceof Error ? e.message : String(e)}`),
+      );
+    }
+    return result;
+  });
 }

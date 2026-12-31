@@ -2,8 +2,11 @@ package main
 
 import (
 	"errors"
+	"io"
+	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
 )
@@ -86,4 +89,42 @@ func TestSendFinalizedVideoToleratesNilSend(t *testing.T) {
 	// The finalize path runs after the session ends; a torn-down recorder must not
 	// panic the goroutine.
 	sendFinalizedVideo(nil, "acme", "k1", 0, []byte("x"))
+}
+
+func TestASessionWaitsForItsRecordingToRun(t *testing.T) {
+	old := kasmRecordingStart
+	kasmRecordingStart = 300 * time.Millisecond
+	defer func() { kasmRecordingStart = old }()
+	start := func(answer string, hangUp bool) (io.Reader, error) {
+		us, host := net.Pipe()
+		t.Cleanup(func() { us.Close(); host.Close() })
+		go func() {
+			_, _ = host.Read(make([]byte, 4096))
+			_, _ = io.WriteString(host, answer)
+			if hangUp {
+				_ = host.Close()
+			}
+		}()
+		return startKasmRecording(us, "GET /session/x/rec HTTP/1.0\r\n\r\n")
+	}
+	for name, c := range map[string]struct {
+		answer string
+		hangUp bool
+	}{
+		"no answer":            {"", true},
+		"refused":              {"HTTP/1.0 404 Not Found\r\n\r\n{}", true},
+		"capture failed":       {"HTTP/1.0 200 OK\r\n\r\n", true},
+		"capture says nothing": {"HTTP/1.0 200 OK\r\n\r\n", false},
+	} {
+		if v, err := start(c.answer, c.hangUp); err == nil || v != nil {
+			t.Errorf("%s: taken for a recording", name)
+		}
+	}
+	v, err := start("HTTP/1.0 200 OK\r\nContent-Type: video/webm\r\n\r\nwebm-bytes", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := io.ReadAll(v); string(b) != "webm-bytes" {
+		t.Fatalf("the video lost bytes: %q", b)
+	}
 }

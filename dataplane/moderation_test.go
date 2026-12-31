@@ -144,3 +144,24 @@ func TestNobodyControlsTheirOwnModeratedSession(t *testing.T) {
 		t.Fatal("a guest's input paused while the moderator watches")
 	}
 }
+
+// Native SSH takes a viewer's typing through fromController.
+func TestAGuestsTypingWaitsForTheModeratorOnSSHToo(t *testing.T) {
+	_, ls, _ := moderatedSession(t, time.Hour)
+	var typed []string
+	ls.mu.Lock()
+	ls.adminInput = func(b []byte) { typed = append(typed, string(b)) }
+	ls.mu.Unlock()
+	if err := ls.setControlAs("guest:g1", "Ada (guest)", false); err != nil {
+		t.Fatal(err)
+	}
+	ls.fromController("guest:g1", []byte("before"))
+	_, done := ls.watch(context.Background(), watcher{id: "admin1"})
+	ls.fromController("guest:g1", []byte("watched"))
+	done()
+	ls.fromController("guest:g1", []byte("after"))
+	ls.fromController("guest:g2", []byte("another"))
+	if len(typed) != 1 || typed[0] != "watched" {
+		t.Fatalf("reached the server: %v", typed)
+	}
+}
