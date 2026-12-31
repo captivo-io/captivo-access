@@ -85,3 +85,22 @@ func TestKeepNames(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEndedNameOpensNoOtherBrowser(t *testing.T) {
+	s := keptKasms{m: map[string]*keptKasm{}, ended: map[string]time.Time{}}
+	if s.refused("a") {
+		t.Fatal("refused before anything ended")
+	}
+	s.refuse("a")
+	if !s.refused("a") || s.refused("b") {
+		t.Fatal("the ended name must be refused, and no other")
+	}
+	s.ended["a"] = time.Now().Add(-endedNameFor - time.Second)
+	if s.refused("a") {
+		t.Fatal("refused for ever")
+	}
+	s.refuse("b")
+	if len(s.ended) != 1 {
+		t.Fatalf("old names are kept: %v", s.ended)
+	}
+}

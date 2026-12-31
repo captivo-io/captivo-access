@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -28,9 +29,14 @@ func parseKasmKeep(s string) string {
 type keptKasms struct {
 	mu sync.Mutex
 	m  map[string]*keptKasm
+	// Names of sessions an administrator or a rule ended. The phone's page tries
+	// again as after any lost connection, and must not be given a new browser.
+	ended map[string]time.Time
 }
 
-var keptBrowsers = keptKasms{m: map[string]*keptKasm{}}
+const endedNameFor = 10 * time.Minute // longer than a page goes on trying
+
+var keptBrowsers = keptKasms{m: map[string]*keptKasm{}, ended: map[string]time.Time{}}
 
 func keptKasmKey(by kasmCaller) string { return by.userID + "\x00" + by.siteID + "\x00" + by.keep }
 
@@ -40,6 +46,7 @@ type keptKasm struct {
 	usual                bool // the backend is the hub, which takes no password of ours
 	dial                 func() (net.Conn, error)
 	auth                 func(token, clientIP string)
+	away                 *atomic.Bool // the hub's: nobody is at it
 
 	mu   sync.Mutex
 	conn net.Conn // the connection now showing it
@@ -52,6 +59,25 @@ func (s *keptKasms) get(key string) *keptKasm {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.m[key]
+}
+
+// refuse keeps a name from opening another browser for a while.
+func (s *keptKasms) refuse(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, at := range s.ended {
+		if time.Since(at) > endedNameFor {
+			delete(s.ended, k)
+		}
+	}
+	s.ended[key] = time.Now()
+}
+
+func (s *keptKasms) refused(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at, ok := s.ended[key]
+	return ok && time.Since(at) <= endedNameFor
 }
 
 func (s *keptKasms) put(key string, k *keptKasm) (forget func()) {
@@ -106,11 +132,13 @@ func (k *keptKasm) show(at kasmMount, w http.ResponseWriter, r *http.Request) bo
 		return false
 	}
 	k.uses++
+	k.setAway(false)
 	k.mu.Unlock()
 	defer func() {
 		k.mu.Lock()
 		k.uses--
 		k.left = time.Now()
+		k.setAway(k.uses == 0)
 		k.mu.Unlock()
 	}()
 	proxy := newKasmProxy(k.backendAddr, at.framedBy, k.open)
@@ -118,6 +146,12 @@ func (k *keptKasm) show(at kasmMount, w http.ResponseWriter, r *http.Request) bo
 	setKasmVNCAuth(r, !k.usual, k.vncAuth)
 	proxy.ServeHTTP(w, r)
 	return true
+}
+
+func (k *keptKasm) setAway(on bool) {
+	if k.away != nil {
+		k.away.Store(on)
+	}
 }
 
 // end closes the browser: its user left, or an administrator or a rule ended it.

@@ -23,6 +23,8 @@ export function sessionEndMessage(reason: string): string {
       return "The session ended because no moderator was watching it.";
     case "signed_out":
       return "You were signed out: your sign-in expired or was ended.";
+    case "ended_by_admin":
+      return "An administrator ended this session.";
     case "session_ended":
       return "Your sign-in was ended by an administrator.";
     default:

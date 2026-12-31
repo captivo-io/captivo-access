@@ -97,6 +97,7 @@ type linkLab struct {
 	hub   *SessionHub
 	url   string
 	deny  bool
+	cmds  *CommandPolicy
 }
 
 func newLinkLab(t *testing.T) *linkLab {
@@ -110,7 +111,7 @@ func newLinkLab(t *testing.T) *linkLab {
 		case "/api/internal/access/check":
 			_ = json.NewEncoder(w).Encode(map[string]any{"allow": !lab.deny, "reason": "revoked"})
 		case "/api/internal/gateway/descriptor":
-			_ = json.NewEncoder(w).Encode(map[string]any{"protocol": "ssh", "targetHost": "h", "targetPort": 22, "guacdAddress": "g:4822", "connectorId": "c1"})
+			_ = json.NewEncoder(w).Encode(map[string]any{"protocol": "ssh", "targetHost": "h", "targetPort": 22, "guacdAddress": "g:4822", "connectorId": "c1", "commands": lab.cmds})
 		default:
 			_, _ = w.Write([]byte("{}"))
 		}
@@ -329,5 +330,32 @@ func TestASilentPhoneIsAway(t *testing.T) {
 	setTimes(t, 300*time.Millisecond, 200*time.Millisecond)
 	lab := newLinkLab(t)
 	lab.until(lab.open("ann", "keep=1"), "step") // and then says nothing, its socket still open
+	eventually(t, "the session ends", lab.guacd.over)
+}
+
+func TestACommandListHoldsAfterACutOff(t *testing.T) {
+	setTimes(t, 10*time.Second, 5*time.Second)
+	lab := newLinkLab(t)
+	lab.cmds = &CommandPolicy{Mode: "deny", Entries: []string{"rm"}, Name: "l"}
+	c := lab.open("ann", "keep=1")
+	id := ""
+	for _, in := range lab.until(c, "step") {
+		if in.op == "captivo-session" {
+			id = in.args[0]
+		}
+	}
+	// Cut off with Ctrl and a finger down.
+	send(t, c, "3.key,5.65507,1.1;5.touch,1.4,2.10,2.20,1.5,1.5,1.0,1.1;")
+	eventually(t, "both reach guacd", func() bool { return lab.guacd.heard("key 65507 1") && lab.guacd.heard("touch 4 10 20 5 5 0 1") })
+	_ = c.CloseNow()
+	eventually(t, "both are let go", func() bool { return lab.guacd.heard("key 65507 0") && lab.guacd.heard("touch 4 10 20 0 0 0 0") })
+	c = lab.open("ann", "resume="+id)
+	lab.until(c, "step")
+	send(t, c, "3.key,3.114,1.1;3.key,3.109,1.1;3.key,2.32,1.1;3.key,3.120,1.1;3.key,5.65293,1.1;")
+	eventually(t, "the refused line is dropped", func() bool { return lab.guacd.heard("key 99 1") })
+	if lab.guacd.heard("key 65293 1") {
+		t.Error("the refused line ran")
+	}
+	send(t, c, "10.disconnect;")
 	eventually(t, "the session ends", lab.guacd.over)
 }

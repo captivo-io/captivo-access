@@ -288,6 +288,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		}
 	}()
 	// browser -> guacd (vendor input; suppressed while an admin holds control)
+	link.gate = cmdg
 	link.serve = func(out *guacBrowser) {
 		defer close(out.read)
 		for {

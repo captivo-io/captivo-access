@@ -131,3 +131,74 @@ func TestBrowserSSHGateReadsWholeMessages(t *testing.T) {
 		t.Fatalf("part of an unreadable message: %q", out)
 	}
 }
+
+// typeSyms presses and releases keys as given: +k down, -k up.
+func typeSyms(k *guacCmdGate, syms ...int) (string, []string) {
+	var fwd strings.Builder
+	var notes []string
+	for _, s := range syms {
+		out, n := k.process(keyMsg(max(s, -s), s > 0))
+		fwd.Write(out)
+		notes = append(notes, n...)
+	}
+	return fwd.String(), notes
+}
+
+// What the terminal types, the gate must read: each of these ran a refused line unseen.
+func TestBrowserSSHGateReadsKeysAsTheTerminalDoes(t *testing.T) {
+	const ctrlR, altL, metaL, f1 = 0xffe4, 0xffe9, 0xffe7, 0xffbe
+	for name, before := range map[string][]int{
+		"both Ctrl keys, one let go":             {ksControlL, ctrlR, -ctrlR},
+		"a Ctrl whose release came once":         {ksControlL, ksControlL, -ksControlL},
+		"Ctrl with a key that then does nothing": {ksControlL, '9', -'9', -ksControlL},
+		"an F key first":                         {f1, -f1},
+		"Alt let go again":                       {altL, -altL},
+	} {
+		k := newGuacCmdGate(deny("rm"))
+		typeSyms(k, before...)
+		if _, notes := typeText(k, "rm x\r"); len(notes) != 1 {
+			t.Errorf("%s: the line was not refused: %v", name, notes)
+		}
+	}
+	// The number pad types too, and a keysym is cut to 16 bits.
+	k := newGuacCmdGate(deny("mkfs.4"))
+	typeText(k, "mkfs")
+	typeSyms(k, 0xffae, 0xffb4)
+	if _, notes := typeText(k, " x\r"); len(notes) != 1 {
+		t.Errorf("the number pad was not read: %v", notes)
+	}
+	for name, enter := range map[string]int{"keypad Enter": ksKPEnter, "a control character as a key": 13, "the same as Unicode": 0x100000d} {
+		k = newGuacCmdGate(deny("rm"))
+		typeText(k, "rm x")
+		if fwd, notes := typeSyms(k, enter, -enter); len(notes) != 1 || strings.Contains(fwd, string(keyMsg(enter, true))) {
+			t.Errorf("%s ran the line: %q %v", name, fwd, notes)
+		}
+	}
+	// Ctrl+J and Ctrl+M are Enter, Ctrl+Enter is nothing, Alt+Enter is Escape and Enter.
+	for name, keys := range map[string][]int{"Ctrl+J": {ksControlL, 'j'}, "Ctrl+M": {ksControlL, 'M'}, "Ctrl+Enter, then Enter": {ksControlL, ksReturn, -ksReturn, -ksControlL, ksReturn}, "Alt+Enter": {altL, ksReturn}, "Escape, then Enter": {0xff1b, -0xff1b, ksReturn}} {
+		k = newGuacCmdGate(deny("rm"))
+		typeText(k, "rm x")
+		if _, notes := typeSyms(k, keys...); len(notes) != 1 {
+			t.Errorf("%s ran the line: %v", name, notes)
+		}
+	}
+	// The terminal's own pastes.
+	for name, keys := range map[string][]int{"Ctrl+Shift+V": {ksControlL, 'V', -'V'}, "Cmd+V": {metaL, 'v', -'v'}} {
+		k = newGuacCmdGate(deny("rm"))
+		if fwd, notes := typeSyms(k, keys...); strings.Count(fwd, ";") != 1 || len(notes) != 1 {
+			t.Errorf("%s got through: %q %v", name, fwd, notes)
+		}
+	}
+	for in, want := range map[string]string{"4": "0", "2": "0", "5": "1", "1": "1", "8": "8"} {
+		if out, _ := k.process(encodeInstruction("mouse", "10", "20", in)); string(out) != string(encodeInstruction("mouse", "10", "20", want)) {
+			t.Errorf("mouse buttons %s: %q", in, out)
+		}
+	}
+	// After a refusal Ctrl counts as released, as for the terminal.
+	k = newGuacCmdGate(deny("rm"))
+	typeText(k, "rm x")
+	typeSyms(k, ksControlL, 'j')
+	if _, notes := typeText(k, "rm y\r"); len(notes) != 1 {
+		t.Errorf("the line after a refused one: %v", notes)
+	}
+}
