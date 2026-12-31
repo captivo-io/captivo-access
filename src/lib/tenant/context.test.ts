@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { currentTenantId, withScope, currentTx } from "./context";
+import { afterCommit, currentTenantId, withScope, currentTx } from "./context";
 
 describe("tenant context", () => {
   it("defaults to the default tenant outside any scope", () => {
@@ -24,5 +24,11 @@ describe("tenant context", () => {
       withScope({ tenantId: "b" }, () => expect(currentTenantId()).toBe("b"));
       expect(currentTenantId()).toBe("a");
     });
+  });
+  it("afterCommit without a transaction runs at once", async () => {
+    let ran = 0;
+    await afterCommit(async () => { ran++; });
+    await withScope({ tenantId: "acme" }, () => afterCommit(async () => { ran++; }));
+    expect(ran).toBe(2);
   });
 });

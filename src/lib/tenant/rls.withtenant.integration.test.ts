@@ -98,4 +98,29 @@ describe.skipIf(!OWNER_URL)("RLS via real withTenant + db proxy (app role)", () 
     expect(seen).toContain("wsA");
     expect(seen).not.toContain("wsB");
   });
+
+  it("afterCommit: runs once the change is stored, on its own; not after a rollback", async () => {
+    const { afterCommit, currentTenantId } = await import("@/lib/tenant/context");
+    const ran: string[] = [];
+    let seen!: (names: string[]) => void;
+    const later = new Promise<string[]>((r) => (seen = r));
+    await withTenant("tenA", async () => {
+      await db.site.update({ where: { id: "wsA" }, data: { name: "SA2" } });
+      await afterCommit(async () => { ran.push("fails"); throw new Error("mail server"); });
+      await afterCommit(async () => {
+        ran.push(currentTenantId());
+        seen((await db.site.findMany({ select: { name: true } })).map((x: { name: string }) => x.name));
+      });
+      expect(ran).toEqual([]);
+    });
+    expect(await later).toContain("SA2");
+    expect(ran).toEqual(["fails", "tenA"]);
+
+    await expect(withTenant("tenA", async () => {
+      await afterCommit(async () => ran.push("undone"));
+      throw new Error("no");
+    })).rejects.toThrow("no");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(ran).toEqual(["fails", "tenA"]);
+  });
 });

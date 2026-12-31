@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { currentTenantId } from "@/lib/tenant/context";
 import { getOidcConfig } from "@/lib/auth/oidc-config";
 import { recordAdminAction } from "@/lib/audit/admin";
+import { afterCommit } from "@/lib/tenant/context";
 import { sendMail, getAdminEmails } from "@/lib/email/mailer";
 import { emergencyPasskeyEmail, localSignInRetiredEmail, localSignInRetiredOwnersEmail } from "@/lib/email/templates";
 import { workspaceView } from "@/lib/mobile/views";
@@ -70,11 +71,11 @@ export async function retireLocalSignIn(
     const ws = await workspaceView();
     const workspace = ws.slug ?? ws.name;
     const mine = localSignInRetiredEmail({ name: user.name, workspace, consoleUrl: ws.origin });
-    await sendMail({ to: user.email, ...mine });
+    await afterCommit(() => sendMail({ to: user.email, ...mine }));
     const to = (await ownerEmails()).filter((e) => e.toLowerCase() !== user.email.toLowerCase());
     if (to.length) {
       const theirs = localSignInRetiredOwnersEmail({ userName: user.name, userEmail: user.email, workspace, consoleUrl: ws.origin });
-      await sendMail({ to, ...theirs });
+      await afterCommit(() => sendMail({ to, ...theirs }));
     }
   } catch (e) {
     console.warn(`[auth] local sign-in notice not sent for ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
@@ -94,7 +95,7 @@ export async function mailOwnersAboutEmergency(
     const to = await ownerEmails();
     if (!to.length) return;
     const m = emergencyPasskeyEmail({ kind, userName: user.name, userEmail: user.email, workspace: ws.slug ?? ws.name, passkey, ip, consoleUrl: ws.origin });
-    await sendMail({ to, ...m });
+    await afterCommit(() => sendMail({ to, ...m }));
   } catch (e) {
     console.warn(`[auth] emergency passkey notice not sent: ${e instanceof Error ? e.message : String(e)}`);
   }

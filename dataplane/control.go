@@ -94,7 +94,17 @@ const statusRetryEvery = 5 * time.Second
 
 // pushWhenKnown asks for a connector's policy until the control plane answers,
 // and pushes it. It ends with the connector's connection.
-func pushWhenKnown(sess *Session, closed <-chan struct{}, ask func() (tunnel.Policy, error), every time.Duration) {
+// An answer that took longer than the connection is taken back (gone): asking
+// says the connector is online.
+func pushWhenKnown(sess *Session, closed <-chan struct{}, ask func() (tunnel.Policy, error), gone func(), every time.Duration) {
+	over := func() bool {
+		select {
+		case <-closed:
+			return true
+		default:
+			return false
+		}
+	}
 	t := time.NewTicker(every)
 	defer t.Stop()
 	var known *tunnel.Policy
@@ -104,8 +114,15 @@ func pushWhenKnown(sess *Session, closed <-chan struct{}, ask func() (tunnel.Pol
 			return
 		case <-t.C:
 		}
+		if over() { // both were ready, and select picks either
+			return
+		}
 		if known == nil {
 			p, err := ask()
+			if over() {
+				gone()
+				return
+			}
 			if err != nil {
 				continue
 			}

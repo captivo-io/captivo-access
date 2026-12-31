@@ -2,8 +2,10 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -11,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
@@ -286,6 +289,9 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 func kasmDescriptor(ctrl *ControlClient, userID, siteID string) (kasmDesc, bool) {
 	var d kasmDesc
 	err := ctrl.post("/api/internal/gateway/descriptor", map[string]string{"userId": userID, "siteId": siteID}, &d)
+	if err == nil {
+		siteTenants.note(siteID, d.TenantID)
+	}
 	return d, err == nil && d.Transport == "kasm"
 }
 
@@ -393,32 +399,30 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 			// Live-stream the session video to the manager (the video analog of
 			// transport A's recWriter): read the broker's ffmpeg WebM output through
 			// the connector and forward it in chunks. Closing recConn (on WS end)
-			// stops ffmpeg and flushes the tail. Best-effort — never blocks the session.
-			if recConn, e := dialGuacd(sess, d.KasmControlAddr); e == nil {
+			// stops ffmpeg and flushes the tail. The session waits for the first bytes:
+			// they are what says that there is a recording.
+			recConn, e := dialGuacd(sess, d.KasmControlAddr)
+			var video io.Reader
+			if e == nil {
+				if video, e = startKasmRecording(recConn, "GET /session/"+id+"/rec HTTP/1.0\r\nHost: "+d.KasmControlAddr+"\r\n"+kasmAuth(sess)+"Connection: close\r\n\r\n"); e != nil {
+					recConn.Close()
+				}
+			}
+			if e == nil {
 				// Chunks go to the connector already carrying this session, so the
 				// video never leaves the customer's network.
 				recSend := func(req tunnel.RecWriteRequest) (int, error) { return writeRecChunk(sess, req) }
 				kidx := &recIndexReporter{send: ctrl.SendRecording, userID: userID, siteID: siteID, host: d.NavigateUrl, format: "video", connectorID: d.ConnectorID}
 				rw := newKasmRecWriter(recSend, kidx, d.TenantID,
 					newRecordingKey(siteID, userID), siteID, userID, d.NavigateUrl, recordingMaxBytes())
-				_, _ = io.WriteString(recConn, "GET /session/"+id+"/rec HTTP/1.0\r\nHost: "+d.KasmControlAddr+"\r\n"+kasmAuth(sess)+"Connection: close\r\n\r\n")
+				var recEnding atomic.Bool
 				recDone := make(chan struct{})
 				go func() {
 					defer close(recDone)
 					defer recConn.Close()
-					resp, re := http.ReadResponse(bufio.NewReader(recConn), nil)
-					if re != nil {
-						log.Printf("kasm-tunnel site=%s: the recording did not start: %v", siteID, re)
-						return
-					}
-					defer resp.Body.Close()
-					if resp.StatusCode != http.StatusOK {
-						log.Printf("kasm-tunnel site=%s: the recording did not start: the browser host answered %d", siteID, resp.StatusCode)
-						return
-					}
 					buf := make([]byte, 65536)
 					for {
-						n, er := resp.Body.Read(buf)
+						n, er := video.Read(buf)
 						if n > 0 {
 							rw.Write(buf[:n])
 						}
@@ -427,8 +431,13 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 						}
 					}
 					rw.Close()
+					if !recEnding.Load() {
+						log.Printf("kasm-tunnel site=%s: the recording %s stopped while the session goes on", siteID, rw.key)
+						audit.Enqueue(auditEvent("ALLOW", "isolated_recording_stopped", userID, siteID, d.NavigateUrl, r, http.StatusOK, 0))
+					}
 				}()
 				recCleanup = func() {
+					recEnding.Store(true)
 					// Stop the live relay -> broker SIGINTs ffmpeg -> /rec/<id>.webm is
 					// finalized; wait for the interim chunks to fully drain, then pull
 					// the seekable file and replace them.
@@ -479,7 +488,7 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 			} else {
 				// A session that must be recorded does not run unrecorded.
 				log.Printf("kasm-tunnel site=%s: refused, the recording could not start: %v", siteID, e)
-				if st, e := dialGuacd(sess, d.KasmControlAddr); e == nil {
+				if st, ce := dialGuacd(sess, d.KasmControlAddr); ce == nil {
 					_, _ = st.Write([]byte(buildKasmCloseRequest(d.KasmControlAddr, kasmAuth(sess), id)))
 					_ = st.Close()
 				}
@@ -559,6 +568,34 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 	r.URL.Path = at.path(r)
 	setKasmVNCAuth(r, backendAddr != d.KasmAddr, vncAuth)
 	proxy.ServeHTTP(w, r)
+}
+
+// kasmRecordingStart is how long the capture may take to send its first bytes;
+// it takes a third of a second on a quiet machine.
+var kasmRecordingStart = 15 * time.Second
+
+// startKasmRecording asks the browser host for a session's video and returns it
+// from the first byte. An answer of 200 is not enough: the host gives it before
+// it knows whether the capture runs, and a capture that failed is an empty body.
+func startKasmRecording(conn net.Conn, request string) (io.Reader, error) {
+	_ = conn.SetDeadline(time.Now().Add(kasmRecordingStart))
+	if _, err := io.WriteString(conn, request); err != nil {
+		return nil, err
+	}
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the browser host answered %d", resp.StatusCode)
+	}
+	first := make([]byte, 4096)
+	n, err := resp.Body.Read(first)
+	if n == 0 {
+		return nil, fmt.Errorf("no video came: %w", err)
+	}
+	_ = conn.SetDeadline(time.Time{})
+	return io.MultiReader(bytes.NewReader(first[:n]), resp.Body), nil
 }
 
 // setKasmVNCAuth prepares a request for KasmVNC. Whatever Authorization and

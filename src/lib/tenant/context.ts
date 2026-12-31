@@ -8,7 +8,7 @@ export const DEFAULT_TENANT = "default";
 // transaction whose connection carries the tenant GUC — so `db` can route every
 // query onto it (see db.ts). `tx` is unknown here to keep this module free of a
 // db import (avoids a context ← db ← scope cycle).
-type TenantScope = { tenantId: string; tx?: unknown };
+type TenantScope = { tenantId: string; tx?: unknown; after?: (() => Promise<unknown>)[] };
 const als = new AsyncLocalStorage<TenantScope>();
 
 // Low-level: run `fn` under the given scope. The public entry point that opens
@@ -31,6 +31,19 @@ export function currentTenantId(): string {
 // tried and proved flaky inside Prisma's interactive-transaction query pipeline.
 export function currentTx(): unknown | null {
   return als.getStore()?.tx ?? null;
+}
+
+/**
+ * Runs `fn` when the request's transaction is through, in a scope of its own
+ * (scope.ts): for a mail, whose server may answer later than the transaction may
+ * last. Waiting for it inside would undo what the mail tells about, and hold
+ * the workspace's audit lock meanwhile. Nothing is run when the transaction is
+ * rolled back. Without one (self-host) `fn` runs at once and is waited for.
+ */
+export async function afterCommit(fn: () => Promise<unknown>): Promise<void> {
+  const after = als.getStore()?.after;
+  if (after) after.push(fn);
+  else await fn();
 }
 
 // Runs fn with no scope at all: for work started from inside a request that

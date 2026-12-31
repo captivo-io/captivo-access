@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   emergencyCount: 0,
 }));
 
-vi.mock("@/lib/tenant/context", () => ({ currentTenantId: () => h.tenant }));
+vi.mock("@/lib/tenant/context", () => ({ afterCommit: (fn: () => Promise<unknown>) => fn(), currentTenantId: () => h.tenant }));
 vi.mock("@/lib/auth/oidc-config", () => ({ getOidcConfig: async () => h.oidc }));
 vi.mock("@/lib/db", () => ({
   db: {
