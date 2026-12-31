@@ -3,6 +3,7 @@ import { approvalRequestEmail } from "@/lib/email/templates";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { pushToCapability } from "@/lib/mobile/push";
+import { afterCommit } from "@/lib/tenant/context";
 
 /** Tells the people who approve access that an agent is waiting, by mail and on their phone. Best effort: it never decides anything. */
 export async function notifyApprovers(o: { who: string; email: string; siteName: string; grantId: string; reason: string; ticketRef?: string }): Promise<void> {
@@ -11,7 +12,7 @@ export async function notifyApprovers(o: { who: string; email: string; siteName:
       const admins = await getAdminEmails();
       if (admins.length > 0) {
         const m = approvalRequestEmail({ vendorName: o.who, vendorEmail: o.email, siteName: o.siteName, ticket: null, consoleUrl: await consoleBaseUrl() });
-        await sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text }));
       }
     } catch {
       // Best effort.

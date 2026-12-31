@@ -24,7 +24,7 @@ vi.mock("@/lib/db", () => ({ db: { user: { findUnique: vi.fn(async () => ({ emai
 vi.mock("@/lib/platform/sql", () => ({ findUsers: vi.fn(async () => []), FIND_USER_MIN: 2, adminEvents: vi.fn(async () => []), accessEvents: vi.fn(async () => []) }));
 vi.mock("@/lib/platform/health", () => ({ clearHealthCache: vi.fn(), tenantsHealth: vi.fn(async () => new Map()), healthProblems: vi.fn(() => []) }));
 vi.mock("@/lib/email/mailer", () => ({ sendMail: vi.fn(async () => ({ sent: true })) }));
-vi.mock("@/lib/tenant/scope", () => ({ withTenant: (_t: unknown, fn: () => unknown) => fn() }));
+vi.mock("@/lib/tenant/scope", () => ({ withTenant: (_t: unknown, fn: () => unknown) => fn(), SLOW_SCOPE_BUDGET_MS: 30_000 }));
 
 import { requirePlatformAdmin } from "@/lib/platform/auth";
 import { recordPlatformAction } from "@/lib/platform/audit";

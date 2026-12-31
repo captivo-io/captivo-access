@@ -2,7 +2,7 @@
 // withTenant(id): RLS, the insert trigger and the tenant's own audit chain apply
 // exactly as if the tenant's admin had acted.
 import { db } from "@/lib/db";
-import { withTenant } from "@/lib/tenant/scope";
+import { SLOW_SCOPE_BUDGET_MS, withTenant } from "@/lib/tenant/scope";
 import { createInvite } from "@/lib/auth/invite";
 import { inviteEmail } from "@/lib/email/templates";
 import { sendMail } from "@/lib/email/mailer";
@@ -100,7 +100,8 @@ export async function inviteTenantAdmin(tenant: { id: string; slug: string }, in
       emailed = (await sendMail({ to: email, subject: m.subject, html: m.html, text: m.text })).sent;
     } catch { emailed = false; }
     return { inviteUrl, emailed };
-  });
+    // The answer says whether the mail went out, so its server is waited for.
+  }, { budgetMs: SLOW_SCOPE_BUDGET_MS });
 }
 
 /** How many sign-ins one revocation message names: 64-char hashes stay well inside the data plane's 64 KiB body limit. */

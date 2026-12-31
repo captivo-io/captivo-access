@@ -6,6 +6,7 @@ import { resolvedNotificationWebhookUrl } from "@/lib/settings/platform";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { pushToCapability } from "@/lib/mobile/push";
+import { afterCommit } from "@/lib/tenant/context";
 
 export type NotificationType = "site_down" | "site_recovered";
 
@@ -55,7 +56,7 @@ export async function notifyTransition(input: {
           detail: input.detail,
           consoleUrl: await consoleBaseUrl(),
         });
-        await sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text }));
       }
     } catch {
       // Best-effort: email must never break the cron.
@@ -83,12 +84,12 @@ async function fireWebhook(input: {
   };
   try {
     // The workspace's own URL: guarded on Cloud (lib/net/guarded-fetch).
-    await tenantFetch(url, {
+    await afterCommit(() => tenantFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
       timeoutMs: 5000,
-    });
+    }));
   } catch {
     // Best-effort: a failed/slow webhook must never break the cron.
   }

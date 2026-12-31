@@ -24,7 +24,7 @@ import { consoleOrigin } from "@/lib/http/console-origin";
 import { normalizeEmail } from "@/lib/auth/email";
 import { resolveSetupRole } from "@/lib/auth/setup-role";
 import { setupCodeMatches } from "@/lib/auth/setup-code";
-import { currentTenantId } from "@/lib/tenant/context";
+import { afterCommit, currentTenantId } from "@/lib/tenant/context";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { emergencyEnableRefusal, mailOwnersAboutEmergency, userLinkedNow } from "@/lib/auth/local-sign-in";
 import { recordAdminAction } from "@/lib/audit/admin";
@@ -55,7 +55,7 @@ async function passkeyAdded(req: NextRequest, user: { id: string; email: string;
   });
   try {
     const ws = await workspaceView();
-    await sendMail({ to: user.email, ...passkeyAddedEmail({ name: user.name, workspace: ws.slug ?? ws.name, passkey: label, how, ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, consoleUrl: ws.origin }) });
+    await afterCommit(() => sendMail({ to: user.email, ...passkeyAddedEmail({ name: user.name, workspace: ws.slug ?? ws.name, passkey: label, how, ip: meta.ip ?? null, userAgent: meta.userAgent ?? null, consoleUrl: ws.origin }) }));
   } catch (e) {
     console.warn(`[auth] new passkey notice not sent for ${user.id}: ${e instanceof Error ? e.message : String(e)}`);
   }

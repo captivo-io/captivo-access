@@ -17,6 +17,7 @@ import { gateTicket } from "@/lib/ticketing/system";
 import { ticketApprovalAudit } from "@/lib/ticketing/audit";
 import { accessDecisionEmail } from "@/lib/email/templates";
 import { workspaceView } from "@/lib/mobile/views";
+import { afterCommit } from "@/lib/tenant/context";
 
 function parseDate(value: unknown): { ok: true; value: Date | null } | { ok: false } {
   if (value === undefined || value === null || value === "") return { ok: true, value: null };
@@ -97,7 +98,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     if (await notifyEmailEnabled("access_decisions")) {
       try {
         const m = accessDecisionEmail({ decision: "approved", siteName: site.name, consoleUrl: await consoleBaseUrl() });
-        await sendMail({ to: user.email, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to: user.email, subject: m.subject, html: m.html, text: m.text }));
       } catch {
         // Best-effort.
       }
@@ -116,7 +117,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
           ticket: gate.ticket ? { ref: gate.ticket.ticketRef, verified: gate.ticket.ticketVerified } : null,
           consoleUrl: await consoleBaseUrl(),
         });
-        await sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text }));
       }
     } catch {
       // Best-effort: notifying admins must never fail the request.

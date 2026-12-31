@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { currentTenantId } from "@/lib/tenant/context";
+import { afterCommit, currentTenantId } from "@/lib/tenant/context";
 import { sendMail } from "@/lib/email/mailer";
 import { moderationRequestEmail } from "@/lib/email/templates";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
@@ -56,7 +56,7 @@ async function tellModerators(user: { name: string; email: string }, siteName: s
       const to = (await db.user.findMany({ where: { role: { in: moderatorRoleList(roles) }, status: "ACTIVE" }, select: { email: true } })).map((u) => u.email).filter((e) => e !== user.email);
       if (to.length > 0) {
         const m = moderationRequestEmail({ userName: user.name, userEmail: user.email, siteName, consoleUrl: await consoleBaseUrl() });
-        await sendMail({ to, subject: m.subject, html: m.html, text: m.text });
+        await afterCommit(() => sendMail({ to, subject: m.subject, html: m.html, text: m.text }));
       }
     } catch {
       // Best-effort: telling moderators never fails the request.

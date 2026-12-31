@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { jsonBody, platformRoute } from "@/lib/platform/route";
 import { createTenant } from "@/lib/platform/tenants";
 import { recordPlatformAction } from "@/lib/platform/audit";
-import { withTenant } from "@/lib/tenant/scope";
+import { SLOW_SCOPE_BUDGET_MS, withTenant } from "@/lib/tenant/scope";
 import { inviteEmail } from "@/lib/email/templates";
 import { sendMail } from "@/lib/email/mailer";
 
@@ -27,7 +27,7 @@ export const POST = platformRoute(async ({ req, actor, ip }) => {
     emailed = await withTenant(result.tenant.id, async () => {
       const m = inviteEmail({ name: adminName?.trim() || adminEmail, link: result.inviteUrl });
       return (await sendMail({ to: adminEmail, subject: m.subject, html: m.html, text: m.text })).sent;
-    });
+    }, { budgetMs: SLOW_SCOPE_BUDGET_MS });
   } catch {
     emailed = false; // the link is in the answer either way
   }
