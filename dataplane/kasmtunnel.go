@@ -230,6 +230,23 @@ func serveKasmTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 			siteID = c.Value
 		}
 	}
+	// The phone's page says that it is there. Answered before any cookie is set:
+	// another tab's frame goes by those.
+	if r.URL.Path == "/kasm-tunnel/here" {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method", http.StatusMethodNotAllowed)
+			return
+		}
+		keep := parseKasmKeep(r.URL.Query().Get("keep"))
+		k := keptBrowsers.get(keptKasmKey(kasmCaller{userID: userID, siteID: siteID, keep: keep}))
+		if keep == "" || k == nil {
+			http.Error(w, "no such session", http.StatusNotFound)
+			return
+		}
+		k.here()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	d, ok := kasmDescriptor(ctrl, userID, siteID)
 	if !ok {
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -551,9 +568,11 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 
 	if kept != nil {
 		defer keptBrowsers.put(keptKasmKey(by), kept)()
+		over := make(chan struct{})
+		go func() { defer close(over); kept.wait() }()
 		kept.show(at, w, r)
 		log.Printf("kasm-tunnel site=%s user=%s: user away, waiting for them", siteID, userID)
-		kept.wait()
+		<-over
 		return
 	}
 	proxy := newKasmProxy(backendAddr, at.framedBy, func() (net.Conn, error) {

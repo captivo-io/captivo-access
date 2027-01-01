@@ -7,7 +7,7 @@ import { KEY } from "@/lib/session/keysyms";
 import { OnScreenKeyboard } from "./on-screen-keyboard";
 import { MobileKeyboard, type MobileKeyboardHandle } from "./shell/mobile-keyboard";
 import { readTouchPref, saveTouchPref, type VisibleArea } from "./shell/mobile-touch";
-import { dropBrowser, GIVE_UP_MS, keptBrowser } from "@/lib/session/kept";
+import { dropBrowser, GIVE_UP_MS, HERE_EVERY_MS, keptBrowser, sayHere } from "@/lib/session/kept";
 import { useScreenAwake } from "./shell/use-screen-awake";
 import { SessionPanel } from "./shell/session-panel";
 import { RecordingNotice, MonitorNotice, AdminMessageBanner, type AdminMessage, SessionToast, DropOverlay, FirstTips, SessionEnded, SessionFailed, type ToastState } from "./shell/notices";
@@ -246,6 +246,14 @@ export function IsolatedSession({ siteId, siteName, recorded, fileTransferMode, 
     return () => { window.clearTimeout(first); window.clearInterval(more); document.removeEventListener("visibilitychange", again); };
   }, [lostAt, stopped, siteId]);
   useEffect(() => { if (stopped) dropBrowser(siteId); }, [stopped, siteId]);
+  const there = mobile && connectedAt !== null && lostAt === null && !stopped;
+  useEffect(() => {
+    if (!there) return;
+    const say = () => { if (!leavingRef.current) sayHere(siteId); };
+    say();
+    const t = window.setInterval(say, HERE_EVERY_MS);
+    return () => window.clearInterval(t);
+  }, [there, siteId]);
   const openKeyboard = () => {
     if (mobile) { mobileKbRef.current?.open(); return; }
     if (isTouch() && !viewerOrigin) { viewer.focus(); return; }
