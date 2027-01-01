@@ -2,6 +2,7 @@ import type { IconColor } from "@/lib/site/icons";
 import { RequestAccessButton } from "./request-access-button";
 import { LocalTime } from "@/app/(app)/_shell/local-time";
 import { AccessCards } from "./access-cards";
+import type { MoreTime } from "./more-time-button";
 import { Empty } from "@/app/(app)/_console/console-home";
 import { NavIcon } from "@/app/(app)/_shell/nav-icons";
 import type { Remaining } from "@/lib/portal/time-remaining";
@@ -41,6 +42,8 @@ export interface CardVM {
   /** Set when the saved password can be checked out of this resource (lib/vault/checkout.ts). */
   checkoutHref?: string | null;
   time: Remaining;
+  /** Set when more time can be asked for: the access ends within a week. */
+  more?: MoreTime | null;
   whenIso?: string | null; // upcoming cards only: start instant (rendered in the display timezone); null = "Scheduled"
 }
 export interface RecentVM { id: string; name: string; protocol: string; durationText: string; }

@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 import { siteRoutingSelect } from "@/lib/connector/route";
 import type { Schedule } from "@/lib/access/schedule";
 import { classifyGrant } from "@/lib/access/evaluate";
+import { recordAdminAction } from "@/lib/audit/admin";
 import { grantTicketData, type GrantTicket } from "@/lib/ticketing/system";
 
 export async function createGrant(input: {
@@ -61,7 +62,35 @@ export async function revokeGrant(id: string, by?: { userId?: string | null; rea
     where: { id },
     data: { status: "REVOKED", revokedAt: new Date(), revokedById: by?.userId ?? null, revokeReason: by?.reason ?? null },
   });
+  if (r.count > 0) await revokeMoreTime(id, by);
   return r.count > 0;
+}
+
+/**
+ * Revoking access somebody still has also takes the time asked for, or already
+ * given, after it: otherwise the person would be back in when it starts. A
+ * ticket that closed says nothing about time given for another ticket.
+ */
+export async function revokeMoreTime(id: string, by?: { userId?: string | null; reason?: string | null }): Promise<void> {
+  const g = await db.accessGrant.findUnique({ where: { id }, select: { endsAt: true } });
+  const now = new Date();
+  if (!g?.endsAt || g.endsAt <= now) return;
+  const later = await db.accessGrant.findMany({
+    where: { extendsId: id, status: "ACTIVE", ...(by?.reason?.startsWith("ticket:") ? { ticketRef: null } : {}) },
+    select: { id: true, user: { select: { email: true } }, site: { select: { name: true } } },
+  });
+  for (const x of later) {
+    const r = await db.accessGrant.updateMany({
+      where: { id: x.id, status: "ACTIVE" },
+      data: { status: "REVOKED", revokedAt: now, revokedById: by?.userId ?? null, revokeReason: by?.reason ?? "extended_grant_revoked" },
+    });
+    if (r.count === 0) continue;
+    const who = by?.userId ? await db.user.findUnique({ where: { id: by.userId }, select: { email: true } }) : null;
+    await recordAdminAction({
+      actor: { id: by?.userId ?? "system", email: who?.email ?? null }, action: "grant.revoke", targetType: "grant", targetId: x.id,
+      summary: `Revoked the extra time of ${x.user.email} on ${x.site.name}, with the access it follows`, metadata: { extends: id },
+    });
+  }
 }
 
 export async function listUserGrants(userId: string) {
@@ -80,7 +109,7 @@ export async function listUserGrants(userId: string) {
       checkoutDenied: true,
       // The tile fields (icon, colour, logo, and the address the automatic icon reads)
       // stay on the server: callers map out only what they show.
-      site: { select: { id: true, name: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
+      site: { select: { id: true, name: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, ticketMode: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
     },
   });
 }
@@ -97,6 +126,8 @@ export async function createAccessRequest(input: {
   ticket?: GrantTicket | null;
   /** Approved already, by an approved ticket on a resource that takes one as approval. */
   approvedByTicket?: boolean;
+  /** The grant this asks more time for. */
+  extendsId?: string | null;
 }): Promise<{ ok: true; id: string } | { ok: false; reason: "request_pending" }> {
   return db.$transaction(async (tx) => {
     // One pending request per (user, site) at a time.
@@ -125,6 +156,7 @@ export async function createAccessRequest(input: {
         checkoutDenied: true,
         approvedAt: input.approvedByTicket ? new Date() : null,
         createdById: input.userId,
+        extendsId: input.extendsId ?? null,
         ...(input.schedule ? { schedule: input.schedule as object } : {}),
         ...grantTicketData(input.ticket ?? null),
       },
@@ -164,6 +196,7 @@ export async function listPendingGrants() {
       ticketRef: true,
       ticket: true,
       ticketVerified: true,
+      extendsId: true,
       user: { select: { name: true, email: true } },
       site: { select: { name: true, hostname: true } },
     },

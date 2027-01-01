@@ -40,6 +40,7 @@ export interface PolicyValues {
   notifySiteHealth: boolean;
   notifyAccessRequests: boolean;
   notifyAccessDecisions: boolean;
+  notifyAccessEnding: boolean;
   guac: GuacFields;
 }
 type FlatKey = Exclude<keyof PolicyValues, "guac">;
@@ -57,7 +58,7 @@ const SECTION_OF: Record<FlatKey | "guac" | "anchorTsaAuth", SectionId> = {
   isolatedFileTransferDefault: "recording", webAppFileTransferDefault: "recording", keystrokeLoggingMode: "recording",
   displayTimezone: "recording", recordingRetentionDays: "recording",
   auditRetentionDays: "audit", externalAnchorEnabled: "audit", anchorTsaUrl: "audit", anchorTsaAuth: "audit",
-  notificationWebhookUrl: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications",
+  notificationWebhookUrl: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications", notifyAccessEnding: "notifications",
 };
 const SECTIONS: { id: SectionId; title: string; sub: string; icon: string }[] = [
   { id: "session", title: "Session controls", sub: "Applied to console and vendor sessions.", icon: "clock" },
@@ -383,7 +384,7 @@ export function PolicyView({ workspace, initial, fromEnv, hasTsaAuth, canRequire
           </div>
         </div>
         {NOTIF_EVENTS.map((ev) => {
-          const k = ev.key === "site_health" ? "notifySiteHealth" : ev.key === "access_requests" ? "notifyAccessRequests" : "notifyAccessDecisions";
+          const k = ev.key === "site_health" ? "notifySiteHealth" : ev.key === "access_requests" ? "notifyAccessRequests" : ev.key === "access_ending" ? "notifyAccessEnding" : "notifyAccessDecisions";
           return (
             <Row key={k} {...rowProps(k)} label={`Email: ${ev.label.toLowerCase()}`} desc={ev.hint}>
               <Switch on={v[k]} onChange={(x) => set(k, x)} label={`Email: ${ev.label}`} />

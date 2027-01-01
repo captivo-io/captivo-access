@@ -4,6 +4,9 @@ import { db } from "@/lib/db";
 import { listUserGrants } from "@/lib/access/grants";
 import { siteTile } from "@/lib/access/grant-rows";
 import { classifyGrant } from "@/lib/access/evaluate";
+import { canExtend } from "@/lib/access/extend";
+import { loadTicketSystem, systemLabel } from "@/lib/ticketing/system";
+import { effectiveMode } from "@/lib/ticketing/rules";
 import { recordingEnabled } from "@/lib/recording/enabled";
 import { effectiveRecordSessions } from "@/lib/recording/mode";
 import { listRecordings } from "@/lib/recording/query";
@@ -33,11 +36,14 @@ async function AccessPageImpl() {
   // vendor-facing "sessions are recorded" claim honors required/off, not the raw toggle.
   const recMode = await resolvedRecordingMode();
 
-  const [grants, passkeyCount, recentRes] = await Promise.all([
+  const [grants, passkeyCount, recentRes, ticketSys, requireJustification] = await Promise.all([
     listUserGrants(user.id),
     db.passkey.count({ where: { userId: user.id } }),
     listRecordings({ userId: user.id, limit: 3, offset: 0 }),
+    loadTicketSystem(),
+    resolvedRequireRequestJustification(),
   ]);
+  const asked = grants.map((g) => ({ ...g, siteId: g.site.id }));
 
   const cards: CardVM[] = [];
   const upcoming: CardVM[] = [];
@@ -48,7 +54,7 @@ async function AccessPageImpl() {
   const required = recEnabled && recMode === "required";
   let allRecorded = true;
 
-  for (const g of grants) {
+  for (const g of asked) {
     const reason = classifyGrant(g, now);
     let status: CardVM["status"] | null = null;
     if (reason === "allow") status = "active";
@@ -95,6 +101,9 @@ async function AccessPageImpl() {
       recorded,
       moderated,
       time: remaining(startISO, endISO, g.schedule ?? null, now),
+      more: endISO && canExtend(g, asked, now)
+        ? { endsAt: endISO, recurring: g.schedule != null, ticket: effectiveMode(g.site.ticketMode, ticketSys), system: systemLabel(ticketSys), kind: ticketSys?.kind ?? "none", checked: !!ticketSys && ticketSys.kind !== "none" && !!ticketSys.baseUrl, requireJustification }
+        : null,
     };
     if (status === "upcoming") {
       card.whenIso = startISO;
@@ -111,8 +120,6 @@ async function AccessPageImpl() {
 
   const security = securityStatus({ hasPasskey: passkeyCount > 0, anyRecorded });
   const activeCount = cards.filter((c) => c.status === "active").length;
-
-  const requireJustification = await resolvedRequireRequestJustification();
 
   return (
     <PortalHome

@@ -99,6 +99,7 @@ async function PolicyPageImpl() {
     notifySiteHealth: s.notifySiteHealth ?? true,
     notifyAccessRequests: s.notifyAccessRequests ?? true,
     notifyAccessDecisions: s.notifyAccessDecisions ?? true,
+    notifyAccessEnding: s.notifyAccessEnding ?? false,
     guac: paramsToGuacFields(guac),
   };
 

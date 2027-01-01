@@ -9,7 +9,7 @@ describe("emailEnabledFromValue (default-on rule)", () => {
 });
 
 describe("NOTIF_EVENTS", () => {
-  it("lists the three event keys", () => {
-    expect(NOTIF_EVENTS.map((e) => e.key)).toEqual(["site_health", "access_requests", "access_decisions"]);
+  it("lists the event keys", () => {
+    expect(NOTIF_EVENTS.map((e) => e.key)).toEqual(["site_health", "access_requests", "access_decisions", "access_ending"]);
   });
 });

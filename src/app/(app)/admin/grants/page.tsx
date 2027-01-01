@@ -69,7 +69,7 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
           <div key={p.id} className="gr-pending-row">
             <span className="gr-pending-who"><b>{p.user.name}</b><span className="mono t-muted">{p.user.email}</span></span>
             <span className="gr-pending-what">
-              <b>{p.site.name}{p.ticketRef && <> <TicketChip ticketRef={p.ticketRef} ticket={p.ticket} verified={p.ticketVerified} /></>}</b>
+              <b>{p.site.name}{p.extendsId && <> <span className="chip" title="They have this access now and ask to keep it after it ends">MORE TIME</span></>}{p.ticketRef && <> <TicketChip ticketRef={p.ticketRef} ticket={p.ticket} verified={p.ticketVerified} /></>}</b>
               <span className="cell-sub">
                 {p.startsAt ? <LocalTime iso={p.startsAt.toISOString()} /> : "Now"} → {p.endsAt ? <LocalTime iso={p.endsAt.toISOString()} /> : "Permanent"}
                 {s && <> · {formatSchedule(s)}</>}

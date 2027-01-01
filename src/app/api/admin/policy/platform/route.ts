@@ -91,6 +91,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     notifySiteHealth: body.notifySiteHealth !== false,
     notifyAccessRequests: body.notifyAccessRequests !== false,
     notifyAccessDecisions: body.notifyAccessDecisions !== false,
+    notifyAccessEnding: typeof body.notifyAccessEnding === "boolean" ? body.notifyAccessEnding : (await getPlatformSettings()).notifyAccessEnding,
     requireRequestJustification: body.requireRequestJustification !== false,
     keystrokeLoggingMode: ["off", "per_resource", "required"].includes(body.keystrokeLoggingMode)
       ? (body.keystrokeLoggingMode as string)

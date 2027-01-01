@@ -3,7 +3,8 @@ import { getCurrentUser } from "@/lib/current-user";
 import { db } from "@/lib/db";
 import { createAccessRequest, listUserGrants } from "@/lib/access/grants";
 import { classifyGrant } from "@/lib/access/evaluate";
-import { validateSchedule, type Schedule } from "@/lib/access/schedule";
+import { canExtend } from "@/lib/access/extend";
+import { parseSchedule, validateSchedule, type Schedule } from "@/lib/access/schedule";
 import { grantCapError } from "@/lib/access/grant-edit";
 import { resolvedMaxGrantDays, resolvedRequireRequestJustification } from "@/lib/settings/platform";
 import { sendMail, getAdminEmails } from "@/lib/email/mailer";
@@ -16,6 +17,8 @@ import { pushToCapability } from "@/lib/mobile/push";
 import { gateTicket } from "@/lib/ticketing/system";
 import { ticketApprovalAudit } from "@/lib/ticketing/audit";
 import { accessDecisionEmail } from "@/lib/email/templates";
+import { workspaceTimeZone } from "@/lib/settings/timezone";
+import { formatWorkspaceTime } from "@/lib/time/display";
 import { workspaceView } from "@/lib/mobile/views";
 import { afterCommit } from "@/lib/tenant/context";
 
@@ -40,18 +43,32 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     return NextResponse.json({ error: "note_required" }, { status: 400 });
   }
 
-  const startsAt = parseDate(body.startsAt);
+  // More time on access the person has: it starts where that ends and keeps its hours.
+  const mine = await listUserGrants(user.id);
+  let extended: (typeof mine)[number] | null = null;
+  if (body.extend !== undefined) {
+    const asGrant = (g: (typeof mine)[number]) => ({ ...g, siteId: g.site.id });
+    const g = mine.find((x) => x.id === body.extend && x.site.id === siteId);
+    if (!g || !canExtend(asGrant(g), mine.map(asGrant), new Date())) return NextResponse.json({ error: "cannot_extend" }, { status: 409 });
+    extended = g;
+  }
+
+  const startsAt = extended ? { ok: true as const, value: extended.endsAt } : parseDate(body.startsAt);
   const endsAt = parseDate(body.endsAt);
   if (!startsAt.ok || !endsAt.ok) return NextResponse.json({ error: "invalid_date" }, { status: 400 });
   if (startsAt.value && endsAt.value && startsAt.value > endsAt.value) {
     return NextResponse.json({ error: "invalid_date" }, { status: 400 });
   }
+  if (extended && (!endsAt.value || endsAt.value <= extended.endsAt!)) return NextResponse.json({ error: "invalid_date" }, { status: 400 });
 
   const capErr = grantCapError(startsAt.value, endsAt.value, new Date(), await resolvedMaxGrantDays());
   if (capErr) return NextResponse.json({ error: capErr }, { status: 400 });
 
   let schedule: Schedule | null = null;
-  if (body.schedule !== undefined && body.schedule !== null) {
+  if (extended) {
+    schedule = extended.schedule == null ? null : parseSchedule(extended.schedule);
+    if (extended.schedule != null && !schedule) return NextResponse.json({ error: "cannot_extend" }, { status: 409 });
+  } else if (body.schedule !== undefined && body.schedule !== null) {
     const v = validateSchedule(body.schedule);
     if (!v.ok) return NextResponse.json({ error: "invalid_schedule" }, { status: 400 });
     schedule = v.schedule;
@@ -62,7 +79,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
 
   // Guard against requesting a site the user already holds (active/upcoming/pending/
   // off-hours) — the picker hides these, but block a direct API call too.
-  const held = (await listUserGrants(user.id)).some(
+  const held = !extended && mine.some(
     (g) => g.site.id === siteId && !["revoked", "denied", "expired"].includes(classifyGrant(g, new Date())),
   );
   if (held) return NextResponse.json({ error: "already_have_access" }, { status: 409 });
@@ -88,6 +105,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     schedule,
     ticket: gate.ticket,
     approvedByTicket: gate.approvedByTicket,
+    extendsId: extended?.id ?? null,
   });
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 });
 
@@ -115,6 +133,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
           vendorEmail: user.email,
           siteName: site.name,
           ticket: gate.ticket ? { ref: gate.ticket.ticketRef, verified: gate.ticket.ticketVerified } : null,
+          moreTime: extended ? { endsText: formatWorkspaceTime(extended.endsAt!, "datetime", (await workspaceTimeZone().catch(() => null)) ?? "UTC") } : null,
           consoleUrl: await consoleBaseUrl(),
         });
         await afterCommit(() => sendMail({ to: admins, subject: m.subject, html: m.html, text: m.text }));
@@ -128,8 +147,8 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   // notification setting lives on the phone.
   try {
     await pushToCapability("approve_grants", {
-      title: "Access request",
-      body: `${user.name} asks for ${site.name}${gate.ticket ? ` (${gate.ticket.ticketRef})` : ""}`,
+      title: extended ? "More time asked for" : "Access request",
+      body: `${user.name} asks for ${extended ? "more time on " : ""}${site.name}${gate.ticket ? ` (${gate.ticket.ticketRef})` : ""}`,
       data: { type: "access_request", grantId: result.id, origin: await consoleBaseUrl() },
       // Approve / Deny buttons on the notification (Captivo Admin 1.4.0+; older apps show it plain).
       categoryId: "access_request",

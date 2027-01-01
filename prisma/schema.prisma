@@ -763,7 +763,14 @@ model AccessGrant {
   ticketVerified  Boolean   @default(false)
   ticketCheckedAt DateTime?
 
+  // More time asked for on another grant (src/lib/access/extend.ts): it starts
+  // where that one ends, and goes when somebody revokes that one.
+  extendsId     String?
+  // The end its person was told about by mail; told again when the end moves.
+  endingToldFor DateTime?
+
   @@index([userId, siteId])
+  @@index([extendsId])
   @@index([ticketRef])
   @@index([tenantId])
 }
@@ -1057,6 +1064,7 @@ model PlatformSettings {
   notifySiteHealth            Boolean? // email admins on site up/down; null = default on
   notifyAccessRequests        Boolean? // email admins on new access requests; null = default on
   notifyAccessDecisions       Boolean? // email the vendor on approve/deny; null = default on
+  notifyAccessEnding          Boolean? // email people a day before their access ends; null = default OFF
   requireRequestJustification Boolean? // require a justification on access requests; null = default on (required)
   keystrokeLoggingMode        String? // tenant-wide keystroke logging: "off" | "per_resource" | "required"; null → per_resource
   recordingMode               String? // null = env/default → "per_resource"; one of off|per_resource|required
