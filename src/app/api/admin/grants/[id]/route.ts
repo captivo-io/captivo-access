@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+import { endMovedEarlier } from "@/lib/access/grants";
 import { grantEndsAtError, grantCapError } from "@/lib/access/grant-edit";
 import { resolvedMaxGrantDays } from "@/lib/settings/platform";
 import { recordAdminAction } from "@/lib/audit/admin";
@@ -81,6 +82,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   // (mirrors the repo's deleteMany/updateMany idiom). count 0 ⇒ raced to non-active.
   const res = await db.accessGrant.updateMany({ where: { id, status: "ACTIVE" }, data });
   if (res.count === 0) return NextResponse.json({ error: "not_active" }, { status: 409 });
+  await endMovedEarlier(id, grant.endsAt, data.endsAt, { userId: admin.id });
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "grant.update",

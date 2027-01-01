@@ -523,7 +523,21 @@ func main() {
 	// These act with the console's cookie, so they are for the console's own pages.
 	origins := newConsoleOrigins(ctrl.ConsoleHost)
 	consoleGuard := func(next http.HandlerFunc) http.HandlerFunc { return rlGuard(origins.guard(next)) }
+	// Every phone with an isolated browser says three times a minute that it is
+	// there. Counted apart, or twenty of them behind one address would keep
+	// everybody there from opening a session.
+	hereRL := newRateLimiter()
+	hereGuard := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if !hereRL.allow(trustedClientIP(r), 1200, time.Minute) {
+				http.Error(w, "rate limited", http.StatusTooManyRequests)
+				return
+			}
+			next(w, r)
+		}
+	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/kasm-tunnel/here", hereGuard(origins.guard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) }))))
 	mux.HandleFunc("/guac-tunnel", consoleGuard(func(w http.ResponseWriter, r *http.Request) { serveGuacTunnel(ctrl, reg, hub, audit, w, r) }))
 	mux.HandleFunc("/kasm-tunnel", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) })))
 	mux.HandleFunc("/kasm-tunnel/", consoleGuard(origins.kasm(func(w http.ResponseWriter, r *http.Request) { serveKasmTunnel(ctrl, reg, hub, audit, w, r) })))

@@ -57,15 +57,21 @@ func (o *consoleOrigins) allows(r *http.Request) bool {
 }
 
 // kasm is for the isolated browser's page: it is not served on this host once
-// it has one of its own.
+// it has one of its own. What the console's page says about its session stays.
 func (o *consoleOrigins) kasm(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if h, err := o.host(r); err != nil || h.ViewerElsewhere {
+		if h, err := o.host(r); err != nil || (h.ViewerElsewhere && !kasmPageCall(r)) {
 			http.Error(w, "not served here: open the session from the console", http.StatusNotFound)
 			return
 		}
 		next(w, r)
 	}
+}
+
+// kasmPageCall tells the console page's own two calls from the browser's page:
+// "I am here" and "I am leaving". They show nothing of it.
+func kasmPageCall(r *http.Request) bool {
+	return r.Method == http.MethodPost && (r.URL.Path == "/kasm-tunnel/here" || r.URL.Path == "/kasm-tunnel/leave")
 }
 
 func (o *consoleOrigins) guard(next http.HandlerFunc) http.HandlerFunc {

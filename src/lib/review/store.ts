@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
-import { revokeGrant } from "@/lib/access/grants";
+import { endMovedEarlier, revokeFollowing, revokeGrant } from "@/lib/access/grants";
 import { recordAdminAction, type AdminActor } from "@/lib/audit/admin";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { decisionAllowed, dueAt, nextOpening, outcomeFor, remindersDue, REVIEWER_ROLES, summarize, type Decision, type Outcome, type Recurrence } from "./plan";
@@ -123,7 +123,13 @@ export async function closeReview(id: string, by: Actor | null, now = new Date()
   for (const it of r.items) {
     let o = outcomeFor(it, r.onNoAnswer);
     const grant = await db.accessGrant.findUnique({ where: { id: it.grantId }, select: { status: true, endsAt: true } });
-    if (!grant || grant.status !== "ACTIVE" || (grant.endsAt && grant.endsAt <= now)) o = "gone";
+    if (!grant || grant.status !== "ACTIVE" || (grant.endsAt && grant.endsAt <= now)) {
+      // It ran out before the review closed; time given after it goes on, and
+      // "revoke" meant that too.
+      const after = grant?.status === "ACTIVE" && (o === "revoked" || o === "auto_revoked")
+        ? await revokeFollowing([it.grantId], { userId: o === "revoked" ? it.decidedById : null, reason: `review:${id}` }) : 0;
+      if (after === 0) o = "gone";
+    }
     else if (o === "revoked" || o === "auto_revoked") {
       await revokeGrant(it.grantId, { userId: o === "revoked" ? it.decidedById : null, reason: `review:${id}` });
       await recordAdminAction({
@@ -133,6 +139,7 @@ export async function closeReview(id: string, by: Actor | null, now = new Date()
       });
     } else if (o === "limited" && it.limitTo && (!grant.endsAt || it.limitTo < grant.endsAt)) {
       await db.accessGrant.update({ where: { id: it.grantId }, data: { endsAt: it.limitTo } });
+      await endMovedEarlier(it.grantId, grant.endsAt, it.limitTo, { userId: it.decidedById, reason: `review:${id}` });
     }
     outcomes.push(o);
     await db.accessReviewItem.update({ where: { id: it.id }, data: { outcome: o } });

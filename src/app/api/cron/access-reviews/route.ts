@@ -3,7 +3,7 @@ import { timingSafeEqualStr } from "@/lib/secure-compare";
 import { recordCronRun } from "@/lib/cron/heartbeat";
 import { forEachTenantId, inTenant } from "@/lib/cron/for-each-tenant";
 import { runReviewPass } from "@/lib/review/store";
-import { endingMails } from "@/lib/access/ending";
+import { endingMails, endingNotTold } from "@/lib/access/ending";
 import { sendMail } from "@/lib/email/mailer";
 import { accessReviewEmail } from "@/lib/email/templates";
 import { pushToCapability } from "@/lib/mobile/push";
@@ -36,7 +36,10 @@ export async function POST(req: NextRequest) {
       if (m.to.length) await sendMail({ to: m.to, subject: e.subject, html: e.html, text: e.text }).catch(() => undefined);
       await inTenant(tenantId, () => pushToCapability("approve_grants", { title: e.subject, body: `${m.pending} grant${m.pending === 1 ? "" : "s"} to review`, data: { type: "access_review", url: m.url } })).catch(() => undefined);
     }
-    for (const m of pass.ending) await sendMail(m).catch(() => undefined);
+    for (const m of pass.ending) {
+      const r = await sendMail({ to: m.to, subject: m.subject, html: m.html, text: m.text }).catch(() => ({ sent: false }));
+      if (!r.sent) await inTenant(tenantId, () => endingNotTold(m)).catch(() => undefined);
+    }
     return { opened: pass.opened, closed: pass.closed, mailed: pass.mail.length, ending: pass.ending.length };
   });
   return NextResponse.json(results.length === 1 ? results[0] : { results });

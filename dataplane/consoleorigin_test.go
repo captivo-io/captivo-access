@@ -92,6 +92,34 @@ func TestKasmPagesAreServedInOnePlace(t *testing.T) {
 	}
 }
 
+// The console's page says "here" and "leaving" on its own host, wherever the
+// browser's page is served; nothing else of it is.
+func TestKasmPageCallsStayOnTheConsole(t *testing.T) {
+	const host = "https://manager.example.test"
+	o := newConsoleOrigins(func(string) (consoleHost, error) {
+		return consoleHost{Origin: host, ViewerElsewhere: true}, nil
+	})
+	for _, c := range []struct {
+		method, path, origin string
+		want                 int
+	}{
+		{"POST", "/kasm-tunnel/here?site=s1", host, 200},
+		{"POST", "/kasm-tunnel/leave?site=s1", host, 200},
+		{"POST", "/kasm-tunnel/here?site=s1", "https://evil.example.test", 403},
+		{"GET", "/kasm-tunnel/here?site=s1", host, 404},
+		{"POST", "/kasm-tunnel/?site=s1", host, 404},
+		{"POST", "/kasm-tunnel/here/x", host, 404},
+	} {
+		r := httptest.NewRequest(c.method, host+c.path, nil)
+		r.Header.Set("Origin", c.origin)
+		w := httptest.NewRecorder()
+		o.guard(o.kasm(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s %s from %s: %d, want %d", c.method, c.path, c.origin, w.Code, c.want)
+		}
+	}
+}
+
 // Every endpoint that acts with the console's cookie is registered behind the check.
 func TestConsoleEndpointsAreGuarded(t *testing.T) {
 	src, err := os.ReadFile("main.go")
@@ -102,7 +130,7 @@ func TestConsoleEndpointsAreGuarded(t *testing.T) {
 	for _, line := range strings.Split(string(src), "\n") {
 		if regexp.MustCompile(`mux\.HandleFunc\("/(guac|kasm|web)-(tunnel|view)`).MatchString(line) {
 			found++
-			if !strings.Contains(line, "consoleGuard(") {
+			if !strings.Contains(line, "consoleGuard(") && !strings.Contains(line, "hereGuard(origins.guard(") {
 				t.Errorf("not guarded: %s", strings.TrimSpace(line))
 			}
 			if strings.Contains(line, `("/kasm-`) && !strings.Contains(line, "origins.kasm(") {
@@ -110,7 +138,7 @@ func TestConsoleEndpointsAreGuarded(t *testing.T) {
 			}
 		}
 	}
-	if found != 7 {
-		t.Errorf("found %d endpoints, want 7", found)
+	if found != 8 {
+		t.Errorf("found %d endpoints, want 8", found)
 	}
 }

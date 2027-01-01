@@ -66,31 +66,55 @@ export async function revokeGrant(id: string, by?: { userId?: string | null; rea
   return r.count > 0;
 }
 
+interface RevokedBy { userId?: string | null; reason?: string | null }
+
 /**
  * Revoking access somebody still has also takes the time asked for, or already
- * given, after it: otherwise the person would be back in when it starts. A
- * ticket that closed says nothing about time given for another ticket.
+ * given, after it: otherwise the person would be back in when it starts.
  */
-export async function revokeMoreTime(id: string, by?: { userId?: string | null; reason?: string | null }): Promise<void> {
+export async function revokeMoreTime(id: string, by?: RevokedBy): Promise<void> {
   const g = await db.accessGrant.findUnique({ where: { id }, select: { endsAt: true } });
+  if (g?.endsAt && g.endsAt > new Date()) await revokeFollowing([id], by);
+}
+
+/** The same where somebody moved the end of access to an earlier time: it is meant to be over then. */
+export async function endMovedEarlier(id: string, before: Date | null, after: Date | null | undefined, by?: RevokedBy): Promise<void> {
+  if (after && before && after < before) await revokeFollowing([id], { reason: "extended_grant_shortened", ...by });
+}
+
+/**
+ * Revokes the extra time that follows these grants, and what follows that.
+ * Returns how many. A ticket that closed or moved says nothing about time given
+ * for another ticket.
+ */
+export async function revokeFollowing(ids: string[], by?: RevokedBy): Promise<number> {
   const now = new Date();
-  if (!g?.endsAt || g.endsAt <= now) return;
-  const later = await db.accessGrant.findMany({
-    where: { extendsId: id, status: "ACTIVE", ...(by?.reason?.startsWith("ticket:") ? { ticketRef: null } : {}) },
-    select: { id: true, user: { select: { email: true } }, site: { select: { name: true } } },
-  });
-  for (const x of later) {
-    const r = await db.accessGrant.updateMany({
-      where: { id: x.id, status: "ACTIVE" },
-      data: { status: "REVOKED", revokedAt: now, revokedById: by?.userId ?? null, revokeReason: by?.reason ?? "extended_grant_revoked" },
+  const who = by?.userId ? await db.user.findUnique({ where: { id: by.userId }, select: { email: true } }) : null;
+  let done = 0;
+  const seen = new Set(ids);
+  for (let from = ids; from.length > 0; ) {
+    const later = await db.accessGrant.findMany({
+      where: { extendsId: { in: from }, status: "ACTIVE", ...(by?.reason?.startsWith("ticket:") ? { ticketRef: null } : {}) },
+      select: { id: true, extendsId: true, user: { select: { email: true } }, site: { select: { name: true } } },
     });
-    if (r.count === 0) continue;
-    const who = by?.userId ? await db.user.findUnique({ where: { id: by.userId }, select: { email: true } }) : null;
-    await recordAdminAction({
-      actor: { id: by?.userId ?? "system", email: who?.email ?? null }, action: "grant.revoke", targetType: "grant", targetId: x.id,
-      summary: `Revoked the extra time of ${x.user.email} on ${x.site.name}, with the access it follows`, metadata: { extends: id },
-    });
+    from = [];
+    for (const x of later) {
+      if (seen.has(x.id)) continue;
+      seen.add(x.id);
+      const r = await db.accessGrant.updateMany({
+        where: { id: x.id, status: "ACTIVE" },
+        data: { status: "REVOKED", revokedAt: now, revokedById: by?.userId ?? null, revokeReason: by?.reason ?? "extended_grant_revoked" },
+      });
+      if (r.count === 0) continue;
+      done++;
+      from.push(x.id);
+      await recordAdminAction({
+        actor: { id: by?.userId ?? "system", email: who?.email ?? null }, action: "grant.revoke", targetType: "grant", targetId: x.id,
+        summary: `Revoked the extra time of ${x.user.email} on ${x.site.name}, with the access it follows`, metadata: { extends: x.extendsId },
+      });
+    }
   }
+  return done;
 }
 
 export async function listUserGrants(userId: string) {
@@ -126,10 +150,21 @@ export async function createAccessRequest(input: {
   ticket?: GrantTicket | null;
   /** Approved already, by an approved ticket on a resource that takes one as approval. */
   approvedByTicket?: boolean;
-  /** The grant this asks more time for. */
-  extendsId?: string | null;
-}): Promise<{ ok: true; id: string } | { ok: false; reason: "request_pending" }> {
+  /** The grant this asks more time for, with the end the person saw. */
+  extend?: { id: string; endsAt: Date } | null;
+}): Promise<{ ok: true; id: string } | { ok: false; reason: "request_pending" | "cannot_extend" }> {
   return db.$transaction(async (tx) => {
+    // Two requests at the same moment would both find nothing below.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`access-request:${input.userId}:${input.siteId}`}, 0))`;
+    if (input.extend) {
+      // The ticket system was asked meanwhile. The row is held until this one is
+      // written: whoever revokes the access then finds the extra time too.
+      const { id, endsAt } = input.extend;
+      await tx.$queryRaw`SELECT id FROM "AccessGrant" WHERE id = ${id} FOR UPDATE`;
+      const still = await tx.accessGrant.count({ where: { id, userId: input.userId, siteId: input.siteId, status: "ACTIVE", endsAt } });
+      const longer = await tx.accessGrant.count({ where: { id: { not: id }, userId: input.userId, siteId: input.siteId, status: "ACTIVE", NOT: { requiresApproval: true, approvedAt: null }, OR: [{ endsAt: null }, { endsAt: { gt: endsAt } }] } });
+      if (still === 0 || longer > 0) return { ok: false as const, reason: "cannot_extend" as const };
+    }
     // One pending request per (user, site) at a time.
     const existing = await tx.accessGrant.findFirst({
       where: {
@@ -156,7 +191,7 @@ export async function createAccessRequest(input: {
         checkoutDenied: true,
         approvedAt: input.approvedByTicket ? new Date() : null,
         createdById: input.userId,
-        extendsId: input.extendsId ?? null,
+        extendsId: input.extend?.id ?? null,
         ...(input.schedule ? { schedule: input.schedule as object } : {}),
         ...grantTicketData(input.ticket ?? null),
       },

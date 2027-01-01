@@ -6,7 +6,7 @@ import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { formatWorkspaceTime } from "@/lib/time/display";
 import { tellEnding, TELL_BEFORE_MS } from "./extend";
 
-export interface EndingMail { to: string; subject: string; html: string; text: string }
+export interface EndingMail { to: string; subject: string; html: string; text: string; /** The grants it tells about. */ grants: { id: string; endsAt: Date }[] }
 
 /**
  * The mails to people whose access ends within a day, one per person. Runs in
@@ -25,14 +25,19 @@ export async function endingMails(now = new Date()): Promise<EndingMail[]> {
   const all = await db.accessGrant.findMany({ where: { status: "ACTIVE", userId: { in: [...new Set(soon.map((g) => g.userId))] } }, select });
   const zone = (await workspaceTimeZone().catch(() => null)) ?? "UTC";
   const base = await consoleBaseUrl().catch(() => "");
-  const byUser = new Map<string, { site: string; endsText: string }[]>();
+  const byUser = new Map<string, { id: string; endsAt: Date; site: string; endsText: string }[]>();
   for (const g of soon) {
     if (!tellEnding({ ...g, toldFor: g.endingToldFor }, all.filter((o) => o.userId === g.userId), now)) continue;
     const marked = await db.accessGrant.updateMany({ where: { id: g.id, status: "ACTIVE", endsAt: g.endsAt, endingToldFor: g.endingToldFor }, data: { endingToldFor: g.endsAt } });
     if (marked.count === 0) continue;
     const list = byUser.get(g.user.email) ?? [];
-    list.push({ site: g.site.name, endsText: formatWorkspaceTime(g.endsAt!, "datetime", zone) });
+    list.push({ id: g.id, endsAt: g.endsAt!, site: g.site.name, endsText: formatWorkspaceTime(g.endsAt!, "datetime", zone) });
     byUser.set(g.user.email, list);
   }
-  return [...byUser].map(([to, items]) => ({ to, ...accessEndingEmail({ items, consoleUrl: base }) }));
+  return [...byUser].map(([to, items]) => ({ to, grants: items.map((i) => ({ id: i.id, endsAt: i.endsAt })), ...accessEndingEmail({ items, consoleUrl: base }) }));
+}
+
+/** The mail did not go out: the next pass, an hour later, tries again. */
+export async function endingNotTold(mail: EndingMail): Promise<void> {
+  for (const g of mail.grants) await db.accessGrant.updateMany({ where: { id: g.id, endingToldFor: g.endsAt }, data: { endingToldFor: null } });
 }
