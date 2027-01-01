@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,56 @@ func outageLimit(minutes int) time.Duration {
 		return 0
 	}
 	return time.Duration(minutes) * time.Minute
+}
+
+// endKnower remembers what the answer that opened a session said about its end.
+type endKnower interface {
+	KnownEnd(userID, siteID, clientIP string) accessEnd
+}
+
+// endMemory keeps those ends until the first recheck has surely passed.
+type endMemory struct {
+	mu sync.Mutex
+	m  map[string]keptEnd
+}
+
+type keptEnd struct {
+	end accessEnd
+	at  time.Time
+}
+
+const endMemoryFor = 10 * time.Minute
+
+func (e *endMemory) keep(userID, siteID, clientIP string, end accessEnd) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := userID + "\x00" + siteID + "\x00" + clientIP
+	if end.At.IsZero() {
+		delete(e.m, key)
+		return
+	}
+	if e.m == nil {
+		e.m = map[string]keptEnd{}
+	}
+	now := time.Now()
+	if len(e.m) >= cacheSweepAt {
+		for k, v := range e.m {
+			if now.Sub(v.at) > endMemoryFor {
+				delete(e.m, k)
+			}
+		}
+	}
+	e.m[key] = keptEnd{end, now}
+}
+
+func (e *endMemory) get(userID, siteID, clientIP string) accessEnd {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	k, ok := e.m[userID+"\x00"+siteID+"\x00"+clientIP]
+	if !ok || time.Since(k.at) > endMemoryFor {
+		return accessEnd{}
+	}
+	return k.end
 }
 
 type lastCheck struct {
@@ -52,6 +103,9 @@ func (g *outageGuard) check(key any, ctrl accessChecker, userID, siteID string, 
 	if l == nil {
 		// First seen: it was checked when it opened, less than a round ago.
 		l = &lastCheck{at: now}
+		if k, is := ctrl.(endKnower); is {
+			l.end = k.KnownEnd(userID, siteID, clientIP)
+		}
 		g.last[key] = l
 	}
 	l.hit = true
@@ -134,6 +188,13 @@ func (r *checkRound) ResolveAgentNative(token, siteID string) (userID string, er
 	userID, err = r.accessChecker.ResolveAgentNative(token, siteID)
 	r.note(err)
 	return userID, err
+}
+
+func (r *checkRound) KnownEnd(userID, siteID, clientIP string) accessEnd {
+	if k, is := r.accessChecker.(endKnower); is {
+		return k.KnownEnd(userID, siteID, clientIP)
+	}
+	return accessEnd{}
 }
 
 func (r *checkRound) CheckAccessEnd(userID, siteID, clientIP string) (allow bool, reason string, end accessEnd, err error) {

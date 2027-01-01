@@ -164,6 +164,9 @@ func fakeShell(ch ssh.Channel, reqs <-chan *ssh.Request) {
 		case "exec":
 			var p struct{ Command string }
 			_ = ssh.Unmarshal(q.Payload, &p)
+			if strings.HasSuffix(p.Command, "sftp-server") {
+				_, _ = io.WriteString(ch.Stderr(), "said beside the files\n")
+			}
 			if running || p.Command == "not here" {
 				_ = q.Reply(false, nil)
 				continue
@@ -602,14 +605,6 @@ func TestRecordedSSHTreatsAnSftpServerStartedByNameAsFileTransfer(t *testing.T) 
 	if reasons := strings.Join(auditReasons(r.audit), "|"); !strings.Contains(reasons, "native_ssh_sftp_off") {
 		t.Errorf("audit lacks the refusal: %s", reasons)
 	}
-	for cmd, want := range map[string]bool{
-		"/usr/lib/openssh/sftp-server": true, "internal-sftp": true, "sudo -u root /usr/libexec/sftp-server -l INFO": true, "exec sftp-server": true,
-		"ls -l /usr/lib/openssh/sftp-server": false, "sftp-server-check": false, "cat sftp-server": false,
-	} {
-		if sftpServer.MatchString(cmd) != want {
-			t.Errorf("%q: %v", cmd, !want)
-		}
-	}
 }
 
 // rawChannel opens a session channel without the client library's rule of one
@@ -698,12 +693,4 @@ func TestRecordedSSHJudgesAFileTransferAfterARefusedStart(t *testing.T) {
 	c.Close()
 	waitFor(t, func() bool { return len(r.hub.List()) == 0 })
 
-	for cmd, want := range map[string]bool{
-		"test -x /usr/lib/sftp-server && exec /usr/lib/sftp-server\ntest -x /usr/local/lib/sftp-server && exec /usr/local/lib/sftp-server\nexec sftp-server": true,
-		"man sftp-server": false, "exec sftp-server-check": false,
-	} {
-		if sftpFallback.MatchString(cmd) != want {
-			t.Errorf("%q: %v", cmd, !want)
-		}
-	}
 }

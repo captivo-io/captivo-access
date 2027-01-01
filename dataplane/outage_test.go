@@ -121,12 +121,26 @@ func TestTheControlClientReadsTheEnd(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) }))
 	defer srv.Close()
 	c := NewControlClient(srv.URL, "x")
-	allow, _, end, err := c.CheckAccessEnd("u", "s", "")
+	allow, _, end, err := c.CheckAccessEnd("u", "s", "203.0.113.5")
 	if err != nil || !allow || end.Reason != "expired" || !end.At.Equal(time.Date(2026, 7, 27, 13, 0, 0, 1e6, time.UTC)) {
 		t.Fatalf("%v %v %v", allow, end, err)
 	}
+	// A session this answer opened, and the manager goes down before its first
+	// recheck: the end is known all the same.
+	h := NewSessionHub()
+	ended := liveWith(h, "s1", "s", "u", "t")
+	g := newOutageGuard(0)
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "", http.StatusBadGateway) })
+	recheckOnce(&checkRound{accessChecker: c}, h, nil, g)
+	if !*ended || h.EndedReason("u", "s") != "expired" {
+		t.Fatalf("ended=%v %q", *ended, h.EndedReason("u", "s"))
+	}
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, body) })
 	body = `{"allow":true,"reason":"allow"}` // an older manager, or no end
-	if _, _, end, err := c.CheckAccessEnd("u", "s", ""); err != nil || !end.At.IsZero() {
+	if _, _, end, err := c.CheckAccessEnd("u", "s", "203.0.113.5"); err != nil || !end.At.IsZero() {
 		t.Fatalf("%v %v", end, err)
+	}
+	if !c.KnownEnd("u", "s", "203.0.113.5").At.IsZero() {
+		t.Fatal("an answer without an end must clear the one before")
 	}
 }

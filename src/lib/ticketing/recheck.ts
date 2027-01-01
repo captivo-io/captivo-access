@@ -88,6 +88,9 @@ export async function runTicketPass(tenantId: string | null, now = new Date()): 
       const data: Record<string, unknown> = grantTicketData({ ticketRef: ref, ticket: snapshot(kind, f), ticketVerified: true, ticketCheckedAt: now });
       if (f?.end && (!g.endsAt || f.end < g.endsAt)) {
         data.endsAt = f.end;
+        // First the new end, then what follows on from the old one: a request
+        // for more time that comes in between must already see it.
+        await db.accessGrant.update({ where: { id: g.id }, data: { endsAt: f.end } });
         await endMovedEarlier(g.id, g.endsAt, f.end, { reason: "ticket:window" });
         out.shortened++;
         await recordAdminAction({ actor: TICKET_ACTOR, action: "grant.update", targetType: "grant", targetId: g.id, summary: `Moved the end of ${what} to ticket ${ref}'s window`, metadata: { ticket: ref, endsAt: f.end.toISOString() } });

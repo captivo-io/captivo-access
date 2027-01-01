@@ -1402,6 +1402,9 @@ flowchart LR
   downloads only, nothing that changes the server passes. SFTP version 3 is
   spoken, as OpenSSH does. An SFTP server the client starts as a command
   (`sftp -s`) follows the same rule. `scp` and `rsync` are allowed or refused as a whole.
+  A transfer has to be a command of its own, started from a system folder: `scp -f x; bash`
+  is refused, because a transfer's bytes are not in the recording. What a transfer writes
+  to stderr is recorded.
 - **Refused:** port forwarding (`-L`, `-R`, `-D`), agent and X11 forwarding, since
   they can't be recorded. VS Code Remote-SSH needs port forwarding, so it works
   only on resources that aren't recorded.

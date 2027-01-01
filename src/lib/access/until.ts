@@ -8,9 +8,6 @@ import { parseSchedule } from "./schedule";
 
 export interface AccessEnd { at: Date; reason: DecisionReason }
 
-/** Further ahead than this nobody needs to know: the next answer says it again. */
-const HORIZON_MS = 48 * 3_600_000;
-
 /** The first moment after `now` at which an allowing grant may stop allowing; null = no end. */
 function grantEnd(g: GrantWindow, now: Date): Date | null {
   const ends: number[] = [];
@@ -38,7 +35,7 @@ export function accessEnd(grants: readonly GrantWindow[], now: Date): AccessEnd 
     const ends = open.map((g) => grantEnd(g, t));
     if (ends.some((e) => e === null)) return null;
     const next = new Date(Math.max(...ends.map((e) => e!.getTime())));
-    if (next <= t || next.getTime() - now.getTime() > HORIZON_MS) return null;
+    if (next <= t) return null;
     t = next;
   }
   return null;

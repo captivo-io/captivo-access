@@ -31,6 +31,8 @@ type ControlClient struct {
 
 	recorderMu sync.Mutex
 	recorderJS []byte
+
+	ends endMemory
 }
 
 func NewControlClient(base, secret string) *ControlClient {
@@ -492,7 +494,16 @@ func (c *ControlClient) CheckAccessEnd(userID, siteID, clientIP string) (allow b
 		}
 		return false, "", accessEnd{}, err
 	}
+	if out.Allow {
+		c.ends.keep(userID, siteID, clientIP, out.End)
+	}
 	return out.Allow, out.Reason, out.End, nil
+}
+
+// KnownEnd is the end the last answer named for this access, when that was
+// lately enough to have opened a session the recheck has not asked about yet.
+func (c *ControlClient) KnownEnd(userID, siteID, clientIP string) accessEnd {
+	return c.ends.get(userID, siteID, clientIP)
 }
 
 // SendAudit ships a batch of audit events to the control plane for durable
