@@ -45,6 +45,8 @@ const (
 
 	pduConfirmActive = 0x3
 	pduData          = 0x7
+	pduRedirect      = 0xA // Server Redirection
+	mcsIOChannel     = 1003
 	mcsSendDataInd   = 0x68 // DomainMCSPDU sendDataIndication (26) << 2
 
 	pduType2ShutdownRequest = 0x24
@@ -415,6 +417,9 @@ func handleRdpRec(st io.ReadWriteCloser, allow *TargetMatcher, reqBytes []byte) 
 			if first {
 				rewriteConnectResponse(pdu, start.ClientProtocols)
 				first = false
+			} else if isRedirection(pdu) {
+				ended("the server sends this account on to another server (a Remote Desktop farm); not passed on, because it names the saved account and its password: set the resource to the session host itself")
+				return
 			} else if what := rdpGoodbye(pdu, true); what != "" {
 				ended("the server " + what)
 			}
@@ -438,6 +443,26 @@ func endErr(err error) string {
 		return "EOF"
 	}
 	return err.Error()
+}
+
+// isRedirection recognizes the PDU a farm's server sends to move the client to
+// another one (MS-RDPBCGR 2.2.13.3, over TLS: no security header). It may carry
+// the signed-in user name and password, here the resource's saved ones, which
+// the user must never see; and the app would go on to an address nobody
+// published, without a recording.
+func isRedirection(pdu []byte) bool {
+	// TPKT (4), X.224 data (3), MCS: type, initiator (2), channel (2), flags, length.
+	if len(pdu) < 4+3+8 || pdu[0] != 3 || pdu[7] != mcsSendDataInd || binary.BigEndian.Uint16(pdu[10:]) != mcsIOChannel {
+		return false
+	}
+	p := 7 + 6
+	if pdu[p]&0x80 != 0 {
+		p += 2
+	} else {
+		p++
+	}
+	// Share Control Header (6): total length, type, source.
+	return p+4 <= len(pdu) && binary.LittleEndian.Uint16(pdu[p+2:])&0x0F == pduRedirect
 }
 
 // rdpGoodbye recognizes what a side says when it ends a session: the

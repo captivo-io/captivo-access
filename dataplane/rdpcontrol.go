@@ -90,6 +90,12 @@ type rdpControl struct {
 	adminY    uint16
 	mods      int // Ctrl, Alt and Windows keys the admin holds
 
+	// The dynamic channels the server opened for touch and pen input. They have
+	// a lock of their own: mu is held while a PDU is written to the server, and
+	// what the server sends must not wait for that.
+	touchMu sync.Mutex
+	touch   map[touchChannel]bool
+
 	// The admin's input for the recording: its pointer and typed text.
 	onPointer func(x, y uint16)
 	onKeys    func([]keyEvent)
@@ -97,7 +103,57 @@ type rdpControl struct {
 }
 
 func newRdpControl(start time.Time, onPointer func(x, y uint16), onKeys func([]keyEvent)) *rdpControl {
-	return &rdpControl{userKeys: map[uint16]bool{}, adminKeys: map[uint16]bool{}, onPointer: onPointer, onKeys: onKeys, adminObs: newRdpKeyObserver(start)}
+	return &rdpControl{touch: map[touchChannel]bool{}, userKeys: map[uint16]bool{}, adminKeys: map[uint16]bool{}, onPointer: onPointer, onKeys: onKeys, adminObs: newRdpKeyObserver(start)}
+}
+
+// Touch and pen input does not come as input PDUs: an app with a touch screen
+// sends it in a dynamic channel the server opens for it (MS-RDPEI).
+var inputChannelNames = map[string]bool{
+	"Microsoft::Windows::RDS::Input":     true,
+	"Microsoft::Windows::RDS::CoreInput": true,
+}
+
+// touchChannel is a dynamic channel's id within the static channel that carries it.
+type touchChannel struct {
+	static uint16
+	id     uint32
+}
+
+// server notes the input channels the server opens.
+func (c *rdpControl) server(pdu []byte) {
+	m, ok := mcsChannelData(pdu, 26) // Send Data Indication
+	if !ok || m.flags&chanFlagFirst == 0 || m.flags&chanPacketCompress != 0 {
+		return
+	}
+	cmd, id, _, _, rest, ok := dvcHeader(m.chunk)
+	if !ok || cmd != dvcCreate {
+		return
+	}
+	name, _, found := bytes.Cut(rest, []byte{0})
+	if !found {
+		return
+	}
+	c.touchMu.Lock()
+	defer c.touchMu.Unlock()
+	ch := touchChannel{binary.BigEndian.Uint16(m.head[10:]), id}
+	if inputChannelNames[string(name)] {
+		c.touch[ch] = true
+	} else {
+		delete(c.touch, ch) // an id can be used again
+	}
+}
+
+// touchInput says whether the client's PDU carries touch or pen input. Opening
+// and closing such a channel is not input.
+func (c *rdpControl) touchInput(pdu []byte) bool {
+	m, ok := mcsChannelData(pdu, 25) // Send Data Request
+	if !ok || m.flags&chanPacketCompress != 0 {
+		return false
+	}
+	cmd, id, _, _, _, ok := dvcHeader(m.chunk)
+	c.touchMu.Lock()
+	defer c.touchMu.Unlock()
+	return ok && (cmd == dvcData || cmd == dvcDataFirst) && c.touch[touchChannel{binary.BigEndian.Uint16(m.head[10:]), id}]
 }
 
 // relayClient writes one of the client's PDUs to the connector, unless it is
@@ -113,6 +169,9 @@ func (c *rdpControl) relayClient(w *bufio.Writer, pdu []byte, flush bool, seen f
 		if c.held {
 			return nil
 		}
+	}
+	if c.held && c.touchInput(pdu) {
+		return nil
 	}
 	seenByClient(pdu, seen)
 	if _, err := w.Write(pdu); err != nil {

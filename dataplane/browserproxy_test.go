@@ -1295,3 +1295,37 @@ func TestAuditEventNamesTheTrustedAddress(t *testing.T) {
 		t.Fatalf("logged %s", got)
 	}
 }
+
+// An application's 101 (or any other status that is not final) to an ordinary
+// request is not passed on: a reverse proxy in front would stop looking at
+// what the browser sends next on that connection.
+func TestBrowserProxyDoesNotPassOnAStatusThatIsNotFinal(t *testing.T) {
+	for _, status := range []int{101, 103, 0, 1000} {
+		srv, cli := newTunnelPair(t)
+		go func() {
+			st, err := cli.Accept()
+			if err != nil {
+				return
+			}
+			defer st.Close()
+			if _, err := tunnel.ReadFrame(st); err != nil {
+				return
+			}
+			b, _ := json.Marshal(tunnel.DialResponse{Status: status, Header: map[string][]string{"Upgrade": {"x"}, "X-App": {"1"}}})
+			_ = tunnel.WriteFrame(st, b)
+			_ = tunnel.WriteBody(st, strings.NewReader(""))
+		}()
+		reg := NewRegistry()
+		reg.Set("c1", &Session{mux: srv})
+		ctrl := &fakeControl{userID: "u1", siteID: "s1", connID: "c1", upstream: "http://wiki.internal", allow: true, reason: "allow"}
+		p := &BrowserProxy{reg: reg, ctrl: ctrl, managerURL: "https://manager.example", audit: NewAuditQueue(100)}
+		req := httptest.NewRequest(http.MethodGet, "http://app.example.com/", nil)
+		req.Header.Set("Upgrade", "x")
+		req.AddCookie(&http.Cookie{Name: "ca_session", Value: "tok"})
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, req)
+		if w.Code != http.StatusBadGateway || w.Header().Get("X-App") != "" {
+			t.Errorf("status %d: answered %d %v", status, w.Code, w.Header())
+		}
+	}
+}

@@ -146,3 +146,46 @@ func TestSlowPathInputIsHeldAndSeenLikeTheRest(t *testing.T) {
 		t.Fatal("the user typed through slow-path input while an admin held control")
 	}
 }
+
+// A touch screen's input comes in a dynamic channel: held back too while an
+// admin has control, and only that channel's.
+func TestTouchInputIsHeldWhileAnAdminHasControl(t *testing.T) {
+	var sent bytes.Buffer
+	w := bufio.NewWriter(&sent)
+	c := newRdpControl(time.Now(), nil, nil)
+	whole := uint32(chanFlagFirst | chanFlagLast)
+	create := func(id byte, name string) {
+		c.server(chanPDU(26, whole, append([]byte{dvcCreate << 4, id}, append([]byte(name), 0)...), 0))
+	}
+	goesOn := func(pdu []byte) bool {
+		t.Helper()
+		sent.Reset()
+		if err := c.relayClient(w, pdu, true, nil); err != nil {
+			t.Fatal(err)
+		}
+		return sent.Len() > 0
+	}
+	data := func(id byte) []byte { return chanPDU(25, whole, []byte{dvcData << 4, id, 3, 0, 9, 0, 0, 0}, 8) }
+
+	create(7, "Microsoft::Windows::RDS::Input")
+	create(8, gfxChannelName)
+	if !goesOn(data(7)) {
+		t.Fatal("touch input stopped although nobody took control")
+	}
+	c.setHeld(true)
+	if goesOn(data(7)) {
+		t.Fatal("touch input went on while an admin has control")
+	}
+	if !goesOn(data(8)) || !goesOn(chanPDU(25, whole, []byte{dvcCreate << 4, 7, 0, 0, 0, 0}, 6)) {
+		t.Fatal("another channel's data, or the answer to opening one, was held back")
+	}
+	c.setHeld(false)
+	if !goesOn(data(7)) {
+		t.Fatal("touch input did not come back")
+	}
+	c.setHeld(true)
+	create(7, "AUDIO_INPUT") // the id is used again
+	if !goesOn(data(7)) {
+		t.Fatal("a channel that took over the id was held back")
+	}
+}

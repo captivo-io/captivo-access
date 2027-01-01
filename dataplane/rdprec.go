@@ -207,6 +207,9 @@ func rdpFront(c net.Conn, up net.Conn, negFlags uint8, cert func(*tls.ClientHell
 				rec.server(pdu)
 				offer.server(pdu)
 			}
+			if ctl != nil {
+				ctl.server(pdu)
+			}
 			if _, err := w.Write(pdu); err != nil {
 				break
 			}

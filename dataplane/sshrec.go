@@ -458,6 +458,7 @@ type sshRecChannel struct {
 	gone    chan struct{} // closed when the channel has ended
 	once    sync.Once
 	writeMu sync.Mutex
+	running bool       // the server took a start request; only userRequests uses it
 	startMu sync.Mutex // held from a start request's way to the server until begin
 }
 
@@ -469,7 +470,14 @@ func (c *sshRecChannel) run(creqs <-chan *ssh.Request, treqs <-chan *ssh.Request
 		forwardChannelReqs(treqs, c.user)
 		close(reqsDone)
 	}()
-	go c.userRequests(creqs)
+	go func() {
+		c.userRequests(creqs)
+		// The user's side is closed and nothing was ever started: no pump would
+		// tell the server.
+		if !c.running {
+			c.server.Close()
+		}
+	}()
 
 	go func() {
 		<-c.started
@@ -546,6 +554,17 @@ func forwardChannelReqs(in <-chan *ssh.Request, out ssh.Channel) {
 	}
 }
 
+// forwardStart passes a start request on and always asks the server whether it
+// took it, whatever the user's client asked for: what may follow depends on it.
+func (c *sshRecChannel) forwardStart(q *ssh.Request) bool {
+	ok, err := c.server.SendRequest(q.Type, true, q.Payload)
+	ok = ok && err == nil
+	if q.WantReply {
+		_ = q.Reply(ok, nil)
+	}
+	return ok
+}
+
 func (c *sshRecChannel) forward(q *ssh.Request) bool {
 	ok, err := c.server.SendRequest(q.Type, q.WantReply, q.Payload)
 	ok = ok && err == nil
@@ -556,10 +575,25 @@ func (c *sshRecChannel) forward(q *ssh.Request) bool {
 }
 
 // start passes a shell, command or subsystem request on, then lets data flow.
+// A request the server refuses leaves the channel as it was: the client may ask
+// for something else, and that is then judged and recorded as what it is.
 func (c *sshRecChannel) start(q *ssh.Request, kind int, marker string) {
 	c.startMu.Lock()
 	defer c.startMu.Unlock()
-	if c.forward(q) && marker != "" {
+	if !c.forwardStart(q) {
+		c.mu.Lock()
+		num := c.num
+		c.num, c.command, c.upload = 0, "", false
+		c.cmds, c.lines, c.admin, c.gate = nil, nil, nil, nil
+		c.mu.Unlock()
+		if kind == chanTerminal || kind == chanExec {
+			c.r.live.closeTerm(num)
+		}
+		c.r.term.marker("The server refused the last request")
+		return
+	}
+	c.running = true
+	if marker != "" {
 		c.r.term.marker(marker)
 	}
 	c.begin(kind)
@@ -577,6 +611,13 @@ func (c *sshRecChannel) deny(q *ssh.Request, msg string) {
 func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 	r := c.r
 	for q := range creqs {
+		// One channel runs one thing (RFC 4254, 6.5). The gates below are set up
+		// for it: a second request must not put fresh ones in the place of those
+		// that already hold half a line.
+		if c.running && (q.Type == "shell" || q.Type == "exec" || q.Type == "subsystem") {
+			c.deny(q, "")
+			continue
+		}
 		switch q.Type {
 		case "pty-req":
 			var p struct {
@@ -666,8 +707,10 @@ func (c *sshRecChannel) sftp(q *ssh.Request) {
 var (
 	scpUpload   = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*t\b`)
 	scpDownload = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*f\b`)
-	sftpServer  = regexp.MustCompile(`^\s*(?:(?:exec|command|env|sudo|doas)\s+(?:-\S+\s+(?:\w+\s+)?)*)*(?:\S*/)?(?:sftp-server|internal-sftp)(?:\s|$)`)
-	rsyncServer = regexp.MustCompile(`^\s*(?:\S*/)?rsync\s+--server\b`)
+	// PuTTY and WinSCP look for the program themselves when the subsystem is missing: "test -x ... && exec /usr/lib/sftp-server".
+	sftpFallback = regexp.MustCompile(`\bexec\s+(?:\S*/)?sftp-server\s*$`)
+	sftpServer   = regexp.MustCompile(`^\s*(?:(?:exec|command|env|sudo|doas)\s+(?:-\S+\s+(?:\w+\s+)?)*)*(?:\S*/)?(?:sftp-server|internal-sftp)(?:\s|$)`)
+	rsyncServer  = regexp.MustCompile(`^\s*(?:\S*/)?rsync\s+--server\b`)
 )
 
 func (c *sshRecChannel) exec(q *ssh.Request, command string) {
@@ -679,7 +722,7 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 		c.deny(q, "Captivo Access: command refused ("+why+")")
 		return
 	}
-	if sftpServer.MatchString(command) {
+	if sftpServer.MatchString(command) || sftpFallback.MatchString(command) {
 		c.sftp(q)
 		return
 	}
