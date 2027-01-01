@@ -304,13 +304,13 @@ func TestRecheckClosesAnOpenJumpSessionAfterSignOut(t *testing.T) {
 	audit.drain(10)
 
 	// The grant holds and the sign-in too: the recheck leaves it.
-	recheckOnce(ctrl, hub, audit)
+	recheckOnce(ctrl, hub, audit, newOutageGuard(time.Hour))
 	if len(hub.List()) != 1 {
 		t.Fatal("a session whose sign-in holds was ended")
 	}
 	// Signed out; no revocation came. The next recheck ends it.
 	ctrl.signOut("tok-u1")
-	recheckOnce(ctrl, hub, audit)
+	recheckOnce(ctrl, hub, audit, newOutageGuard(time.Hour))
 	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if _, err := conn.Read(make([]byte, 1)); err == nil {
 		t.Fatal("jump still open after the recheck")
@@ -339,7 +339,7 @@ func TestRecheckLeavesJumpSessionsAloneOnAnOutage(t *testing.T) {
 	}
 	waitFor(t, func() bool { return len(hub.List()) == 1 })
 	ctrl.setOutage(true)
-	recheckOnce(ctrl, hub, nil)
+	recheckOnce(ctrl, hub, nil, newOutageGuard(time.Hour))
 	if len(hub.List()) != 1 {
 		t.Fatal("an outage cut a jump session")
 	}
@@ -363,7 +363,7 @@ func TestBrowserSessionsAreRecheckedAsBefore(t *testing.T) {
 	// A browser session: its own sign-in token, no ticket.
 	closed := liveWith(h, "s1", "site-ok", "u1", "t1")
 	f := &fakeAccess{users: map[string]string{"t1": "u1"}}
-	recheckOnce(f, h, nil)
+	recheckOnce(f, h, nil, newOutageGuard(time.Hour))
 	if *closed {
 		t.Fatal("a live browser session was ended")
 	}
@@ -372,7 +372,7 @@ func TestBrowserSessionsAreRecheckedAsBefore(t *testing.T) {
 		t.Fatal("a revocation ended a browser session")
 	}
 	delete(f.users, "t1")
-	recheckOnce(f, h, nil)
+	recheckOnce(f, h, nil, newOutageGuard(time.Hour))
 	if !*closed || h.EndedReason("u1", "site-ok") != "signed_out" {
 		t.Fatal("the recheck no longer ends a signed-out browser session")
 	}
@@ -380,7 +380,7 @@ func TestBrowserSessionsAreRecheckedAsBefore(t *testing.T) {
 	closedWS := false
 	forget := watchWebSocket(&watchedWS{userID: "u1", siteID: "site-ok", close: func() { closedWS = true }})
 	defer forget()
-	recheckWebSockets(f, nil)
+	recheckWebSockets(f, nil, newOutageGuard(time.Hour))
 	if closedWS {
 		t.Fatal("a socket without a token was ended")
 	}
@@ -468,7 +468,7 @@ func TestRdpTicketWorksSeveralTimesThenSignOutEndsTheSession(t *testing.T) {
 	waitFor(t, func() bool { return len(h.hub.List()) == 2 })
 	h.audit.drain(20)
 	auth.signOut("tok-u1")
-	recheckOnce(auth, h.hub, h.audit)
+	recheckOnce(auth, h.hub, h.audit, newOutageGuard(time.Hour))
 	waitFor(t, func() bool { return len(h.hub.List()) == 0 })
 	if h.hub.EndedReason("u1", "site1") != "signed_out" {
 		t.Fatalf("ended reason %q", h.hub.EndedReason("u1", "site1"))
@@ -530,12 +530,12 @@ func TestRecordedSSHSessionEndsAfterSignOut(t *testing.T) {
 	if l := r.hub.List(); !l[0].Recording {
 		t.Fatalf("not recorded: %+v", l)
 	}
-	recheckOnce(r.ctrl, r.hub, r.audit)
+	recheckOnce(r.ctrl, r.hub, r.audit, newOutageGuard(time.Hour))
 	if len(r.hub.List()) != 1 {
 		t.Fatal("a recorded session whose sign-in holds was ended")
 	}
 	r.ctrl.signOut("tok-u1")
-	recheckOnce(r.ctrl, r.hub, r.audit)
+	recheckOnce(r.ctrl, r.hub, r.audit, newOutageGuard(time.Hour))
 	done := make(chan error, 1)
 	go func() { done <- s.Wait() }()
 	select {

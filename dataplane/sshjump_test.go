@@ -311,3 +311,8 @@ func TestSSHJumpGoesThroughThePickedGroupMember(t *testing.T) {
 		t.Fatalf("hub %+v", l)
 	}
 }
+
+func (f *fakeSSHCtrl) CheckAccessEnd(u, s, ip string) (bool, string, accessEnd, error) {
+	allow, why, err := f.CheckAccess(u, s, ip)
+	return allow, why, accessEnd{}, err
+}

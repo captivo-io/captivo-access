@@ -224,7 +224,7 @@ func (s ticketSelector) namesBrowser(userID, token string) bool {
 // accessChecker is the part of ControlClient a recheck uses.
 type accessChecker interface {
 	signInChecker
-	CheckAccess(userID, siteID, clientIP string) (allow bool, reason string, err error)
+	CheckAccessEnd(userID, siteID, clientIP string) (allow bool, reason string, end accessEnd, err error)
 }
 
 // A web app's own long-lived WebSockets (a VM console in a hypervisor panel)
@@ -262,20 +262,26 @@ func watchWebSocket(w *watchedWS) (forget func()) {
 // jump, native RDP) the sign-in its ticket was issued from (ticketauth.go).
 // Then the grant, the user and the allowlist.
 func accessReason(ctrl accessChecker, userID, siteID string, auth signIn, clientIP string) (reason string, ok bool) {
+	reason, _, ok = accessReasonEnd(ctrl, userID, siteID, auth, clientIP)
+	return reason, ok
+}
+
+// accessReasonEnd also says when access that holds is known to end.
+func accessReasonEnd(ctrl accessChecker, userID, siteID string, auth signIn, clientIP string) (reason string, end accessEnd, ok bool) {
 	if reason, ok := signInReason(ctrl, userID, siteID, auth); !ok || reason != "" {
-		return reason, ok
+		return reason, accessEnd{}, ok
 	}
-	allow, why, err := ctrl.CheckAccess(userID, siteID, clientIP)
+	allow, why, end, err := ctrl.CheckAccessEnd(userID, siteID, clientIP)
 	if err != nil {
-		return "", false
+		return "", accessEnd{}, false
 	}
 	if allow {
-		return "", true
+		return "", end, true
 	}
 	if why == "" {
 		why = "denied"
 	}
-	return why, true
+	return why, accessEnd{}, true
 }
 
 // endByPolicy closes a live session that access no longer holds for, remembers
@@ -293,19 +299,17 @@ func endByPolicy(hub *SessionHub, audit *AuditQueue, id, userID, siteID, reason 
 	return true
 }
 
-// recheckOnce ends every session whose access no longer holds. A control
-// plane that cannot be reached ends nothing: an outage must not cut sessions.
-func recheckOnce(ctrl accessChecker, hub *SessionHub, audit *AuditQueue) {
+// recheckOnce ends every session whose access no longer holds. What a control
+// plane that does not answer means for a session is the guard's to say.
+func recheckOnce(ctrl accessChecker, hub *SessionHub, audit *AuditQueue, guard *outageGuard) {
 	for _, t := range hub.recheckTargets() {
-		reason, ok := accessReason(ctrl, t.userID, t.siteID, t.auth, t.clientIP)
-		if !ok || reason == "" {
-			continue
+		if reason := guard.check(t.id, ctrl, t.userID, t.siteID, t.auth, t.clientIP); reason != "" {
+			endByPolicy(hub, audit, t.id, t.userID, t.siteID, reason)
 		}
-		endByPolicy(hub, audit, t.id, t.userID, t.siteID, reason)
 	}
 }
 
-func recheckWebSockets(ctrl accessChecker, audit *AuditQueue) {
+func recheckWebSockets(ctrl accessChecker, audit *AuditQueue, guard *outageGuard) {
 	webSockets.Lock()
 	list := make([]*watchedWS, 0, len(webSockets.m))
 	for _, w := range webSockets.m {
@@ -313,8 +317,8 @@ func recheckWebSockets(ctrl accessChecker, audit *AuditQueue) {
 	}
 	webSockets.Unlock()
 	for _, w := range list {
-		reason, ok := accessReason(ctrl, w.userID, w.siteID, w.auth, w.clientIP)
-		if !ok || reason == "" {
+		reason := guard.check(w, ctrl, w.userID, w.siteID, w.auth, w.clientIP)
+		if reason == "" {
 			continue
 		}
 		w.close()
@@ -396,12 +400,15 @@ type policyChecker interface {
 	ViewAuthz(userID, siteID string) (bool, error)
 }
 
-func runPolicyRecheck(ctrl policyChecker, hub *SessionHub, audit *AuditQueue) {
+func runPolicyRecheck(ctrl policyChecker, hub *SessionHub, audit *AuditQueue, limit time.Duration) {
+	guard := newOutageGuard(limit)
 	t := time.NewTicker(recheckInterval)
 	defer t.Stop()
 	for range t.C {
-		recheckOnce(ctrl, hub, audit)
-		recheckWebSockets(ctrl, audit)
+		round := &checkRound{accessChecker: ctrl}
+		recheckOnce(round, hub, audit, guard)
+		recheckWebSockets(round, audit, guard)
+		guard.roundDone()
 		recheckViews(ctrl, hub)
 	}
 }

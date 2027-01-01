@@ -468,17 +468,31 @@ func (c *ControlClient) SendRecording(userID, siteID, host string, body []byte) 
 // CheckAccess evaluates whether userId is allowed to reach siteId right
 // now, returning a human-mappable deny reason when allow is false.
 func (c *ControlClient) CheckAccess(userID, siteID, clientIP string) (allow bool, reason string, err error) {
+	allow, reason, _, err = c.CheckAccessEnd(userID, siteID, clientIP)
+	return allow, reason, err
+}
+
+// accessEnd is when access that holds now is known to end, and why. At is zero
+// when the manager named none.
+type accessEnd struct {
+	At     time.Time `json:"at"`
+	Reason string    `json:"reason"`
+}
+
+// CheckAccessEnd is CheckAccess with the known end of that access.
+func (c *ControlClient) CheckAccessEnd(userID, siteID, clientIP string) (allow bool, reason string, end accessEnd, err error) {
 	var out struct {
-		Allow  bool   `json:"allow"`
-		Reason string `json:"reason"`
+		Allow  bool      `json:"allow"`
+		Reason string    `json:"reason"`
+		End    accessEnd `json:"end"`
 	}
 	if err := c.post("/api/internal/access/check", map[string]string{"userId": userID, "siteId": siteID, "clientIp": clientIP}, &out); err != nil {
 		if h, ok := err.(*httpError); ok && h.code == http.StatusNotFound && h.reason == "unknown_tenant" {
-			return false, resourceRemoved, nil // no workspace has it: it was deleted
+			return false, resourceRemoved, accessEnd{}, nil // no workspace has it: it was deleted
 		}
-		return false, "", err
+		return false, "", accessEnd{}, err
 	}
-	return out.Allow, out.Reason, nil
+	return out.Allow, out.Reason, out.End, nil
 }
 
 // SendAudit ships a batch of audit events to the control plane for durable

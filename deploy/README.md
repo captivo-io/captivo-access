@@ -318,6 +318,14 @@ Admins can watch an in-progress remote-desktop session live at `/admin/live` and
 take control; guacd's own logs appear on the connector's detail page ("Gateway
 logs") for troubleshooting connection or authentication failures.
 
+### When the manager is down
+
+Running sessions are checked with the manager every minute. While it does not
+answer they go on, but nobody can end them or withdraw access either. So access
+that is known to end in that time still ends on time, and a session that could
+not be checked for 60 minutes is closed. `OUTAGE_SESSION_MINUTES` in `.env`
+changes the 60; `0` removes the limit. New sessions need the manager.
+
 ## Isolated browser on its own host name
 
 The page of an isolated browser session comes from the connector's network. By

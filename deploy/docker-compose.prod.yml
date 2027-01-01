@@ -150,6 +150,10 @@ services:
       # Bounded in-memory audit-event queue depth before the data-plane
       # starts dropping events rather than blocking the proxy.
       AUDIT_QUEUE_CAP: ${AUDIT_QUEUE_CAP:-10000}
+      # Running sessions are checked with the manager every minute. While it does
+      # not answer they go on, at most this many minutes (0 = no limit); a grant
+      # that is known to end in that time still ends on time.
+      OUTAGE_SESSION_MINUTES: ${OUTAGE_SESSION_MINUTES:-60}
       # The SSH jump host for users' own SSH clients (native SSH resources).
       # SSH_ADDR=off turns it off; then publish nothing below.
       SSH_ADDR: ${SSH_ADDR:-:2222}
