@@ -53,6 +53,33 @@ type keptKasm struct {
 	uses int
 	left time.Time
 	over bool
+	// When the phone's page last said that it is there. A phone that went to
+	// sleep can leave its connection open for hours; its page falls silent.
+	// Zero until the page said so once.
+	heard time.Time
+}
+
+// kasmSilent is how long a page may say nothing before its user counts as away.
+// It speaks every 20 seconds; a browser slows a page in the background to once
+// a minute.
+var kasmSilent = 90 * time.Second
+
+// here notes that the phone's page is there.
+func (k *keptKasm) here() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.heard = time.Now()
+}
+
+// gone tells whether nobody is at the browser, and since when. Called with mu held.
+func (k *keptKasm) gone() (time.Time, bool) {
+	if k.uses == 0 {
+		return k.left, true
+	}
+	if !k.heard.IsZero() && time.Since(k.heard) > kasmSilent {
+		return k.heard, true
+	}
+	return time.Time{}, false
 }
 
 func (s *keptKasms) get(key string) *keptKasm {
@@ -132,6 +159,9 @@ func (k *keptKasm) show(at kasmMount, w http.ResponseWriter, r *http.Request) bo
 		return false
 	}
 	k.uses++
+	if !k.heard.IsZero() {
+		k.heard = time.Now()
+	}
 	k.setAway(false)
 	k.mu.Unlock()
 	defer func() {
@@ -164,15 +194,21 @@ func (k *keptKasm) end() {
 	}
 }
 
-// wait returns when the browser is over, or its user has been away too long.
+// wait returns when the browser is over, or its user has been away too long. A
+// connection a sleeping phone left open is closed then.
 func (k *keptKasm) wait() {
 	for {
 		k.mu.Lock()
-		if k.over || (k.uses == 0 && time.Since(k.left) > awayGrace) {
+		since, away := k.gone()
+		if k.over || (away && time.Since(since) > awayGrace) {
 			k.over = true
+			if k.conn != nil {
+				_ = k.conn.Close()
+			}
 			k.mu.Unlock()
 			return
 		}
+		k.setAway(away)
 		k.mu.Unlock()
 		time.Sleep(200 * time.Millisecond)
 	}

@@ -4,15 +4,15 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestAnIsolatedBrowserWaitsForItsPhone(t *testing.T) {
-	setTimes(t, 300*time.Millisecond, time.Second)
-	// A screen that answers an upgrade and then stays connected.
+// fakeScreen answers an upgrade and then stays connected, as Xvnc does.
+func fakeScreen(t *testing.T) net.Listener {
 	screen, _ := net.Listen("tcp", "127.0.0.1:0")
-	defer screen.Close()
+	t.Cleanup(func() { screen.Close() })
 	go func() {
 		for {
 			c, err := screen.Accept()
@@ -32,6 +32,12 @@ func TestAnIsolatedBrowserWaitsForItsPhone(t *testing.T) {
 			}()
 		}
 	}()
+	return screen
+}
+
+func TestAnIsolatedBrowserWaitsForItsPhone(t *testing.T) {
+	setTimes(t, 300*time.Millisecond, time.Second)
+	screen := fakeScreen(t)
 	addr := screen.Addr().String()
 	k := &keptKasm{backendAddr: addr, dial: func() (net.Conn, error) { return net.Dial("tcp", addr) }, left: time.Now()}
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +81,77 @@ func TestAnIsolatedBrowserWaitsForItsPhone(t *testing.T) {
 	}
 	if k.show(kasmMount{}, httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil)) {
 		t.Error("shown after it ended")
+	}
+}
+
+// A phone that sleeps leaves its connection open; only its page falls silent.
+func TestASleepingPhoneIsAway(t *testing.T) {
+	setTimes(t, 600*time.Millisecond, time.Second)
+	was := kasmSilent
+	kasmSilent = 200 * time.Millisecond
+	t.Cleanup(func() { time.Sleep(50 * time.Millisecond); kasmSilent = was })
+	addr := fakeScreen(t).Addr().String()
+	var away atomic.Bool
+	k := &keptKasm{backendAddr: addr, dial: func() (net.Conn, error) { return net.Dial("tcp", addr) }, left: time.Now(), away: &away}
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		k.show(kasmMount{prefix: "/kasm-tunnel", framedBy: "'self'"}, w, r)
+	}))
+	defer web.Close()
+	phone, err := net.Dial("tcp", web.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer phone.Close()
+	_, _ = phone.Write([]byte("GET /kasm-tunnel/websockify HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"))
+	buf := make([]byte, 4096)
+	if n, _ := phone.Read(buf); n < 12 || string(buf[9:12]) != "101" {
+		t.Fatalf("not connected: %q", buf[:n])
+	}
+	done := make(chan struct{})
+	go func() { k.wait(); close(done) }()
+	over := func() bool {
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+	// A page that never spoke (the one before this release) is left alone.
+	time.Sleep(900 * time.Millisecond)
+	if over() || away.Load() {
+		t.Fatal("a page that never spoke counts as away")
+	}
+	for range 10 { // it speaks: there, well past the time a user may be away
+		k.here()
+		time.Sleep(90 * time.Millisecond)
+	}
+	if over() || away.Load() {
+		t.Fatal("ended while its page was there")
+	}
+	time.Sleep(420 * time.Millisecond) // silent
+	if over() || !away.Load() {
+		t.Fatalf("a silent page: over %v, away %v", over(), away.Load())
+	}
+	k.here() // the phone woke up in time
+	time.Sleep(300 * time.Millisecond)
+	if over() {
+		t.Fatal("ended although the phone woke up")
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("still there for a phone that sleeps")
+	}
+	// Its open connection is closed too.
+	_ = phone.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		if _, err := phone.Read(buf); err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Fatal("the sleeping phone keeps its connection")
+			}
+			break
+		}
 	}
 }
 

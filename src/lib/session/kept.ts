@@ -29,6 +29,17 @@ export function keptBrowser(siteId: string): string {
   keepSession(`browser.${siteId}`, name);
   return name;
 }
+/** How often a phone's page says that it is there; the data plane counts 90 seconds of silence as away. */
+export const HERE_EVERY_MS = 20_000;
+/**
+ * Says that this page is there. A phone that went to sleep can leave the
+ * connection open, and only this tells the data plane that nobody is looking.
+ */
+export function sayHere(siteId: string): void {
+  const name = keptSession(`browser.${siteId}`);
+  if (!name) return;
+  void fetch(`/kasm-tunnel/here?site=${encodeURIComponent(siteId)}&keep=${name}`, { method: "POST", signal: AbortSignal.timeout(10_000) }).catch(() => {});
+}
 export function dropBrowser(siteId: string): void {
   const name = keptSession(`browser.${siteId}`);
   if (!name) return;
