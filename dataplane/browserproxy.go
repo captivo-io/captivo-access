@@ -543,6 +543,15 @@ func (p *BrowserProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only a final status is an answer to this request. 101 above all: a reverse
+	// proxy in front would take the connection for a switched one and pass on
+	// whatever the browser writes next without looking at it.
+	if resp.Status < 200 || resp.Status > 999 {
+		log.Printf("browser-proxy: site=%s answered with status %d, not passed on", siteID, resp.Status)
+		errorPage(w, r, http.StatusBadGateway, "Application unavailable", "The application didn't respond.", "Try again shortly.")
+		return
+	}
+
 	// Downloads: an attachment is not sent when downloads are off.
 	var download *webFile
 	if resp.Status/100 == 2 && r.Method != http.MethodHead {

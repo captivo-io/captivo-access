@@ -139,18 +139,45 @@ var testSigner = sync.OnceValue(func() ssh.Signer {
 
 func fakeShell(ch ssh.Channel, reqs <-chan *ssh.Request) {
 	defer ch.Close()
+	running := false
 	for q := range reqs {
 		switch q.Type {
+		case "subsystem": // a file server that says what reached it
+			if running {
+				_ = q.Reply(false, nil)
+				continue
+			}
+			running = true
+			_ = q.Reply(true, nil)
+			go func() {
+				buf := make([]byte, 256)
+				for {
+					n, err := ch.Read(buf)
+					if err != nil {
+						return
+					}
+					_, _ = io.WriteString(ch.Stderr(), "got "+string(buf[:n]))
+				}
+			}()
 		case "pty-req", "env", "window-change":
 			_ = q.Reply(true, nil)
 		case "exec":
 			var p struct{ Command string }
 			_ = ssh.Unmarshal(q.Payload, &p)
+			if running || p.Command == "not here" {
+				_ = q.Reply(false, nil)
+				continue
+			}
 			_ = q.Reply(true, nil)
 			_, _ = io.WriteString(ch, "ran: "+p.Command+"\n")
 			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{0}))
 			return
 		case "shell":
+			if running {
+				_ = q.Reply(false, nil)
+				continue
+			}
+			running = true
 			_ = q.Reply(true, nil)
 			go func() {
 				_, _ = io.WriteString(ch, "ops@box:~$ ")
@@ -580,6 +607,102 @@ func TestRecordedSSHTreatsAnSftpServerStartedByNameAsFileTransfer(t *testing.T) 
 		"ls -l /usr/lib/openssh/sftp-server": false, "sftp-server-check": false, "cat sftp-server": false,
 	} {
 		if sftpServer.MatchString(cmd) != want {
+			t.Errorf("%q: %v", cmd, !want)
+		}
+	}
+}
+
+// rawChannel opens a session channel without the client library's rule of one
+// start per session: a client of somebody's own need not keep it.
+func rawChannel(t *testing.T, c *ssh.Client) (ssh.Channel, func() string) {
+	t.Helper()
+	ch, reqs, err := c.OpenChannel("session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go ssh.DiscardRequests(reqs)
+	var mu sync.Mutex
+	var out bytes.Buffer
+	w := writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return out.Write(p) })
+	go func() { _, _ = io.Copy(w, ch) }()
+	go func() { _, _ = io.Copy(w, ch.Stderr()) }()
+	return ch, func() string { mu.Lock(); defer mu.Unlock(); return out.String() }
+}
+
+// Asking for a second shell in the middle of a line must not make the command
+// list forget the half it has seen.
+func TestRecordedSSHKeepsTheCommandListThroughASecondStart(t *testing.T) {
+	r := recordedJumpRig(t, sshTarget{
+		Record: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD",
+		Commands: &CommandPolicy{Mode: "deny", Entries: []string{"rm"}},
+	})
+	c, _, err := r.innerClient(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, shown := rawChannel(t, c)
+	if ok, err := ch.SendRequest("shell", true, nil); !ok || err != nil {
+		t.Fatalf("shell: %v %v", ok, err)
+	}
+	waitFor(t, func() bool { return strings.Contains(shown(), "$ ") })
+	_, _ = io.WriteString(ch, "rm -rf")
+	waitFor(t, func() bool { return strings.Contains(shown(), "rm -rf") })
+	for _, again := range []string{"shell", "exec", "subsystem"} {
+		if ok, _ := ch.SendRequest(again, true, ssh.Marshal(struct{ S string }{"sftp"})); ok {
+			t.Fatalf("a second start (%s) was accepted", again)
+		}
+	}
+	_, _ = io.WriteString(ch, " /\r")
+	waitFor(t, func() bool { return strings.Contains(shown(), "Command refused") })
+	if strings.Contains(shown(), "out of rm") {
+		t.Fatalf("the refused line ran: %q", shown())
+	}
+	_, _ = io.WriteString(ch, "pwd\r")
+	waitFor(t, func() bool { return strings.Contains(shown(), "out of pwd") })
+	c.Close()
+}
+
+// A start the server refuses says nothing about the next one: a file transfer
+// after it still goes through the file rule.
+func TestRecordedSSHJudgesAFileTransferAfterARefusedStart(t *testing.T) {
+	r := recordedJumpRig(t, sshTarget{Record: true, FileTransfer: "no_upload", Username: "ops", Secret: "pw", SecretKind: "PASSWORD"})
+	c, _, err := r.innerClient(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, shown := rawChannel(t, c)
+	if ok, _ := ch.SendRequest("exec", true, ssh.Marshal(struct{ S string }{"not here"})); ok {
+		t.Fatal("the server refuses this one")
+	}
+	if ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ S string }{"sftp"})); !ok || err != nil {
+		t.Fatalf("sftp after a refused start: %v %v", ok, err)
+	}
+	// SSH_FXP_INIT, then SSH_FXP_OPEN of "secret.txt" for writing.
+	_, _ = ch.Write([]byte{0, 0, 0, 5, 1, 0, 0, 0, 3})
+	waitFor(t, func() bool { return strings.Contains(shown(), "got ") })
+	open := append([]byte{3, 0, 0, 0, 1, 0, 0, 0, 10}, "secret.txt"...)
+	open = append(open, 0, 0, 0, 0x1A, 0, 0, 0, 0)
+	_, _ = ch.Write(append([]byte{0, 0, 0, byte(len(open))}, open...))
+	waitFor(t, func() bool {
+		return strings.Contains(r.conn.stream(t), "secret.txt") || strings.Contains(shown(), "got \x00\x00\x00\x1b")
+	})
+	if strings.Contains(shown(), "secret.txt") {
+		t.Fatalf("an upload the rule forbids reached the server: %q", shown())
+	}
+
+	// A channel on which nothing ever started ends on both sides.
+	idle, _ := rawChannel(t, c)
+	_, _ = idle.SendRequest("exec", true, ssh.Marshal(struct{ S string }{"not here"}))
+	idle.Close()
+	ch.Close()
+	c.Close()
+	waitFor(t, func() bool { return len(r.hub.List()) == 0 })
+
+	for cmd, want := range map[string]bool{
+		"test -x /usr/lib/sftp-server && exec /usr/lib/sftp-server\ntest -x /usr/local/lib/sftp-server && exec /usr/local/lib/sftp-server\nexec sftp-server": true,
+		"man sftp-server": false, "exec sftp-server-check": false,
+	} {
+		if sftpFallback.MatchString(cmd) != want {
 			t.Errorf("%q: %v", cmd, !want)
 		}
 	}

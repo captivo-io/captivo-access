@@ -138,7 +138,12 @@ func newLinkLab(t *testing.T) *linkLab {
 	reg := NewRegistry()
 	reg.Set("c1", &Session{mux: srv})
 	ctrl, audit := NewControlClient(manager.URL, "s"), NewAuditQueue(100)
-	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveGuacTunnel(ctrl, reg, lab.hub, audit, w, r) }))
+	var open sync.WaitGroup // tunnels read the times a test sets (setTimes) until they end
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		open.Add(1)
+		defer open.Done()
+		serveGuacTunnel(ctrl, reg, lab.hub, audit, w, r)
+	}))
 	lab.url = web.URL
 	stop := make(chan struct{})
 	go func() {
@@ -151,7 +156,14 @@ func newLinkLab(t *testing.T) *linkLab {
 			}
 		}
 	}()
-	t.Cleanup(func() { close(stop); web.Close(); manager.Close(); srv.Close(); cli.Close() })
+	t.Cleanup(func() {
+		close(stop)
+		web.Close()
+		manager.Close()
+		srv.Close()
+		cli.Close()
+		open.Wait()
+	})
 	return lab
 }
 

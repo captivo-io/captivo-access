@@ -249,3 +249,33 @@ func TestABlockedChannelIsFoundBehindANul(t *testing.T) {
 		}
 	})
 }
+
+// A farm's redirection names the saved account and its password: it must be
+// told from everything else the server sends.
+func TestIsRedirection(t *testing.T) {
+	pdu := func(channel uint16, typ uint16, n int) []byte {
+		share := binary.LittleEndian.AppendUint16(nil, uint16(6+n))
+		share = binary.LittleEndian.AppendUint16(share, typ)
+		share = binary.LittleEndian.AppendUint16(share, 0x3EA)
+		share = append(share, make([]byte, n)...)
+		mcs := binary.BigEndian.AppendUint16([]byte{mcsSendDataInd, 0, 6}, channel)
+		mcs = append(append(mcs, 0x70), perLength(len(share))...)
+		x := append([]byte{2, 0xF0, 0x80}, append(mcs, share...)...)
+		return append([]byte{3, 0, byte((4 + len(x)) >> 8), byte(4 + len(x))}, x...)
+	}
+	for _, n := range []int{60, 400} { // the length takes one byte, or two
+		if !isRedirection(pdu(1003, 0x1A, n)) {
+			t.Errorf("a redirection of %d bytes was not seen", n)
+		}
+	}
+	if isRedirection(pdu(1003, 0x17, 60)) || isRedirection(pdu(1005, 0x1A, 60)) {
+		t.Error("a data PDU, or what a virtual channel carries, taken for a redirection")
+	}
+	if isRedirection(dataPDU(mcsSendDataInd, pduType2SetErrorInfo, make([]byte, 4))) {
+		t.Error("Set Error Info taken for a redirection")
+	}
+	full := pdu(1003, 0x1A, 60)
+	for i := range full {
+		isRedirection(full[:i])
+	}
+}
