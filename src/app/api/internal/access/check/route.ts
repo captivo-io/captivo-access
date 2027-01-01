@@ -35,7 +35,7 @@ async function handler(req: NextRequest) {
   }
 
   const d = await evaluateAccess(userId, siteId, new Date());
-  return NextResponse.json({ allow: d.allow, reason: d.reason });
+  return NextResponse.json({ allow: d.allow, reason: d.reason, ...(d.end ? { end: d.end } : {}) });
 }
 
 export const POST = requireDataplaneSecret(withTenantFrom(tenantFromReq)(handler));

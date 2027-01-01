@@ -394,3 +394,8 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func (f *fakeRdpAuth) CheckAccessEnd(u, s, ip string) (bool, string, accessEnd, error) {
+	allow, why, err := f.CheckAccess(u, s, ip)
+	return allow, why, accessEnd{}, err
+}

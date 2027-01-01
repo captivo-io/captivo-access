@@ -49,6 +49,7 @@ const REASONS: Record<string, string> = {
   session_end_policy: "Session ended by policy",
   // A user's own app's ticket (dataplane/ticketauth.go) refused, or its session ended, by why.
   signed_out: "Signed out of Captivo",
+  manager_unreachable: "Access could not be checked for too long",
   session_ended: "Sign-in ended by an admin",
   ticket_expired: "Command or file expired (two minutes)",
   ticket_unknown: "Unknown command or file",

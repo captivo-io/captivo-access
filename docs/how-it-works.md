@@ -1130,8 +1130,12 @@ checks a browser remote desktop) or, from the agent API, the agent token.
   This call is best effort: without it the checks below still apply.
 - **Every minute** the recheck asks for each open jump host and native RDP
   session's sign-in as well as its grant; a session whose sign-in is gone is
-  closed and audited as `session_end_policy signed_out`. A manager that does not
-  answer ends nothing. It also covers what the call above does not name: a
+  closed and audited as `session_end_policy signed_out`. While the manager does
+  not answer, sessions go on, with two limits (`dataplane/outage.go`): access
+  whose end was already known (the grant's end, the end of its hours; the access
+  check names it) ends on time, and a session that could not be checked for
+  `OUTAGE_SESSION_MINUTES` (60; 0 = no limit) is closed as
+  `session_end_policy manager_unreachable`. It also covers what the call above does not name: a
   platform operator ending a whole workspace's sessions reaches the browser
   sessions here, within a minute.
 - Database and Kubernetes tickets are kept by the manager and already end with

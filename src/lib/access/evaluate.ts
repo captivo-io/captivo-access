@@ -2,6 +2,7 @@ import { db } from "@/lib/db";
 
 export { classifyGrant, type DecisionReason, type Decision, type GrantWindow } from "./classify";
 import { classifyGrant, type Decision } from "./classify";
+import { accessEnd } from "./until";
 
 // Deny-reason priority when multiple grants all deny: show the most "promising"
 // reason (soonest/most-actionable) → pending_approval > not_yet > off_schedule > expired > revoked/denied.
@@ -29,7 +30,10 @@ export async function evaluateAccess(userId: string, siteId: string, now: Date):
   let best: "pending_approval" | "not_yet" | "off_schedule" | "expired" | "revoked" | "denied" | null = null;
   for (const g of grants) {
     const d = classifyGrant(g, now);
-    if (d === "allow") return { allow: true, reason: "allow" };
+    if (d === "allow") {
+      const end = accessEnd(grants, now);
+      return { allow: true, reason: "allow", ...(end ? { end } : {}) };
+    }
     const dd = d as "pending_approval" | "not_yet" | "off_schedule" | "expired" | "revoked" | "denied";
     if (best === null || DENY_PRIORITY[dd] > DENY_PRIORITY[best]) best = dd;
   }

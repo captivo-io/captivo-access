@@ -7,7 +7,11 @@ export type DecisionReason =
   | "allow" | "user_disabled" | "workspace_inactive" | "no_grant"
   | "revoked" | "denied" | "not_yet" | "off_schedule" | "expired" | "pending_approval";
 
-export interface Decision { allow: boolean; reason: DecisionReason }
+export interface Decision {
+  allow: boolean; reason: DecisionReason;
+  /** When access that holds now is known to end (until.ts). */
+  end?: { at: Date; reason: DecisionReason };
+}
 
 export interface GrantWindow {
   status: "ACTIVE" | "REVOKED" | "DENIED";

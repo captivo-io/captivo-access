@@ -59,7 +59,7 @@ func main() {
 	// mux handlers below — e.g. /kasm-files — can enqueue audit events too.
 	audit := NewAuditQueue(envInt("AUDIT_QUEUE_CAP", 10000))
 	// Live remote-desktop / isolated sessions: is access still granted? (recheck.go)
-	go runPolicyRecheck(ctrl, hub, audit)
+	go runPolicyRecheck(ctrl, hub, audit, outageLimit(envInt("OUTAGE_SESSION_MINUTES", defaultOutageMinutes)))
 	// Recordings copied between the members of a connector group that asked for it.
 	go newReplicator(ctrl, registryPeers{reg: reg}).run(context.Background())
 	go RunAuditFlush(audit, func(evs []AuditEvent) ([]int, error) {

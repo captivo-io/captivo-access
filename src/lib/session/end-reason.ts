@@ -25,6 +25,8 @@ export function sessionEndMessage(reason: string): string {
       return "This resource was deleted.";
     case "signed_out":
       return "You were signed out: your sign-in expired or was ended.";
+    case "manager_unreachable":
+      return "Your access could not be checked for too long, so the session was ended. Open it again.";
     case "ended_by_admin":
       return "An administrator ended this session.";
     case "session_ended":
