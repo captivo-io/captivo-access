@@ -105,7 +105,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     schedule,
     ticket: gate.ticket,
     approvedByTicket: gate.approvedByTicket,
-    extendsId: extended?.id ?? null,
+    extend: extended ? { id: extended.id, endsAt: extended.endsAt! } : null,
   });
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 });
 

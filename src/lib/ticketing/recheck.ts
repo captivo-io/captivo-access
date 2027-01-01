@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { inTenant } from "@/lib/cron/for-each-tenant";
-import { revokeGrant } from "@/lib/access/grants";
+import { endMovedEarlier, revokeGrant } from "@/lib/access/grants";
 import { lookupTicket, describeSystemError, TicketSystemError } from "./providers";
 import { checksTickets, grantTicketData, loadTicketSystem, noteHealth, systemLabel, systemSecret, systemSpec } from "./system";
 import { effectiveMode, readSnapshot, refusalText, snapshot, verdict, type TicketFacts, type TicketKind } from "./rules";
@@ -88,6 +88,7 @@ export async function runTicketPass(tenantId: string | null, now = new Date()): 
       const data: Record<string, unknown> = grantTicketData({ ticketRef: ref, ticket: snapshot(kind, f), ticketVerified: true, ticketCheckedAt: now });
       if (f?.end && (!g.endsAt || f.end < g.endsAt)) {
         data.endsAt = f.end;
+        await endMovedEarlier(g.id, g.endsAt, f.end, { reason: "ticket:window" });
         out.shortened++;
         await recordAdminAction({ actor: TICKET_ACTOR, action: "grant.update", targetType: "grant", targetId: g.id, summary: `Moved the end of ${what} to ticket ${ref}'s window`, metadata: { ticket: ref, endsAt: f.end.toISOString() } });
       }

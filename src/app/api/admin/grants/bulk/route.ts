@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { grantCapError } from "@/lib/access/grant-edit";
 import { limitDays, limitedEndsAt } from "@/lib/access/grant-view";
 import { resolvedMaxGrantDays } from "@/lib/settings/platform";
-import { revokeMoreTime } from "@/lib/access/grants";
+import { endMovedEarlier, revokeMoreTime } from "@/lib/access/grants";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -58,6 +58,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     const res = await db.accessGrant.updateMany({ where: { id: g.id, status: "ACTIVE" }, data: { endsAt } });
     if (res.count === 0) continue;
     done++;
+    await endMovedEarlier(g.id, g.endsAt, endsAt, { userId: actor.id });
     await recordAdminAction({
       actor, action: "grant.update", targetType: "grant", targetId: g.id,
       summary: `Updated access grant ${g.id}`, metadata: { endsAt: endsAt.toISOString() }, clientIp: ip,

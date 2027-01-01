@@ -1,5 +1,6 @@
 import { SUPPORT_USER_EMAIL } from "@/lib/support/session";
 import { db } from "@/lib/db";
+import { revokeFollowing } from "@/lib/access/grants";
 import type { Role } from "@/generated/prisma/enums";
 import { listDirectories, type DirectoryView } from "@/lib/directory/config";
 import { directoryResolveTimeoutMs, resolveDirectoryUser } from "@/lib/connector/dataplane";
@@ -119,7 +120,7 @@ async function stampVerified(userId: string): Promise<void> {
 async function provisionUser(user: DirectoryUser, decision: ReconcileDecision, dir: DirectoryView, prevDirectoryId: string | null): Promise<void> {
   const current = await db.accessGrant.findMany({
     where: { userId: user.id, status: "ACTIVE", directoryManaged: true },
-    select: { siteId: true },
+    select: { id: true, siteId: true },
   });
   const { toCreateSiteIds, toRevokeSiteIds } = planGrantChanges(
     current.map((g) => g.siteId),
@@ -158,6 +159,9 @@ async function provisionUser(user: DirectoryUser, decision: ReconcileDecision, d
         ]
       : []),
   ]);
+
+  const lost = current.filter((g) => toRevokeSiteIds.includes(g.siteId)).map((g) => g.id);
+  if (lost.length) await revokeFollowing(lost, { reason: "directory_group" });
 
   if (prevDirectoryId !== dir.id) {
     await auditDirectory(user, "ALLOW", prevDirectoryId ? "directory.move" : "directory.bind", prevDirectoryId ? `moved to ${dir.name}` : `bound to ${dir.name}`);

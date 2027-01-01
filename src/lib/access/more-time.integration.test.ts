@@ -124,4 +124,66 @@ describe.skipIf(!OWNER_URL)("more time", () => {
     await withTenant(tA.id, () => grants.revokeGrant("g2" + sfx, { userId: u.admin }));
     expect((await row("g5" + sfx)).status).toBe("ACTIVE");
   });
+
+  // A live grant of Vera's on `site` and approved extra time after it.
+  const pair = async (n: string, hours = 20) => {
+    const [a, b, c] = [`${n}a${sfx}`, `${n}b${sfx}`, `${n}c${sfx}`];
+    await owner.$executeRawUnsafe(`DELETE FROM "AccessGrant" WHERE "userId" = $1`, u.v);
+    await grant(a, tA.id, u.v, s1, at(-240), at(hours));
+    await grant(b, tA.id, u.v, s1, at(hours), at(hours + 100));
+    await grant(c, tA.id, u.v, s1, at(hours + 100), at(hours + 200));
+    await owner.$executeRawUnsafe(`UPDATE "AccessGrant" SET "extendsId" = CASE id WHEN $1 THEN $3 ELSE $1 END WHERE id IN ($1, $2)`, b, c, a);
+    return [a, b, c];
+  };
+  const statuses = async (ids: string[]) => Promise.all(ids.map(async (i) => (await row(i)).status));
+
+  it("goes, with what follows it, when the access is moved to an earlier end, and stays when it is moved later", async () => {
+    const ids = await pair("m");
+    const end0 = (await row(ids[0])).endsAt;
+    await withTenant(tA.id, () => grants.endMovedEarlier(ids[0], end0, at(30), { userId: u.admin }));
+    expect(await statuses(ids)).toEqual(["ACTIVE", "ACTIVE", "ACTIVE"]);
+    await withTenant(tA.id, () => grants.endMovedEarlier(ids[0], end0, at(2), { userId: u.admin }));
+    expect(await statuses(ids)).toEqual(["ACTIVE", "REVOKED", "REVOKED"]);
+  });
+
+  it("goes when a review said revoke and the access ran out before the review closed", async () => {
+    const { closeReview } = await import("@/lib/review/store");
+    const ids = await pair("r", -1);
+    for (const [rid, decision, want] of [["keep", "keep", "ACTIVE"], ["rev", "revoke", "REVOKED"]]) {
+      const r = `${rid}-${sfx}`;
+      await owner.$executeRawUnsafe(`INSERT INTO "AccessReview"(id,"tenantId",name,status,"opensAt","dueDays","onNoAnswer") VALUES($1,$2,'Q','open',now(),7,'keep')`, r, tA.id);
+      await owner.$executeRawUnsafe(`INSERT INTO "AccessReviewItem"(id,"tenantId","reviewId","grantId","userId","siteId","userLabel","userEmail","userRole","siteName","grantCreatedAt",decision,"decidedById") VALUES($1,$2,$1,$3,$4,$5,'Vera','v','VENDOR','CRM',now(),$6,$7)`, r, tA.id, ids[0], u.v, s1, decision, u.admin);
+      await withTenant(tA.id, () => closeReview(r, null));
+      expect(await statuses(ids.slice(1))).toEqual([want, want]);
+      const item = await owner.$queryRawUnsafe<{ outcome: string }[]>(`SELECT outcome FROM "AccessReviewItem" WHERE id = $1`, r);
+      expect(item[0].outcome).toBe(decision === "revoke" ? "revoked" : "gone");
+    }
+  });
+
+  it("is not written after a revoke that came while the ticket was looked up, nor twice at once", async () => {
+    const [a] = await pair("q");
+    await owner.$executeRawUnsafe(`DELETE FROM "AccessGrant" WHERE "extendsId" IS NOT NULL AND "userId" = $1`, u.v);
+    const endsAt = (await row(a)).endsAt;
+    const make = (over: object = {}) => withTenant(tA.id, () => grants.createAccessRequest({ userId: u.v, siteId: s1, startsAt: endsAt, endsAt: at(90), note: "n", schedule: null, approvedByTicket: true, extend: { id: a, endsAt }, ...over }));
+    expect(await make({ extend: { id: a, endsAt: at(5) } })).toEqual({ ok: false, reason: "cannot_extend" });
+    const both = await Promise.all([make(), make(), make()]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    await owner.$executeRawUnsafe(`DELETE FROM "AccessGrant" WHERE "extendsId" = $1`, a);
+    // The revoke holds the row; the request waits for it and then finds the access gone.
+    const [, late] = await Promise.all([
+      withTenant(tA.id, async () => { await grants.revokeGrant(a, { userId: u.admin }); await new Promise((r) => setTimeout(r, 300)); }),
+      new Promise((r) => setTimeout(r, 100)).then(() => make()),
+    ]);
+    expect(late).toEqual({ ok: false, reason: "cannot_extend" });
+  });
+
+  it("tells again after a mail that did not go out", async () => {
+    const { endingNotTold } = await import("./ending");
+    await owner.$executeRawUnsafe(`DELETE FROM "AccessGrant" WHERE "userId" = $1`, u.v);
+    await grant("t" + sfx, tA.id, u.v, s1, at(-240), at(10));
+    const [m] = await withTenant(tA.id, () => endingMails());
+    expect(await withTenant(tA.id, () => endingMails())).toEqual([]);
+    await withTenant(tA.id, () => endingNotTold(m));
+    expect((await withTenant(tA.id, () => endingMails())).map((x) => x.to)).toEqual([`${u.v}@a.test`]);
+  });
 });
