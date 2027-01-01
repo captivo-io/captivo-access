@@ -9,6 +9,7 @@ import { DbConnectButton } from "./db-connect";
 import { CheckoutButton } from "./checkout-button";
 import { TunnelCommandButton } from "./tunnel-command";
 import { KubeConnectButton } from "./kube-connect";
+import { MoreTimeButton } from "./more-time-button";
 
 type TypeFilter = "all" | "web" | "remote";
 const PAGE_SIZE = 25;
@@ -88,6 +89,7 @@ export function AccessCards({ cards }: { cards: CardVM[] }) {
                       <span className="ma-bar"><span className={low ? "warn" : undefined} style={{ width: `${c.time.pct}%` }} /></span>
                     </>
                   )}
+                {c.more && <MoreTimeButton grantId={c.id} siteId={c.siteId} siteName={c.siteName} more={c.more} />}
               </span>
               <span className="ma-act">
                 {c.status === "active" && c.recorded && ((c.rdpHref && !c.rdpRecorded) || (c.sshHref && !c.sshRecorded)) && (

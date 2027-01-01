@@ -10,6 +10,7 @@ export async function notifyEmailEnabled(key: NotifKey): Promise<boolean> {
     site_health: s.notifySiteHealth,
     access_requests: s.notifyAccessRequests,
     access_decisions: s.notifyAccessDecisions,
+    access_ending: s.notifyAccessEnding === true,
   };
   return emailEnabledFromValue(map[key]);
 }

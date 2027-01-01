@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { grantCapError } from "@/lib/access/grant-edit";
 import { limitDays, limitedEndsAt } from "@/lib/access/grant-view";
 import { resolvedMaxGrantDays } from "@/lib/settings/platform";
+import { revokeMoreTime } from "@/lib/access/grants";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
@@ -39,6 +40,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
       const res = await db.accessGrant.updateMany({ where: { id: g.id, status: "ACTIVE" }, data: { status: "REVOKED", revokedAt: new Date(), revokedById: actor.id } });
       if (res.count === 0) continue;
       done++;
+      await revokeMoreTime(g.id, { userId: actor.id });
       await recordAdminAction({ actor, action: "grant.revoke", targetType: "grant", targetId: g.id, summary: `Revoked access grant ${g.id}`, clientIp: ip });
     }
     return NextResponse.json({ ok: true, done, skipped: ids.length - done });

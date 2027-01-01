@@ -34,14 +34,16 @@ export function approvalRequestEmail(input: {
   siteName: string;
   consoleUrl: string;
   ticket?: { ref: string; verified: boolean } | null;
+  /** More time on access the person has; it goes on until then if nobody answers. */
+  moreTime?: { endsText: string } | null;
 }): { subject: string; html: string; text: string } {
-  const subject = `Access request: ${input.siteName}`;
+  const subject = `${input.moreTime ? "More time asked for" : "Access request"}: ${input.siteName}`;
   const { html, text } = renderEmail({
     heading: "Access request pending review",
     bodyLines: [
-      `${escapeHtml(input.vendorName)} (${escapeHtml(input.vendorEmail)}) requested access to ${escapeHtml(input.siteName)}.`,
+      `${escapeHtml(input.vendorName)} (${escapeHtml(input.vendorEmail)}) ${input.moreTime ? "asks for more time on" : "requested access to"} ${escapeHtml(input.siteName)}.`,
       ...(input.ticket ? [`Ticket: ${escapeHtml(input.ticket.ref)}${input.ticket.verified ? "" : " (not checked: the ticket system did not answer, or none is set up)"}.`] : []),
-      "It stays pending — and denied — until an admin approves it.",
+      input.moreTime ? `Their access ends ${escapeHtml(input.moreTime.endsText)} unless an admin approves it.` : "It stays pending — and denied — until an admin approves it.",
     ],
     button: input.consoleUrl ? { label: "Review in the console", url: `${input.consoleUrl}/admin/grants` } : undefined,
   });
@@ -126,6 +128,23 @@ export function accessReviewEmail(input: {
       "Grants nobody answers for follow the review's rule when it closes: they are removed unless it was set to keep them.",
     ],
     button: input.url ? { label: "Open the review", url: input.url } : undefined,
+  });
+  return { subject, html, text };
+}
+
+export function accessEndingEmail(input: {
+  items: { site: string; endsText: string }[];
+  consoleUrl: string;
+}): { subject: string; html: string; text: string } {
+  const [first, ...rest] = input.items;
+  const subject = rest.length ? `Your access to ${input.items.length} resources ends soon` : `Your access to ${first.site} ends soon`;
+  const { html, text } = renderEmail({
+    heading: escapeHtml(subject),
+    bodyLines: [
+      ...input.items.map((i) => `${escapeHtml(i.site)}: ends ${escapeHtml(i.endsText)}.`),
+      "If you still need it, open My access and choose “Ask for more time”. An admin decides.",
+    ],
+    button: input.consoleUrl ? { label: "Open My access", url: `${input.consoleUrl}/access` } : undefined,
   });
   return { subject, html, text };
 }
