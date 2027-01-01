@@ -24,8 +24,8 @@ describe("accessEnd", () => {
     const next = g({ startsAt: new Date("2026-07-27T12:30:00Z"), endsAt: new Date("2026-07-27T14:00:00Z") });
     expect(at(accessEnd([g({ endsAt: new Date("2026-07-27T13:00:00Z") }), next], NOW))).toBe("2026-07-27T14:00:00.001Z expired");
   });
-  it("leaves out an end days away, and open all week", () => {
-    expect(accessEnd([g({ endsAt: new Date("2026-08-27T13:00:00Z") })], NOW)).toBeNull();
+  it("names an end days away, and none for open all week", () => {
+    expect(at(accessEnd([g({ endsAt: new Date("2026-08-27T13:00:00Z") })], NOW))).toBe("2026-08-27T13:00:00.001Z expired");
     expect(accessEnd([g({ schedule: hours("00:00", "23:59", [0, 1, 2, 3, 4, 5, 6]) })], NOW)).toBeNull();
   });
   it("counts only grants that allow: a withdrawn one holds nothing open", () => {

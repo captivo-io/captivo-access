@@ -7,7 +7,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -671,7 +670,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 				c.deny(q, "the "+p.Name+" subsystem is not allowed on a recorded session")
 				continue
 			}
-			c.sftp(q)
+			c.sftp(q, "")
 		case "x11-req":
 			r.refuse("X11 forwarding refused: this session is recorded")
 			c.deny(q, "")
@@ -685,7 +684,8 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 }
 
 // sftp starts a file transfer whose every packet the resource's rule decides on.
-func (c *sshRecChannel) sftp(q *ssh.Request) {
+// command is set when it was asked for as one, not as the subsystem.
+func (c *sshRecChannel) sftp(q *ssh.Request, command string) {
 	r := c.r
 	mode := r.target.FileTransfer
 	if mode == "" || mode == "none" {
@@ -700,18 +700,12 @@ func (c *sshRecChannel) sftp(q *ssh.Request) {
 	c.mu.Lock()
 	c.gate = newSftpGate(mode, c.writeUserPacket, c.transferDone, c.sftpChange)
 	c.mu.Unlock()
-	c.start(q, chanSftp, "File transfer (SFTP) started")
+	what := "File transfer (SFTP) started"
+	if command != "" {
+		what += ": " + command
+	}
+	c.start(q, chanSftp, what)
 }
-
-// Commands that move files: the SFTP server started by name (sftp -s), scp in either direction, rsync's server side.
-var (
-	scpUpload   = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*t\b`)
-	scpDownload = regexp.MustCompile(`^\s*(?:\S*/)?scp\b.*\s-[a-zA-Z]*f\b`)
-	// PuTTY and WinSCP look for the program themselves when the subsystem is missing: "test -x ... && exec /usr/lib/sftp-server".
-	sftpFallback = regexp.MustCompile(`\bexec\s+(?:\S*/)?sftp-server\s*$`)
-	sftpServer   = regexp.MustCompile(`^\s*(?:(?:exec|command|env|sudo|doas)\s+(?:-\S+\s+(?:\w+\s+)?)*)*(?:\S*/)?(?:sftp-server|internal-sftp)(?:\s|$)`)
-	rsyncServer  = regexp.MustCompile(`^\s*(?:\S*/)?rsync\s+--server\b`)
-)
 
 func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 	r := c.r
@@ -722,24 +716,22 @@ func (c *sshRecChannel) exec(q *ssh.Request, command string) {
 		c.deny(q, "Captivo Access: command refused ("+why+")")
 		return
 	}
-	if sftpServer.MatchString(command) || sftpFallback.MatchString(command) {
-		c.sftp(q)
+	kind, upload := classifyTransfer(command)
+	switch kind {
+	case sftpTransferCmd:
+		c.sftp(q, command)
+		return
+	case mixedTransferCmd:
+		r.term.marker("Command refused: a file transfer has to be a command of its own: " + command)
+		r.j.enqueue("DENY", "native_ssh_transfer_mixed", r.target.Host, 0)
+		c.deny(q, "this session is recorded; a file transfer has to be a command of its own")
 		return
 	}
 	if !c.awaitStart("Command") {
 		return
 	}
 	mode := r.target.FileTransfer
-	transfer, upload := false, false
-	switch {
-	case scpUpload.MatchString(command):
-		transfer, upload = true, true
-	case scpDownload.MatchString(command):
-		transfer = true
-	case rsyncServer.MatchString(command):
-		transfer, upload = true, !strings.Contains(command, "--sender")
-	}
-	if transfer {
+	if kind == copyTransferCmd {
 		allowed := mode == "allow" || (upload && mode == "no_download") || (!upload && mode == "no_upload")
 		what := "Download"
 		if upload {
@@ -956,6 +948,21 @@ func (c *sshRecChannel) writeUserPacket(pkt []byte) error {
 
 func (c *sshRecChannel) shown(b []byte, kind int, stderr bool) {
 	r := c.r
+	if stderr && (kind == chanSftp || kind == chanTransfer) {
+		// What a transfer says beside its files is text like any other.
+		c.mu.Lock()
+		if c.num == 0 {
+			c.num = r.term.opened()
+		}
+		num := c.num
+		text, ok := c.errOut.text(b)
+		c.mu.Unlock()
+		if !ok {
+			r.term.marker("Binary output not recorded")
+		}
+		r.term.output(num, text)
+		return
+	}
 	switch kind {
 	case chanTerminal, chanExec:
 		c.mu.Lock()
