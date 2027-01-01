@@ -490,11 +490,11 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:16px;hei
 .term-comment{color:#6b7280;}
 
 /* Modal dialog (Modal) — centered, size-variant, theme-token surface. */
-.modal-overlay{position:fixed;inset:0;z-index:80;background:rgba(8,11,20,.6);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;place-items:center;padding:24px;overflow-y:auto;animation:cxFade .18s both;}
-.modal-box{width:min(94vw,560px);max-height:calc(100vh - 48px);overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-dialog);padding:20px 22px;animation:cxPop .22s both;}
-.modal-box.sm{width:min(94vw,420px);}
-.modal-box.md{width:min(94vw,560px);}
-.modal-box.lg{width:min(94vw,760px);}
+.modal-overlay{position:fixed;inset:0;z-index:80;background:rgba(8,11,20,.6);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:clamp(12px,4vw,24px);overflow-y:auto;animation:cxFade .18s both;}
+.modal-box{width:min(100%,560px);max-height:calc(100vh - 48px);overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-dialog);padding:20px 22px;animation:cxPop .22s both;}
+.modal-box.sm{width:min(100%,420px);}
+.modal-box.md{width:min(100%,560px);}
+.modal-box.lg{width:min(100%,760px);}
 .modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:.9rem;}
 .modal-head h2{font-size:1.05rem;}
 .modal-close{font:inherit;line-height:1;background:transparent;border:none;color:var(--muted);cursor:pointer;padding:.15rem;border-radius:6px;font-size:1.15rem;}
@@ -1282,7 +1282,7 @@ a.hb-row:hover .hb-l{color:var(--p);}
 .ma-bar{height:4px;border-radius:99px;background:rgba(var(--ink-rgb),.08);overflow:hidden;}
 .ma-bar span{display:block;height:100%;border-radius:99px;background:var(--p);}
 .ma-bar span.warn{background:var(--warn);}
-.ma-more{align-self:flex-start;padding:2px 0;border:0;background:none;color:var(--p);font-size:12.5px;cursor:pointer;text-align:left;}
+.ma-more{align-self:flex-start;padding:2px 0;border:0;background:none;color:var(--p);font:inherit;font-size:12.5px;cursor:pointer;text-align:left;}
 .ma-more:hover{text-decoration:underline;}
 .ma-act{display:flex;justify-content:flex-end;align-items:center;gap:6px;}
 .ma-norec{font:500 11px/1 var(--mono);letter-spacing:.04em;color:var(--warn);white-space:nowrap;}

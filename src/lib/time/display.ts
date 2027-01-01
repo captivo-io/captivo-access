@@ -8,6 +8,10 @@
  */
 export const DISPLAY_LOCALE = "en-GB";
 
+// UTC itself is "GMT" in some runtimes and "GMT+0" in others (Node and Chrome
+// differ). A page is written by both, so one form is kept.
+const oneGmt = (s: string) => s.replace(/GMT[+-]0(?![\d:])/, "GMT");
+
 export type DisplayMode = "datetime" | "time" | "date" | "short" | "shortdate" | "full";
 
 const DAY: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric" };
@@ -35,13 +39,13 @@ export const DISPLAY_MODES: Record<DisplayMode, Intl.DateTimeFormatOptions> = {
 export function formatDisplay(at: Date | string | number, mode: DisplayMode = "datetime", timeZone?: string | null): string {
   const d = at instanceof Date ? at : new Date(at);
   if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat(DISPLAY_LOCALE, timeZone ? { ...DISPLAY_MODES[mode], timeZone } : DISPLAY_MODES[mode]).format(d);
+  return oneGmt(new Intl.DateTimeFormat(DISPLAY_LOCALE, timeZone ? { ...DISPLAY_MODES[mode], timeZone } : DISPLAY_MODES[mode]).format(d));
 }
 
-/** The zone's offset at `at` in the console style: "GMT+3", "GMT-3:30"; UTC is "GMT" or "GMT+0" depending on the runtime. */
+/** The zone's offset at `at` in the console style: "GMT+3", "GMT-3:30"; UTC is "GMT". */
 export function offsetName(timeZone: string | null | undefined, at: Date | number = Date.now()): string {
   const p = new Intl.DateTimeFormat(DISPLAY_LOCALE, timeZone ? { timeZone, timeZoneName: "shortOffset" } : { timeZoneName: "shortOffset" }).formatToParts(new Date(at));
-  return p.find((x) => x.type === "timeZoneName")?.value ?? "GMT";
+  return oneGmt(p.find((x) => x.type === "timeZoneName")?.value ?? "GMT");
 }
 
 /** The zone's offset from UTC at `at`, in minutes (east positive). */

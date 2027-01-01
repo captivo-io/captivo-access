@@ -17,7 +17,7 @@ describe("console date format", () => {
   });
 
   it("uses 24-hour time past noon and labels UTC", () => {
-    expect(formatDisplay("2026-12-03T21:30:00Z", "datetime", "UTC")).toMatch(/^3 Dec 2026, 21:30 (GMT|UTC)/);
+    expect(formatDisplay("2026-12-03T21:30:00Z", "datetime", "UTC")).toBe("3 Dec 2026, 21:30 GMT");
   });
 
   it("prints nothing for an invalid value", () => {
