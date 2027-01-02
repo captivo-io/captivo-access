@@ -31,19 +31,19 @@ export function isExpoToken(token: unknown): token is string {
   return typeof token === "string" && token.length <= 200 && /^Expo(nent)?PushToken\[[^\]\s]+\]$/.test(token);
 }
 
-async function tokensFor(cap: Capability): Promise<string[]> {
+async function tokensFor(cap: Capability, except: string[] = []): Promise<string[]> {
   const devices = await db.mobileDevice.findMany({
     where: { user: { status: "ACTIVE" }, session: { expiresAt: { gt: new Date() } } },
-    select: { expoPushToken: true, user: { select: { role: true } } },
+    select: { expoPushToken: true, user: { select: { id: true, role: true } } },
   });
-  return devices.filter((d) => can(d.user.role, cap)).map((d) => d.expoPushToken);
+  return devices.filter((d) => can(d.user.role, cap) && !except.includes(d.user.id)).map((d) => d.expoPushToken);
 }
 
-/** Every phone of every active person in this workspace who holds `cap`. */
-export async function pushToCapability(cap: Capability, payload: PushPayload): Promise<void> {
+/** Every phone of every active person in this workspace who holds `cap`, except these users. */
+export async function pushToCapability(cap: Capability, payload: PushPayload, except: string[] = []): Promise<void> {
   await afterCommit(async () => {
     try {
-      const dead = await sendExpo(await tokensFor(cap), payload);
+      const dead = await sendExpo(await tokensFor(cap, except), payload);
       if (dead.length) await db.mobileDevice.deleteMany({ where: { expoPushToken: { in: dead } } });
     } catch (err) {
       console.warn("[push] send failed:", err instanceof Error ? err.message : err);

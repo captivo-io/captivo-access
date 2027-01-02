@@ -51,6 +51,8 @@ export interface ResourceContext {
   customDomainIp: string | null;
   /** How many people may moderate (Policy roles); nobody moderates their own session. */
   moderators?: number;
+  /** How many people may approve access (admins and operators). */
+  approvers?: number;
   /** Policy: revealing a saved password, or keeping it across a new address, needs a written reason (on unless turned off). */
   revealRequiresReason?: boolean;
   /** The named profiles and command lists a resource can follow (admin/policy/profiles). */
@@ -86,6 +88,8 @@ export interface ResourceInitial {
   checkoutMaxMinutes?: number;
   /** A session starts only once a moderator admits it (lib/moderation). */
   requireModerator?: boolean;
+  /** Access starts only after two people approved it (lib/access/two-approvals). */
+  twoApprovals?: boolean;
   clipboardMode: string | null;
   watermark: boolean | null;
   fileTransferMode: string | null;
@@ -280,6 +284,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
   const [checkout, setCheckout] = useState(site?.passwordCheckout ?? false);
   const [checkoutMinutes, setCheckoutMinutes] = useState(String(site?.checkoutMaxMinutes ?? 240));
   const [moderated, setModerated] = useState(site?.requireModerator ?? false);
+  const [twoApprovals, setTwoApprovals] = useState(site?.twoApprovals ?? false);
   const [clipboard, setClipboard] = useState(site?.clipboardMode ?? "inherit");
   const [ftWeb, setFtWeb] = useState(site && site.accessMode !== "GATEWAY" ? site.fileTransferMode ?? "inherit" : "inherit");
   const [guac, setGuac] = useState<GuacFields>(paramsToGuacFields(parseGuacParams(vault?.guacParams)));
@@ -555,7 +560,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
         nativeRdp: nativeRdpOn,
         nativeSsh: nativeSshOn,
         ...(checkoutShown ? { passwordCheckout: checkout && !moderatedOn && source === "local" && !(isDb && sessionRole.trim()), checkoutMaxMinutes: Number(checkoutMinutes) } : {}),
-        requireModerator: moderatedOn,
+        requireModerator: moderatedOn, twoApprovals,
         clipboardMode: clipboard,
         watermark: watermark === "inherit" ? null : watermark === "on",
         fileTransferMode: remote ? undefined : ftWeb,
@@ -611,6 +616,7 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
       : sshRecordedReady ? { text: "Native SSH: recorded", tone: "p" }
       : { text: nativeRdpLocked ? "Native SSH: connector update needed" : "Native SSH: not recorded", tone: "warn" });
   }
+  if (twoApprovals) chips.push({ text: "Two approvals", tone: "warn" });
   if (moderatedOn) chips.push({ text: "Moderator required", tone: "warn" });
   if (https && insecure) chips.push({ text: "TLS verification off", tone: "warn" });
   if (kind === "web" && sendPublicHost) chips.push({ text: "Sends the public address", tone: "p" });
@@ -970,6 +976,10 @@ export function ResourceForm({ ctx, site, vault, egressEvents, onClose, onSaved 
             : "Only one person may moderate, and nobody moderates their own session: they can't use this resource themselves. Add another admin or operator on the Users page if they need to."}</p>}
           {moderatedOn && nativeRdpOn && <p className="rf-msg">A moderator can&apos;t watch the user&apos;s own Remote Desktop app yet, so users see only Open in the browser while a moderator is required.</p>}
           {moderatedOn && nativeSshOn && !nativeSshRecorded && <p className="rf-msg">A moderator can watch only a recorded session, so users can&apos;t use their own SSH app here until recording is on.</p>}
+          <Row title="Access needs two approvals" custom={twoApprovals} desc="A request, or access an admin gives, starts only after two different people approve it; nobody approves their own. An approved ticket or an agent token's automatic approval is not enough. People who have access now keep it, and access that comes from a directory group is not affected.">
+            <button type="button" role="switch" aria-checked={twoApprovals} aria-label="Access needs two approvals" className={twoApprovals ? "toggle on" : "toggle"} onClick={() => setTwoApprovals(!twoApprovals)}><span /></button>
+          </Row>
+          {twoApprovals && ctx.approvers !== undefined && ctx.approvers < 2 && <p className="rf-msg bad">Only one person in this organization may approve access, so nobody can get into this resource. Add another admin or operator on the Users page first.</p>}
           {isKube && (
             <>
               <Row title="Read only" custom={kubeReadOnly} desc="Only get, list and watch: no changes, no kubectl exec or attach, and secrets can't be read. Captivo refuses the rest before it reaches the cluster.">

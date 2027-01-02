@@ -28,6 +28,7 @@ import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { reshareGroupSecrets } from "@/lib/vault/reshare";
 import { applyPolicyChoices, checkPolicyChoices } from "@/lib/policy/profile-store";
+import { setTwoApprovals } from "@/lib/access/second-approval";
 import { nativeBlocksRotation, rotationOn } from "@/lib/vault/rotation";
 import { effectiveSiteRecording } from "@/lib/recording/effective";
 import { sshCaProblem } from "@/lib/vault/ssh-ca";
@@ -333,6 +334,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   const res = await patchResource(req, ctx);
   if (!res.ok) return res;
   const { id } = await ctx.params;
+  await setTwoApprovals(req, id, body.twoApprovals);
   const bad = await applyPolicyChoices(id, { policyProfileId: body.policyProfileId, commandListId: body.commandListId });
   if (bad) return NextResponse.json({ error: bad }, { status: 400 });
   return res;

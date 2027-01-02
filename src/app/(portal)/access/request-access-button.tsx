@@ -8,7 +8,7 @@ import { parseDatetimeLocal } from "@/lib/time/datetime-local";
 import type { Schedule } from "@/lib/access/schedule";
 
 type TicketMode = "off" | "required" | "itsm";
-type Site = { id: string; name: string; hostname: string | null; accessMode: string; ticket?: TicketMode };
+type Site = { id: string; name: string; hostname: string | null; accessMode: string; ticket?: TicketMode; twoApprovals?: boolean };
 type Ticketing = { system: string; kind: string; checked: boolean };
 type Preset = "1h" | "4h" | "1d" | "1w" | "custom";
 
@@ -232,7 +232,7 @@ function RequestDialogBody({ onClose, requireJustification }: { onClose: () => v
         <span className="rq-approver-ic" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
         </span>
-        <span><b>Approvers</b> · {ticketMode === "itsm" ? `an approval in ${ticketing?.system ?? "the ticket system"} is enough; otherwise the administrators of this workspace decide.` : "the administrators of this workspace decide, as its policy sets."}</span>
+        <span><b>Approvers</b> · {ticketMode === "itsm" ? `an approval in ${ticketing?.system ?? "the ticket system"} is enough; otherwise the administrators of this workspace decide.` : chosen?.twoApprovals ? "two people who approve access in this workspace have to say yes." : "the administrators of this workspace decide, as its policy sets."}</span>
       </div>
 
       <div className="rq-foot">

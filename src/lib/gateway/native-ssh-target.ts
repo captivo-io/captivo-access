@@ -1,3 +1,4 @@
+import { customerVault } from "@/lib/vault/providers";
 import { db } from "@/lib/db";
 import { evaluateAccess } from "@/lib/access/evaluate";
 import { effectiveSiteRecording, recordingRequired } from "@/lib/recording/effective";
@@ -30,6 +31,8 @@ export type NativeSshRecorded = {
   elevate?: { username: string; kind: string };
   /** "captivo:<e-mail>": the key id of a certificate sign-in, which the server logs. */
   keyId: string;
+  /** The customer's own vault the password is fetched from, to name it when the server refuses it. */
+  vaultName?: string;
 };
 
 export type NativeSshTarget =
@@ -126,6 +129,7 @@ export async function nativeSshTarget(userId: string, siteId: string, now: Date)
     }),
     fileTransfer: sshFileTransfer(params),
     username: vault.username,
+    ...(customerVault(cred.secretSource) ? { vaultName: customerVault(cred.secretSource)! } : {}),
     secretKind: vault.secretKind,
     ...(sealed ? {} : { secret: vault.secret ?? "" }),
     sshHostKey: cred.sshHostKey,

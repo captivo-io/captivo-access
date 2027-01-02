@@ -89,7 +89,7 @@ async function RequestsPageImpl({ searchParams }: { searchParams: Promise<{ sent
                       {decider && <> · {st === "denied" ? "denied" : "approved"} by {decider}</>}
                       {!decider && r.approvedAt && r.ticketRef && st !== "withdrawn" && <> · {st === "denied" ? "ended by its ticket" : `approved in ${ticketSystemName(r.ticket)}`}</>}
                     </td>
-                    <td><span className={`pill ${b.cls}`}>{b.label}</span></td>
+                    <td><span className={`pill ${b.cls}`}>{b.label}</span>{st === "pending" && r.site.twoApprovals && <div className="cell-sub">{r.firstApprovedAt ? "1 of 2 approvals" : "needs two approvals"}</div>}</td>
                     <td style={{ textAlign: "right" }}>{st === "pending" && <WithdrawRequestButton id={r.id} />}</td>
                   </tr>
                 );

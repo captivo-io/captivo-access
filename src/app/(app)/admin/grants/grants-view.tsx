@@ -27,7 +27,7 @@ type Dialog = { userId?: string; siteIds?: string[] } | null;
 type Toast = { msg: string; ok: boolean } | null;
 
 export function GrantsView({
-  head, pending, rows, users, sites, canApprove, canConfigure, maxGrantDays, serverNow, initialFilter, openNew, openUser = null, tickets, checkoutSites = [],
+  head, pending, rows, users, sites, canApprove, canConfigure, maxGrantDays, serverNow, initialFilter, openNew, openUser = null, tickets, checkoutSites = [], twoSites = [],
 }: {
   /** The page title block, and the pending-requests card shown under the header. */
   head: React.ReactNode;
@@ -47,6 +47,8 @@ export function GrantsView({
   tickets?: GrantTickets;
   /** Resources that have password check-out on (the grant dialogs offer "may see the password" for them). */
   checkoutSites?: string[];
+  /** Resources where access needs two approvals. */
+  twoSites?: string[];
 }) {
   const router = useRouter();
   const zone = useZone();
@@ -293,14 +295,14 @@ export function GrantsView({
 
       <Modal open={dialog !== null} onClose={() => setDialog(null)} title="New grant" subtitle="The user can reach these resources within this window. Every grant is logged." size="md">
         {dialog && (
-          <GrantDialogBody users={users} sites={sites} existing={existing} maxGrantDays={maxGrantDays} tickets={tickets} checkoutSites={checkoutSites}
+          <GrantDialogBody users={users} sites={sites} existing={existing} maxGrantDays={maxGrantDays} tickets={tickets} checkoutSites={checkoutSites} twoSites={twoSites}
             initialUserId={dialog.userId} initialSiteIds={dialog.siteIds}
             onClose={() => setDialog(null)}
-            onDone={(n, userId) => {
+            onDone={(n, userId, waiting) => {
               setDialog(null);
               setFilter("all");
               setCollapsed((s) => { const x = new Set(s); x.delete(userId); return x; });
-              done(n === 1 ? "Access granted" : `Access granted to ${n} resources`);
+              done(waiting === n ? "Waiting for a second approval" : waiting > 0 ? `Access granted to ${n - waiting} of ${n} resources; the others wait for a second approval` : n === 1 ? "Access granted" : `Access granted to ${n} resources`);
             }} />
         )}
       </Modal>

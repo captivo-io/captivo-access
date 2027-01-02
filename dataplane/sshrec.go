@@ -99,6 +99,15 @@ func openConnectorSSH(s *Session, target sshTarget, sealed, elevateSealed string
 	return ssh.NewClient(cc, chans, reqs), resp, nil
 }
 
+// refusedText corrects the connector's words for a refused account whose
+// password is not saved in Captivo: entering it again there would not help.
+func refusedText(msg, vault string) string {
+	if vault == "" || !strings.HasPrefix(msg, "the server refused the saved account") {
+		return msg
+	}
+	return "the server refused the password that came from " + vault + "; either the one in " + vault + " is not the account's present password, or the server does not let this account sign in with a password"
+}
+
 // recorded serves one jump (a direct-tcpip channel) on a recorded resource.
 func (j *sshJumpConn) recorded(nc ssh.NewChannel, target sshTarget) {
 	tk := j.tk
@@ -136,7 +145,7 @@ func (j *sshJumpConn) recorded(nc ssh.NewChannel, target sshTarget) {
 		if msg == "" {
 			msg = "the server can't be reached from its connector"
 		}
-		_ = nc.Reject(ssh.ConnectionFailed, msg)
+		_ = nc.Reject(ssh.ConnectionFailed, refusedText(msg, target.VaultName))
 		return
 	}
 	defer client.Close()

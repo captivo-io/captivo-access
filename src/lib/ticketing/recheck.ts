@@ -32,7 +32,7 @@ export async function runTicketPass(tenantId: string | null, now = new Date()): 
       orderBy: { ticketCheckedAt: { sort: "asc", nulls: "first" } },
       select: {
         id: true, ticketRef: true, ticket: true, requiresApproval: true, approvedAt: true, endsAt: true,
-        user: { select: { email: true, name: true } }, site: { select: { id: true, name: true, ticketMode: true } },
+        user: { select: { email: true, name: true } }, site: { select: { id: true, name: true, ticketMode: true, twoApprovals: true } },
       },
       take: MAX_TICKETS * 5,
     });
@@ -95,7 +95,7 @@ export async function runTicketPass(tenantId: string | null, now = new Date()): 
         out.shortened++;
         await recordAdminAction({ actor: TICKET_ACTOR, action: "grant.update", targetType: "grant", targetId: g.id, summary: `Moved the end of ${what} to ticket ${ref}'s window`, metadata: { ticket: ref, endsAt: f.end.toISOString() } });
       }
-      if (pending && v.approved && effectiveMode(g.site.ticketMode, sys) === "itsm") {
+      if (pending && v.approved && !g.site.twoApprovals && effectiveMode(g.site.ticketMode, sys) === "itsm") {
         const res = await db.accessGrant.updateMany({ where: { id: g.id, status: "ACTIVE", approvedAt: null }, data: { approvedAt: now } });
         if (res.count) {
           out.approved++;

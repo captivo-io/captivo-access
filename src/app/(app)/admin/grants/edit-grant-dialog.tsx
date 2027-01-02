@@ -33,6 +33,7 @@ function saveError(code: string | undefined): string {
     case "invalid_starts_at": return "Enter a valid start date.";
     case "invalid_schedule": return "Pick at least one day, and an end time after the start.";
     case "invalid_note": return "The note must be text.";
+    case "two_approvals": return "This resource needs two approvals, so access can only be made shorter here. For more, give a new grant: a second person approves it.";
     case "not_active": return "This grant is no longer active and can't be edited.";
     case "invalid_checkout_minutes": return "Pick one of the check-out lengths.";
     case "nothing_to_update": return "Nothing to save.";

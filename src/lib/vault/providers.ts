@@ -123,3 +123,6 @@ export function refText(r: VaultRef): string {
 
 export const providerLabel = (s: string | null | undefined) =>
   s === "cyberark" ? "CyberArk" : s === "hashicorp" ? "HashiCorp Vault" : s === "azure" ? "Azure Key Vault" : s === "aws" ? "AWS Secrets Manager" : s === "sshca" ? "SSH certificates" : null;
+
+/** The customer's own vault a password is fetched from for each session, by name; null when Captivo keeps it (or signs in with certificates). */
+export const customerVault = (s: string | null | undefined): string | null => (s === "sshca" ? null : providerLabel(s));

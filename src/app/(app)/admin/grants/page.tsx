@@ -1,7 +1,7 @@
 import { requireCapability } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { db } from "@/lib/db";
-import { listPendingGrants } from "@/lib/access/grants";
+import { listPendingGrants, twoApprovalState } from "@/lib/access/grants";
 import { parseSchedule, formatSchedule } from "@/lib/access/schedule";
 import { grantRows, siteTile, SITE_TILE_SELECT } from "@/lib/access/grant-rows";
 import { GRANT_FILTERS, type GrantFilter } from "@/lib/access/grant-view";
@@ -38,7 +38,7 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
     listPendingGrants(),
     resolvedMaxGrantDays(),
     loadTicketSystem(),
-    db.site.findMany({ select: { id: true, ticketMode: true } }),
+    db.site.findMany({ select: { id: true, ticketMode: true, twoApprovals: true } }),
     db.site.findMany({ where: { passwordCheckout: true }, select: { id: true } }),
   ]);
   // The organisation's people who have not signed in here yet, for the dialog
@@ -65,18 +65,20 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
       <div className="gr-pending-head"><b>Requests waiting for a decision</b><span className="mono t-muted">{pending.length}</span></div>
       {pending.map((p) => {
         const s = parseSchedule(p.schedule);
+        const two = twoApprovalState(p, user.id);
         return (
           <div key={p.id} className="gr-pending-row">
             <span className="gr-pending-who"><b>{p.user.name}</b><span className="mono t-muted">{p.user.email}</span></span>
             <span className="gr-pending-what">
-              <b>{p.site.name}{p.extendsId && <> <span className="chip" title="They have this access now and ask to keep it after it ends">MORE TIME</span></>}{p.ticketRef && <> <TicketChip ticketRef={p.ticketRef} ticket={p.ticket} verified={p.ticketVerified} /></>}</b>
+              <b>{p.site.name}{p.extendsId && <> <span className="chip" title="They have this access now and ask to keep it after it ends">MORE TIME</span></>}{two && <> <span className="chip" title="This resource needs two people to approve">{two.first ? "1 OF 2" : "NEEDS 2"}</span></>}{p.ticketRef && <> <TicketChip ticketRef={p.ticketRef} ticket={p.ticket} verified={p.ticketVerified} /></>}</b>
               <span className="cell-sub">
                 {p.startsAt ? <LocalTime iso={p.startsAt.toISOString()} /> : "Now"} → {p.endsAt ? <LocalTime iso={p.endsAt.toISOString()} /> : "Permanent"}
                 {s && <> · {formatSchedule(s)}</>}
+                {two?.first && <> · approved by {two.first}</>}
               </span>
             </span>
             <span className="gr-pending-why">{p.note ?? "—"}</span>
-            {canApprove ? <DecisionButtons grantId={p.id} /> : <span className="cell-sub">Awaiting an approver</span>}
+            {canApprove ? <DecisionButtons grantId={p.id} two={two} /> : <span className="cell-sub">Awaiting an approver</span>}
           </div>
         );
       })}
@@ -100,6 +102,7 @@ async function AdminGrantsPageImpl({ searchParams }: { searchParams: Promise<{ n
         openUser={typeof sp.user === "string" ? sp.user : null}
         tickets={tickets}
         checkoutSites={checkoutSites.map((s) => s.id)}
+        twoSites={ticketModes.filter((s) => s.twoApprovals).map((s) => s.id)}
       />
     </main>
   );

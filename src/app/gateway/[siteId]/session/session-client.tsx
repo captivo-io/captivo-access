@@ -23,9 +23,10 @@ import { InputGate } from "./shell/input-gate";
 // Fullscreen HTML5 session: embeds guacamole-common-js and points it at the
 // data-plane guac-tunnel (same origin, fronted by nginx). The server drives the
 // guacd handshake + credential injection; this only renders + sends input.
-export function GatewaySession({ siteId, siteName, recorded, clipboardMode, protocol = "RDP", watermarkText = null }: { siteId: string; siteName: string; recorded: boolean; clipboardMode: string; protocol?: GatewayProtocol; watermarkText?: string | null }) {
+export function GatewaySession({ siteId, siteName, recorded, clipboardMode, protocol = "RDP", watermarkText = null, vault = null }: { siteId: string; siteName: string; recorded: boolean; clipboardMode: string; protocol?: GatewayProtocol; watermarkText?: string | null; vault?: string | null }) {
   const caps = clipboardCaps(clipboardMode);
   const ref = useRef<HTMLDivElement>(null);
+  const vaultRef = useRef(vault);
   const [error, setError] = useState<SessionFailure | null>(null);
   const [ready, setReady] = useState(false);
   // Why an earlier session here ended stays in watch-status for a while; only
@@ -342,7 +343,7 @@ export function GatewaySession({ siteId, siteName, recorded, clipboardMode, prot
       };
       // The first status wins: guacd's error instruction carries the reason, and
       // the tunnel closing right after it must not replace it with a vaguer one.
-      const fail = (status?: { code?: number; message?: string }) => setError((prev) => prev ?? sessionFailure(status));
+      const fail = (status?: { code?: number; message?: string }) => setError((prev) => prev ?? sessionFailure(status, vaultRef.current));
       const lost = (status?: { code?: number; message?: string }) => {
         if (disposed || endedRef.current) return;
         if (!mobile || over || !keptSession(siteId)) { setComingBack(false); fail(status); return; }

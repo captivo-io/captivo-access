@@ -76,7 +76,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     schedule = v.schedule;
   }
 
-  const site = await db.site.findUnique({ where: { id: siteId }, select: { id: true, name: true, ticketMode: true } });
+  const site = await db.site.findUnique({ where: { id: siteId }, select: { id: true, name: true, ticketMode: true, twoApprovals: true } });
   if (!site) return NextResponse.json({ error: "invalid_site" }, { status: 400 });
 
   // Guard against requesting a site the user already holds (active/upcoming/pending/
@@ -98,6 +98,8 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     return NextResponse.json({ error: "ticket_window_over", message: "The ticket's change window ends before the access would start." }, { status: 400 });
   }
 
+  // Two approvals are two people here: an approved ticket does not stand in for them.
+  const byTicket = gate.approvedByTicket && !site.twoApprovals;
   const result = await createAccessRequest({
     userId: user.id,
     siteId,
@@ -106,13 +108,13 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     note,
     schedule,
     ticket: gate.ticket,
-    approvedByTicket: gate.approvedByTicket,
+    approvedByTicket: byTicket,
     extend: extended ? { id: extended.id, endsAt: extended.endsAt! } : null,
   });
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 });
 
   const window = { startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null, clamped: gate.clamped };
-  if (gate.approvedByTicket && gate.ticket) {
+  if (byTicket && gate.ticket) {
     // Approved where the change was approved: no second approval here.
     await ticketApprovalAudit(result.id, gate.ticket.ticketRef, gate.system, `${user.name ?? user.email} → ${site.name}`);
     if (await notifyEmailEnabled("access_decisions")) {

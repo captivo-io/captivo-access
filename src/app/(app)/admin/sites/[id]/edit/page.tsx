@@ -26,7 +26,7 @@ async function EditSitePageImpl({ params }: { params: Promise<{ id: string }> })
     where: { id },
     select: {
       id: true, connectorId: true, connectorGroupId: true, name: true, hostname: true, upstreamUrl: true, description: true, insecureSkipVerify: true, sendPublicHost: true, recordSessions: true,
-      keystrokeLogging: true, nativeRdp: true, nativeSsh: true, passwordCheckout: true, checkoutMaxMinutes: true, policyProfileId: true, commandListId: true, requireModerator: true, clipboardMode: true, watermark: true, fileTransferMode: true, accessMode: true, logoType: true, customDomain: true,
+      keystrokeLogging: true, nativeRdp: true, nativeSsh: true, passwordCheckout: true, checkoutMaxMinutes: true, policyProfileId: true, commandListId: true, requireModerator: true, twoApprovals: true, clipboardMode: true, watermark: true, fileTransferMode: true, accessMode: true, logoType: true, customDomain: true,
       domainVerifiedAt: true, egressMode: true, egressHosts: true, createdAt: true, iconName: true, iconColor: true, logoBg: true, tunnelHost: true, tunnelPort: true,
     },
   });
@@ -73,6 +73,7 @@ async function EditSitePageImpl({ params }: { params: Promise<{ id: string }> })
           nativeRdp: site.nativeRdp,
           nativeSsh: site.nativeSsh, passwordCheckout: site.passwordCheckout, checkoutMaxMinutes: site.checkoutMaxMinutes, policyProfileId: site.policyProfileId, commandListId: site.commandListId,
           requireModerator: site.requireModerator,
+          twoApprovals: site.twoApprovals,
           clipboardMode: site.clipboardMode,
           watermark: site.watermark,
           fileTransferMode: site.fileTransferMode,

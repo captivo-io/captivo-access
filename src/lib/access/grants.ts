@@ -1,11 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import { Prisma } from "@/generated/prisma/client";
+import type { Role } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { siteRoutingSelect } from "@/lib/connector/route";
 import type { Schedule } from "@/lib/access/schedule";
 import { classifyGrant } from "@/lib/access/evaluate";
 import { recordAdminAction } from "@/lib/audit/admin";
 import { grantTicketData, type GrantTicket } from "@/lib/ticketing/system";
+import { approvalStep } from "@/lib/access/two-approvals";
+import { can } from "@/lib/auth/roles";
 
 export async function createGrant(input: {
   userId: string;
@@ -19,7 +22,11 @@ export async function createGrant(input: {
   /** May this person check the resource's password out? Off unless asked for. */
   passwordCheckout?: boolean;
   checkoutMinutes?: number | null;
+  /** The resource needs two approvals: the grant waits, with its giver's yes as the first. */
+  twoApprovals?: boolean;
 }): Promise<{ id: string }> {
+  // Giving oneself access is not an approval.
+  const first = input.twoApprovals && input.createdById !== input.userId;
   const g = await db.accessGrant.create({
     data: {
       userId: input.userId,
@@ -27,7 +34,8 @@ export async function createGrant(input: {
       startsAt: input.startsAt,
       endsAt: input.endsAt,
       note: input.note,
-      requiresApproval: false,
+      requiresApproval: input.twoApprovals === true,
+      ...(first ? { firstApprovedAt: new Date(), firstApprovedById: input.createdById } : {}),
       status: "ACTIVE",
       createdById: input.createdById,
       ...(input.schedule ? { schedule: input.schedule as object } : {}),
@@ -166,7 +174,7 @@ export async function listUserGrants(userId: string) {
       checkoutDenied: true,
       // The tile fields (icon, colour, logo, and the address the automatic icon reads)
       // stay on the server: callers map out only what they show.
-      site: { select: { id: true, name: true, description: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, ticketMode: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
+      site: { select: { id: true, name: true, description: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, ticketMode: true, twoApprovals: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
     },
   });
 }
@@ -237,9 +245,9 @@ export async function createAccessRequest(input: {
 // are getting) access to — an active/upcoming/pending/off-hours grant hides the
 // site so they can't request a duplicate. Only revoked/denied/expired grants free
 // the site to be requested again.
-export async function listSitesForRequest(userId: string): Promise<{ id: string; name: string; hostname: string | null; accessMode: string; ticketMode: string | null }[]> {
+export async function listSitesForRequest(userId: string): Promise<{ id: string; name: string; hostname: string | null; accessMode: string; ticketMode: string | null; twoApprovals: boolean }[]> {
   const [all, grants] = await Promise.all([
-    db.site.findMany({ select: { id: true, name: true, hostname: true, accessMode: true, ticketMode: true }, orderBy: { name: "asc" } }),
+    db.site.findMany({ select: { id: true, name: true, hostname: true, accessMode: true, ticketMode: true, twoApprovals: true }, orderBy: { name: "asc" } }),
     listUserGrants(userId),
   ]);
   const now = new Date();
@@ -265,42 +273,88 @@ export async function listPendingGrants() {
       ticket: true,
       ticketVerified: true,
       extendsId: true,
+      userId: true,
+      createdById: true,
+      firstApprovedAt: true,
+      firstApprovedById: true,
+      firstApprovedBy: { select: { name: true, email: true, role: true, status: true } },
       user: { select: { name: true, email: true } },
-      site: { select: { name: true, hostname: true } },
+      site: { select: { name: true, hostname: true, twoApprovals: true } },
     },
   });
+}
+
+/** Does the first approver's yes still count? Not once they are switched off or may no longer approve. */
+export function firstStands(by: { role: Role; status: string } | null): boolean {
+  return !!by && by.status === "ACTIVE" && can(by.role, "approve_grants");
+}
+
+/** What `viewerId` may do with a pending grant of a resource that needs two approvals; null for any other resource. */
+export function twoApprovalState(
+  g: { userId: string; firstApprovedById: string | null; firstApprovedBy: { name: string; email: string; role: Role; status: string } | null; site: { twoApprovals: boolean } },
+  viewerId: string,
+): { first: string | null; canApprove: boolean; why: string | null } | null {
+  if (!g.site.twoApprovals) return null;
+  const stands = firstStands(g.firstApprovedBy);
+  const step = approvalStep({ twoApprovals: true, userId: g.userId, firstApprovedById: g.firstApprovedById, firstStands: stands }, viewerId);
+  return {
+    first: stands ? g.firstApprovedBy!.name || g.firstApprovedBy!.email : null,
+    canApprove: step === "first" || step === "approve",
+    why: step === "second_person" ? "Waiting for a second person" : step === "own_request" ? "Two others decide" : null,
+  };
 }
 
 export async function countPendingGrants(): Promise<number> {
   return db.accessGrant.count({ where: PENDING_WHERE });
 }
 
-// Approve or deny a pending request. Conditional on the grant still being pending, so a
-// double-decide (or two admins racing) is a no-op the caller reads as "not pending".
+export type DecideResult = "ok" | "first" | "second_person" | "own_request" | "not_pending";
+
+// Approve or deny a pending request. Conditional on the grant still being as it was read, so a
+// double-decide (or two admins racing) is a no-op the caller reads as "not pending". On a
+// resource with two approvals the first yes is kept and the grant goes on waiting; one no ends it.
 export async function decideGrant(
   id: string,
   decision: "approve" | "deny",
   adminId: string,
   reason?: string | null,
-): Promise<number> {
-  const now = new Date();
-  const data =
-    decision === "approve"
-      ? { approvedAt: now, approvedById: adminId }
-      : { status: "DENIED" as const, approvedAt: now, approvedById: adminId, denyReason: reason ?? null };
-  const res = await db.accessGrant.updateMany({ where: { id, ...PENDING_WHERE }, data });
-  return res.count;
+): Promise<DecideResult> {
+  if (decision === "deny") {
+    const res = await db.accessGrant.updateMany({
+      where: { id, ...PENDING_WHERE },
+      data: { status: "DENIED", approvedAt: new Date(), approvedById: adminId, denyReason: reason ?? null },
+    });
+    return res.count ? "ok" : "not_pending";
+  }
+  // Somebody else's yes, or a change of the switch, in between: look again.
+  for (let i = 0; i < 3; i++) {
+    const g = await db.accessGrant.findFirst({
+      where: { id, ...PENDING_WHERE },
+      select: { userId: true, firstApprovedById: true, firstApprovedAt: true, firstApprovedBy: { select: { role: true, status: true } }, site: { select: { twoApprovals: true } } },
+    });
+    if (!g) return "not_pending";
+    const step = approvalStep({ twoApprovals: g.site.twoApprovals, userId: g.userId, firstApprovedById: g.firstApprovedById, firstStands: firstStands(g.firstApprovedBy) }, adminId);
+    if (step === "own_request" || step === "second_person") return step;
+    const now = new Date();
+    const res = await db.accessGrant.updateMany({
+      where: { id, ...PENDING_WHERE, firstApprovedById: g.firstApprovedById, firstApprovedAt: g.firstApprovedAt, site: { twoApprovals: g.site.twoApprovals } },
+      data: step === "first" ? { firstApprovedAt: now, firstApprovedById: adminId } : { approvedAt: now, approvedById: adminId },
+    });
+    if (res.count) return step === "first" ? "first" : "ok";
+  }
+  return "not_pending";
 }
 
 export async function listUserRequests(userId: string) {
   return db.accessGrant.findMany({
-    where: { userId, requiresApproval: true },
+    // Access an admin gave that waits for its second approval is not the person's request.
+    where: { userId, requiresApproval: true, OR: [{ createdById: userId }, { createdById: null }] },
     orderBy: { createdAt: "desc" },
     select: {
       id: true, createdAt: true, startsAt: true, endsAt: true,
-      status: true, approvedAt: true, approvedById: true, denyReason: true, note: true, schedule: true,
+      status: true, approvedAt: true, approvedById: true, denyReason: true, note: true, schedule: true, firstApprovedAt: true,
       ticketRef: true, ticket: true, ticketVerified: true, revokeReason: true,
-      site: { select: { name: true, hostname: true, accessMode: true } },
+      site: { select: { name: true, hostname: true, accessMode: true, twoApprovals: true } },
     },
   });
 }

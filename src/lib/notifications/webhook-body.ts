@@ -101,6 +101,17 @@ export function requestEvent(o: { person: string; email: string; site: string; r
   };
 }
 
+export function secondApprovalEvent(o: { person: string; email: string; site: string; by: string | null; consoleUrl: string }): WebhookEvent {
+  const url = `${o.consoleUrl}/admin/grants`;
+  return {
+    event: "access_request", title: o.by ? "One more approval needed" : "Two approvals needed",
+    text: `${o.person} (${o.email}) is waiting for access to ${o.site}${o.by ? `; ${o.by} approved it` : ""}`,
+    data: { person: o.person, email: o.email, site: o.site, approvedBy: o.by ?? undefined, url },
+    lines: [["Person", `${o.person} (${o.email})`], ["Resource", o.site], ["Approved by", o.by]],
+    link: { label: "Review in the console", url },
+  };
+}
+
 export function moderationEvent(o: { person: string; email: string; site: string; consoleUrl: string }): WebhookEvent {
   const url = `${o.consoleUrl}/admin/live`;
   return {

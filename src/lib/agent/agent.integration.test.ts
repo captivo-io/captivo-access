@@ -238,6 +238,16 @@ describe.skipIf(!OWNER_URL)("agent API", () => {
     expect(audit.some((a) => a.summary.includes("nightly") && a.summary.includes("without a person's approval"))).toBe(true);
   });
 
+  it("waits for people where the resource needs two approvals, whatever the token allows", async () => {
+    await owner.$executeRawUnsafe(`UPDATE "AccessGrant" SET status = 'REVOKED' WHERE "siteId" = $1 AND "userId" = (SELECT "userId" FROM "ApiToken" WHERE name = 'nightly')`, sshSite);
+    await owner.$executeRawUnsafe(`UPDATE "Site" SET "twoApprovals" = true WHERE id = $1`, sshSite);
+    const r = await json(await call(access.POST as never, "POST", "/api/agent/v1/access", autoToken, { siteId: sshSite, minutes: 15, reason: "Nightly log collection" }));
+    expect(r).toMatchObject({ status: 201, body: { status: "pending" } });
+    expect((await grantOf(r.body.id)).approvedAt).toBeNull();
+    await owner.$executeRawUnsafe(`UPDATE "Site" SET "twoApprovals" = false WHERE id = $1`, sshSite);
+    await owner.$executeRawUnsafe(`UPDATE "AccessGrant" SET "approvedAt" = now() WHERE id = $1`, r.body.id);
+  });
+
   it("speaks MCP: the same four operations, with the same checks", async () => {
     const rpc = async (tk: string | null, msg: unknown) => json(await mcp.POST(new Request(`${H}/api/agent/mcp`, { method: "POST", headers: { "content-type": "application/json", ...(tk ? { authorization: `Bearer ${tk}` } : {}) }, body: JSON.stringify(msg) })));
     expect((await rpc(null, { jsonrpc: "2.0", id: 1, method: "initialize" })).status).toBe(401);

@@ -3,7 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function DecisionButtons({ grantId }: { grantId: string }) {
+/** What the person looking may do with a request that needs two approvals (lib/access/two-approvals.ts). */
+export type TwoApprovalState = { first: string | null; canApprove: boolean; why: string | null };
+
+export function DecisionButtons({ grantId, two = null }: { grantId: string; two?: TwoApprovalState | null }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +24,7 @@ export function DecisionButtons({ grantId }: { grantId: string }) {
       });
       if (!res.ok) {
         const b = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
-        setError(b.error === "ticket_refused" && b.message ? `The ticket can't be used: ${b.message}` : b.error === "not_pending" ? "Already decided." : "Action failed.");
+        setError(b.error === "ticket_refused" && b.message ? `The ticket can't be used: ${b.message}` : (b.error === "second_person" || b.error === "own_request") && b.message ? b.message : b.error === "not_pending" ? "Already decided." : "Action failed.");
         return;
       }
       router.refresh();
@@ -55,7 +58,8 @@ export function DecisionButtons({ grantId }: { grantId: string }) {
 
   return (
     <div className="row-actions">
-      <button className="btn sm primary" disabled={busy} onClick={() => decide("approve")}>Approve</button>
+      {two?.why && <span className="cell-sub">{two.why}</span>}
+      {(!two || two.canApprove) && <button className="btn sm primary" disabled={busy} onClick={() => decide("approve")}>{two ? (two.first ? "Approve (2 of 2)" : "Approve (1 of 2)") : "Approve"}</button>}
       <button className="btn sm danger" disabled={busy} onClick={() => setDenying(true)}>Deny</button>
       {error && <span className="notice error">{error}</span>}
     </div>

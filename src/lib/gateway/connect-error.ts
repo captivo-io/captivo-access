@@ -26,7 +26,8 @@ const CODE = {
 
 const ASK_ADMIN = "Ask an administrator of this workspace to check the resource.";
 
-export function sessionFailure(status: { code?: number; message?: string } | null | undefined): SessionFailure {
+/** `vault`: the customer's own vault the password is fetched from for each session ("CyberArk"); null when Captivo keeps it. */
+export function sessionFailure(status: { code?: number; message?: string } | null | undefined, vault: string | null = null): SessionFailure {
   const code = status?.code;
   const raw = status?.message?.trim();
   const detail = raw ? raw : null;
@@ -38,6 +39,12 @@ export function sessionFailure(status: { code?: number; message?: string } | nul
         "This resource's password is kept in your organisation's own vault, and the connector could not get it from there. The detail says what the vault answered. " + ASK_ADMIN,
       );
     case CODE.CLIENT_UNAUTHORIZED:
+      if (vault) {
+        return out(
+          "The computer rejected the sign-in",
+          `The password came from ${vault}, and the computer did not accept it. Either the password in ${vault} is not the account's present one, or the computer does not let this account sign in this way. ` + ASK_ADMIN,
+        );
+      }
       return out(
         "The computer rejected the sign-in",
         "The user name or password saved for this resource was not accepted. A domain account needs its domain, like DOMAIN\\user. " + ASK_ADMIN,

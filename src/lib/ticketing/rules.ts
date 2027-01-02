@@ -117,6 +117,12 @@ export function effectiveMode(siteMode: string | null | undefined, sys: { kind: 
   return mode;
 }
 
+/** What the person asking is told: on a resource that needs two approvals, an approved ticket is needed but not enough. */
+export function shownTicketMode(siteMode: string | null | undefined, twoApprovals: boolean, sys: { kind: string; defaultMode: string } | null): TicketMode {
+  const mode = effectiveMode(siteMode, sys);
+  return mode === "itsm" && twoApprovals ? "required" : mode;
+}
+
 /**
  * A ticket number as typed, tidied: trimmed, and upper-cased where the system's
  * numbers are (CHG0030001, OPS-123). Null when it can't be one.
