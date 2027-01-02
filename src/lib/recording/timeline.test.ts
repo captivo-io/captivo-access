@@ -23,6 +23,10 @@ describe("buildTimeline", () => {
     expect(t.map((e) => e.tone)).toEqual(["muted", "text", "nav", "muted"]);
     expect(t[2].text).toBe("Opened /settings");
   });
+  it("marks a command the shell ran that was not typed that way", () => {
+    const t = buildTimeline({ totalMs: 9000, terminal: true, keys: [{ atMs: 1000, kind: "command", text: "sys st", masked: false }, { atMs: 1100, kind: "command", text: "systemctl stop db", masked: false, ran: true }] });
+    expect(t.map((e) => [e.text, e.ran])).toEqual([["Session started", undefined], ["sys st", undefined], ["systemctl stop db", true], ["Session ended", undefined]]);
+  });
   it("keeps events inside the recording", () => {
     const t = buildTimeline({ totalMs: 5000, terminal: true, transfers: [{ atMs: 9000, text: "late" }] });
     expect(t[1].atMs).toBe(5000);

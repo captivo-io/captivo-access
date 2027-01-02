@@ -263,6 +263,7 @@ func (r *sshRecSession) end() {
 	}
 	r.live.end()
 	r.term.marker("Session ended")
+	r.keys.flush()
 	r.term.stop()
 	dur := compactDur(j.d.now().Sub(r.start))
 	r.mu.Lock()
@@ -299,20 +300,22 @@ func (r *sshRecSession) adminInput(msg []byte) {
 		return
 	}
 	// The command list is the resource's, whoever types; and the line the user gets back is the one it judged.
-	if out := target.holdBackRefused([]byte(in.D)); len(out) > 0 {
-		if _, err := target.server.Write(out); err != nil {
-			return
-		}
-	}
+	r.mu.Lock()
+	by := byOf(r.controlWho)
+	r.mu.Unlock()
+	out := target.holdBackRefused([]byte(in.D))
 	target.mu.Lock()
 	var evs []keyEvent
 	if target.admin != nil {
 		evs = target.admin.typed([]byte(in.D), r.j.d.now())
+		target.ran.keys(out, target.admin.last, by)
 	}
 	target.mu.Unlock()
-	r.mu.Lock()
-	by := byOf(r.controlWho)
-	r.mu.Unlock()
+	if len(out) > 0 {
+		if _, err := target.server.Write(out); err != nil {
+			return
+		}
+	}
 	for i := range evs {
 		evs[i].By = by
 	}
@@ -463,6 +466,7 @@ type sshRecChannel struct {
 	errOut  utf8Stream
 	lines   *lineObserver
 	admin   *lineObserver // what an admin who took control typed (takeover)
+	ran     *termLines    // what the shell ran, read off the terminal
 	cmds    *cmdGate      // the resource's command list on a typed shell line (cmdgate.go); nil: none
 	gate    *sftpGate
 	moved   int64 // scp / rsync bytes
@@ -596,7 +600,7 @@ func (c *sshRecChannel) start(q *ssh.Request, kind int, marker string) {
 		c.mu.Lock()
 		num := c.num
 		c.num, c.command, c.upload = 0, "", false
-		c.cmds, c.lines, c.admin, c.gate = nil, nil, nil, nil
+		c.cmds, c.lines, c.admin, c.ran, c.gate = nil, nil, nil, nil, nil
 		c.mu.Unlock()
 		if kind == chanTerminal || kind == chanExec {
 			c.r.live.closeTerm(num)
@@ -652,6 +656,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 				c.mu.Lock()
 				c.cols, c.rows = int(p.Cols), int(p.Rows)
 				num := c.num
+				c.ran.resize(c.cols, c.rows)
 				c.mu.Unlock()
 				r.live.resize(num, int(p.Cols), int(p.Rows))
 			}
@@ -667,6 +672,7 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 			if r.keys != nil || r.ls != nil {
 				c.lines = &lineObserver{start: r.start}
 				c.admin = &lineObserver{start: r.start}
+				c.ran = newTermLines(r.start, c.cols, c.rows, r.j.d.now)
 			}
 			num, cols, rows := c.num, c.cols, c.rows
 			c.mu.Unlock()
@@ -839,6 +845,11 @@ func (c *sshRecChannel) pumpUp() {
 			send := buf[:n]
 			if kind == chanTerminal {
 				send = c.holdBackRefused(send)
+				c.mu.Lock()
+				if c.lines != nil {
+					c.ran.keys(send, c.lines.last, "")
+				}
+				c.mu.Unlock()
 			}
 			if len(send) > 0 {
 				if _, werr := c.server.Write(send); werr != nil {
@@ -993,6 +1004,7 @@ func (c *sshRecChannel) shown(b []byte, kind int, stderr bool) {
 		if c.admin != nil {
 			c.admin.shown(b)
 		}
+		ran := c.ran.shown(b)
 		num := c.num
 		c.mu.Unlock()
 		if !ok {
@@ -1000,6 +1012,14 @@ func (c *sshRecChannel) shown(b []byte, kind int, stderr bool) {
 		}
 		r.term.output(num, text)
 		r.live.output(num, text)
+		if len(ran) > 0 {
+			if r.keys != nil {
+				r.keys.later(ran)
+			}
+			if r.ls != nil {
+				r.ls.keyEvents(ran)
+			}
+		}
 	case chanTransfer:
 		if !c.upload {
 			c.mu.Lock()

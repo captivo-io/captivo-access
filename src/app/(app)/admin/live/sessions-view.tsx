@@ -8,6 +8,7 @@ import type { LiveRow } from "@/lib/live/rows";
 import { clockOf, initials, protocolLabel } from "@/lib/recording/format";
 import { recordingType } from "@/lib/recording/filter";
 import { Thumb } from "../recordings/rec-ui";
+import { RAN_HINT } from "../recordings/[id]/keystroke-timeline";
 import { ResourceIcon } from "@/components/resource-icon";
 import type { SiteTile } from "@/lib/access/grant-rows";
 import { fmt, hm, useZone } from "../audit/audit-zone";
@@ -26,7 +27,7 @@ export interface RecentRecording {
   site?: SiteTile;
 }
 
-type FeedEvent = { at: string; type: string; text: string };
+type FeedEvent = { at: string; type: string; text: string; ran?: boolean };
 
 const TERMINAL = ["ssh", "telnet", "kubectl"];
 const keyOf = (r: LiveRow) => (r.kind === "web" ? `web:${r.liveKey ?? `${r.userId}:${r.siteId}`}` : r.sessionId);
@@ -474,7 +475,7 @@ function WatchWindow({ r, now, workspace, canAct, canInvite = canAct, moderating
                       <li key={k + e.type} className={fresh === k ? "fresh" : undefined}>
                         <span className="mono sv-ft">{fmt(e.at, zone, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}</span>
                         <span className={`rv-dot ${FEED_TONE[e.type] ?? "muted"}`} aria-hidden="true" />
-                        <span className={e.type === "command" ? "mono" : undefined}>{e.type === "command" ? `$ ${e.text}` : e.text}</span>
+                        <span className={e.type === "command" ? "mono" : undefined}>{e.type === "command" ? `$ ${e.text}` : e.text}{e.ran ? <small className="ran-tag" title={RAN_HINT}>as run</small> : null}</span>
                       </li>
                     );
                   })}

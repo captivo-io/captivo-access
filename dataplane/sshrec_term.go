@@ -257,7 +257,8 @@ func (a *altScreen) shown(text string) {
 type lineObserver struct {
 	start    time.Time
 	line     []rune
-	esc      int // inside an escape sequence: 1 after ESC, 2 inside CSI
+	esc      int    // inside an escape sequence: 1 after ESC, 2 inside CSI
+	last     string // the line as it was typed when Enter last came
 	maskNext bool
 	tail     []byte // the end of what the terminal last showed
 	alt      altScreen
@@ -292,6 +293,7 @@ func (o *lineObserver) typed(b []byte, now time.Time) []keyEvent {
 		case c == 0x1b:
 			o.esc = 1
 		case c == '\r' || c == '\n':
+			o.last = string(o.line)
 			if ev, ok := o.emit(now); ok {
 				out = append(out, ev)
 			}
@@ -331,5 +333,5 @@ func (o *lineObserver) emit(now time.Time) (keyEvent, bool) {
 	if strings.TrimSpace(text) == "" {
 		return keyEvent{}, false
 	}
-	return keyEvent{AtMs: now.Sub(o.start).Milliseconds(), Kind: "command", Text: text}, true
+	return keyEvent{AtMs: now.Sub(o.start).Milliseconds(), Kind: "command", Text: hideSecrets(text)}, true
 }

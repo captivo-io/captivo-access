@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"sync"
+	"time"
 
 	"github.com/kurtserdar/captivo-access/tunnel"
 )
@@ -23,6 +25,11 @@ type keyWriter struct {
 	tenantID string
 	key      string
 
+	mu    sync.Mutex // held, timer
+	held  []keyEvent
+	timer *time.Timer
+
+	sendMu            sync.Mutex // the rest; one write at a time, in order
 	seq               int
 	unsupportedLogged int
 	stopped           bool
@@ -32,7 +39,40 @@ func newKeyWriter(send func(tunnel.RecWriteRequest) (int, error), tenantID, key 
 	return &keyWriter{send: send, tenantID: tenantID, key: key}
 }
 
+// later keeps events for the next write, half a second from now at most: for those found on
+// the way of what the user sees, which must not wait for a write.
+func (w *keyWriter) later(events []keyEvent) {
+	if len(events) == 0 {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.held = append(w.held, events...)
+	if w.timer == nil {
+		w.timer = time.AfterFunc(500*time.Millisecond, w.flush)
+	}
+}
+
+// flush writes what later kept. To be called before the recording is reported complete.
+func (w *keyWriter) flush() {
+	if w != nil {
+		w.post(nil)
+	}
+}
+
 func (w *keyWriter) post(events []keyEvent) {
+	w.sendMu.Lock()
+	defer w.sendMu.Unlock()
+	w.mu.Lock()
+	if len(w.held) > 0 {
+		events = append(w.held, events...)
+		w.held = nil
+	}
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.mu.Unlock()
 	if len(events) == 0 || w.stopped || w.send == nil {
 		return
 	}

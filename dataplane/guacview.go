@@ -102,6 +102,9 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 				errc <- rerr
 				return
 			}
+			if captivoNotice(inst) {
+				continue
+			}
 			if werr := c.Write(ctx, websocket.MessageText, inst); werr != nil {
 				errc <- werr
 				return

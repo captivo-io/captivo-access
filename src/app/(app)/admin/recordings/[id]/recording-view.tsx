@@ -9,7 +9,7 @@ import { fmt, isoWithOffset, useZone } from "../../audit/audit-zone";
 import {
   clockOf, copyRecordingLink, downloadRecording, downloadable, fileNameFor, humanBytes, initials, protocolLabel, requestErasure, spanOf,
 } from "../rec-ui";
-import type { KeystrokeEvent } from "./keystroke-timeline";
+import { RAN_HINT, type KeystrokeEvent } from "./keystroke-timeline";
 import type { Marker, PlayerShell } from "./playback-bar";
 import { RecordingPlayer } from "./recording-player";
 import { GuacRecordingPlayer } from "./guac-recording-player";
@@ -224,7 +224,7 @@ export function RecordingView({ rec, user, siteName, workspace, retentionDays, t
                       <button type="button" className={`rv-ev ${i === current ? "cur" : i < current ? "past" : ""}`} onClick={() => seek(e)} disabled={empty}>
                         <span className="mono rv-t">{clockOf(e.atMs)}</span>
                         <span className={`rv-dot ${e.tone}`} aria-hidden="true" />
-                        <span className={e.command || e.tone === "text" ? "mono rv-x" : "rv-x"}>{e.command ? `$ ${e.text}` : e.text}</span>
+                        <span className={e.command || e.tone === "text" ? "mono rv-x" : "rv-x"}>{e.command ? `$ ${e.text}` : e.text}{e.ran ? <small className="ran-tag" title={RAN_HINT}>as run</small> : null}</span>
                       </button>
                     </li>
                   ))}

@@ -19,6 +19,11 @@
 # keystroke log, as it does for native SSH. The data plane removes the
 # instruction before the browser; guacamole-common-js would ignore it.
 #
+# The same way it tells the line the cursor is on when its first key comes and
+# when the application ends it after Enter (a captivo-line instruction), so
+# that a command from the history, a completion, a search or a paste is in the
+# keystroke log as it was run.
+#
 # SSH sessions tell the server the terminal is an xterm-256color, not "linux"
 # (upstream's default): 256 colours, and vim, less or top leave the shell's
 # screen as it was (the alternate screen), which also lets the data plane
@@ -44,14 +49,15 @@ RUN ln -s libssh2.so.1.0.1 /opt/guacamole/lib/libssh2.so.1 && ln -s libssh2.so.1
 WORKDIR /build
 RUN curl -fsSL "https://archive.apache.org/dist/guacamole/${GUAC_VERSION}/source/guacamole-server-${GUAC_VERSION}.tar.gz" | tar xz
 COPY guacd/osc-ignore-unknown.patch guacd/paste-like-a-terminal.patch guacd/alt-screen-notice.patch \
-     guacd/xterm-keys.patch guacd/ssh-xterm-default.patch \
-     guacd/osc_test.c guacd/paste_test.c guacd/altscreen_test.c guacd/xterm_keys_test.c ./
+     guacd/xterm-keys.patch guacd/ssh-xterm-default.patch guacd/command-line-notice.patch \
+     guacd/osc_test.c guacd/paste_test.c guacd/altscreen_test.c guacd/xterm_keys_test.c guacd/commandline_test.c ./
 RUN cd guacamole-server-${GUAC_VERSION} \
  && patch -p1 < ../osc-ignore-unknown.patch \
  && patch -p1 < ../paste-like-a-terminal.patch \
  && patch -p1 < ../alt-screen-notice.patch \
  && patch -p1 < ../xterm-keys.patch \
  && patch -p1 < ../ssh-xterm-default.patch \
+ && patch -p1 < ../command-line-notice.patch \
  && CPPFLAGS=-I/opt/guacamole/include LDFLAGS=-L/opt/guacamole/lib \
     ./configure --prefix=/opt/guacamole --without-rdp --without-vnc --with-ssh --without-telnet --without-websockets \
       --without-pulse --without-vorbis --disable-guacenc --disable-guaclog > /build/configure.log \
@@ -62,8 +68,8 @@ RUN cd guacamole-server-${GUAC_VERSION} \
  && make -C src/terminal -j"$(nproc)" >/dev/null \
  && make -C src/protocols/ssh -j"$(nproc)" >/dev/null
 # The patch must do what it says before the image exists (a font is needed
-# for the terminal to start; osc_test.c, paste_test.c, altscreen_test.c and
-# xterm_keys_test.c list what is checked).
+# for the terminal to start; osc_test.c, paste_test.c, altscreen_test.c,
+# xterm_keys_test.c and commandline_test.c list what is checked).
 RUN cd guacamole-server-${GUAC_VERSION} \
  && gcc -std=gnu99 -o /build/osc_test ../osc_test.c -I src/terminal -I src/common -I src/libguac -I . \
       $(pkg-config --cflags cairo pango pangocairo) \
@@ -77,6 +83,10 @@ RUN cd guacamole-server-${GUAC_VERSION} \
  && gcc -std=gnu99 -o /build/xterm_keys_test ../xterm_keys_test.c -I src/terminal -I src/common -I src/libguac -I . \
       $(pkg-config --cflags cairo pango pangocairo) \
       src/terminal/.libs/libguac-terminal.so src/libguac/.libs/libguac.so \
+ && gcc -std=gnu99 -o /build/commandline_test ../commandline_test.c -I src/terminal -I src/common -I src/libguac -I . \
+      $(pkg-config --cflags cairo pango pangocairo) \
+      src/terminal/.libs/libguac-terminal.so src/libguac/.libs/libguac.so \
+ && LD_LIBRARY_PATH=src/terminal/.libs:src/libguac/.libs /build/commandline_test \
  && LD_LIBRARY_PATH=src/terminal/.libs:src/libguac/.libs /build/xterm_keys_test \
  && LD_LIBRARY_PATH=src/terminal/.libs:src/libguac/.libs /build/osc_test \
  && LD_LIBRARY_PATH=src/terminal/.libs:src/libguac/.libs /build/altscreen_test \

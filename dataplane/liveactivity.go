@@ -28,6 +28,7 @@ type LiveEvent struct {
 	At   time.Time `json:"at"`
 	Type string    `json:"type"` // start | command | text | file | watch | control | message
 	Text string    `json:"text"`
+	Ran  bool      `json:"ran,omitempty"` // as the shell ran it, not as it was typed (ranline.go)
 }
 
 // LiveMessage is an admin's message to the user of a live session.
@@ -128,6 +129,7 @@ func (ls *liveSession) keyEvents(evs []keyEvent) {
 			typ = "command"
 		}
 		ls.act.addEvent(typ, text, now)
+		ls.act.events[len(ls.act.events)-1].Ran = e.Ran
 	}
 }
 

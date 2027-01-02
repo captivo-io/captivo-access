@@ -183,6 +183,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	// the SAME recording key, so the timeline links to the recording for seeking.
 	var keys *keyObserver
 	var kw *keyWriter
+	var ran *ranLine
 	if record && keystrokeLogging {
 		keys = newKeyObserver(conn.Protocol, time.Now())
 		// Keystrokes go to the same connector store as the video.
@@ -210,6 +211,11 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	if keys != nil {
 		typing.keys = newKeyObserver(conn.Protocol, keys.start)
 		typing.log = func(evs []keyEvent) { kw.post(evs); ls.keyEvents(evs) }
+		if keys.ssh {
+			ran = &ranLine{start: keys.start}
+			keys.onEnter = func(typed string, now time.Time) { ran.pressedEnter(typed, "", now) }
+			typing.keys.onEnter = func(typed string, now time.Time) { ran.pressedEnter(typed, byOf(typing.who), now) }
+		}
 	}
 	ls.setGuacTyping(typing)
 	hub.clearEnded(userID, siteID)
@@ -279,6 +285,13 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				typing.keys.setAlt(on)
 				if cmdg != nil {
 					cmdg.setAlt(on)
+				}
+				continue
+			}
+			if phase, before, after, ok := lineInstruction(inst); ok { // for the keystroke log only, as well
+				if evs := ran.notice(phase, before, after, time.Now()); len(evs) > 0 {
+					kw.later(evs)
+					ls.keyEvents(evs)
 				}
 				continue
 			}
@@ -354,8 +367,6 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 		audit.Enqueue(ev)
 	}
 	if keys != nil {
-		if evs := keys.flush(time.Now()); len(evs) > 0 {
-			kw.post(evs)
-		}
+		kw.post(keys.flush(time.Now()))
 	}
 }
