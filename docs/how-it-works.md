@@ -1481,7 +1481,8 @@ those. It applies to SSH, `kubectl exec`, Redis and MongoDB resources.
   list reads it from the terminal before Enter goes on (Enter waits up to 0.3
   seconds for the terminal to show it; in browser SSH guacd is asked, which takes
   a connector of 2.125.0 or newer), and lets it through when it cannot be read.
-  An allow list refuses such a line. `!!` and `!name` are not opened up. A
+  An allow list refuses such a line. What answers a password prompt (sudo) and is
+  not shown on the screen is not taken for a command. `!!` and `!name` are not opened up. A
   command sent whole (`ssh host cmd`, `kubectl exec -- cmd`) is checked whole.
 
 ## Database resources (your own client, every query logged)

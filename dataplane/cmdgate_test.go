@@ -252,3 +252,22 @@ func TestGatePasteMarksAndLinesPutAside(t *testing.T) {
 		t.Error("ESC a runs the line in zsh")
 	}
 }
+
+// Ctrl-S leaves the question on the screen and Ctrl-Z goes back to the shell: what is typed then
+// is a command nobody sees, not a password.
+func TestGateChecksACommandBehindAFrozenPasswordPrompt(t *testing.T) {
+	for _, keys := range [][]string{{"\x13", "\x1a", "rm x"}, {"\x1a", "rm x"}, {"rm x", "\x13"}, {"\x1c", "rm x"}} {
+		g, now := newCmdGate(allow("sudo", "ls")), time.Now()
+		g.now = func() time.Time { return now }
+		g.shown([]byte("\x1b[?2004h$ "))
+		typeKeys(g, "sudo ls\r")
+		g.shown([]byte("sudo ls\r\n\x1b[?2004l\r[sudo] password for ada: "))
+		for _, k := range keys {
+			typeKeys(g, k)
+			now = now.Add(time.Second)
+		}
+		if _, refused := typeKeys(g, "\r"); len(refused) != 1 {
+			t.Errorf("%q: let through", keys)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -38,8 +39,11 @@ type guacTerm struct {
 	ctrl, alt, meta, shift bool // as guacd has them
 
 	keyAt   time.Time   // when a key last went on
-	shell   ranLine     // the prompt of the line being typed
-	answer  chan string // guacd's answers to ksAskLine: the command on the line
+	shell   ranLine     // the prompt of the line being typed; its mu holds the next three too
+	asks    string      // that prompt, when it asks for a password and is this line's
+	began   time.Time   // when it was told of: the line's first key
+	old     bool        // a line was dropped (Ctrl-C): a question still on the screen may be over
+	answer  chan string // guacd's answers to ksAskLine: the line as it is shown
 	unheard int         // questions in a row guacd did not answer: it is an older one
 }
 
@@ -193,12 +197,26 @@ func (k *guacTerm) line(phase, before, after string) {
 	switch phase {
 	case "p":
 		k.shell.prompted(before+after, len(before))
+		k.asks = ""
+		if !passwordPromptTail.MatchString(before) {
+			k.old = false
+		} else if !k.old {
+			k.asks, k.began = strings.TrimRight(before+after, " "), time.Now()
+		}
 	case "q":
 		select {
-		case k.answer <- k.shell.command(before + after):
+		case k.answer <- before + after:
 		default:
 		}
 	}
+}
+
+// ended: the line is over, and its prompt is not the next line's.
+func (k *guacTerm) ended(dropped bool) {
+	k.shell.mu.Lock()
+	defer k.shell.mu.Unlock()
+	k.old = k.old || dropped
+	k.asks = ""
 }
 
 // runs: this key-down makes the shell run its line.
@@ -235,14 +253,17 @@ func (k *guacCmdGate) parts(raw []byte) [][]byte {
 }
 
 // look asks guacd, before an Enter goes on, for the line the terminal shows, where a deny list
-// needs it. Not with k.mu held: the answer comes with what guacd sends.
+// needs it, and whether it answers a question for a password. Not with k.mu held: the answer comes with what guacd sends.
 func (k *guacCmdGate) look(part []byte, write func([]byte) error) {
 	insts, err := splitInstructions(part)
 	if err != nil || len(insts) == 0 {
 		return
 	}
 	k.mu.Lock()
-	ask := k.runs(insts[0]) && !k.alt && k.unheard < 2 && k.g.needsLook()
+	k.shell.mu.Lock()
+	asks, began := k.asks, k.began
+	k.shell.mu.Unlock()
+	ask := k.runs(insts[0]) && !k.alt && k.unheard < 2 && (asks != "" || k.g.needsLook())
 	wait := askAfter - time.Since(k.keyAt)
 	k.mu.Unlock()
 	if !ask {
@@ -260,7 +281,12 @@ func (k *guacCmdGate) look(part []byte, write func([]byte) error) {
 	select {
 	case line := <-k.answer:
 		k.mu.Lock()
-		k.g.onScreen, k.unheard = line, 0
+		k.shell.mu.Lock()
+		k.g.onScreen = k.shell.command(line)
+		k.shell.mu.Unlock()
+		// As in a native session (answersSecret): nothing of it was shown, though there was time to.
+		k.g.hidden = asks != "" && time.Since(began) >= humanLine && strings.TrimRight(line, "* ") == asks
+		k.unheard = 0
 		k.mu.Unlock()
 	case <-time.After(askMost):
 		k.mu.Lock()
@@ -337,6 +363,9 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 		}
 		_, refused := k.g.filter(b)
 		k.keyAt = time.Now()
+		if c := b[len(b)-1]; c == '\r' || c == '\n' || c == 0x0f || c == 0x03 {
+			k.ended(c == 0x03 || len(refused) > 0)
+		}
 		if len(refused) == 0 {
 			out.Write(in.raw)
 			continue
