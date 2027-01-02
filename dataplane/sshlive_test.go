@@ -242,7 +242,7 @@ func TestRecordedSSHCanBeWatchedAndTellsTheUser(t *testing.T) {
 }
 
 func TestRecordedSSHCanBeTakenOver(t *testing.T) {
-	r := recordedJumpRig(t, sshTarget{Record: true, Keystrokes: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD"})
+	r := recordedJumpRig(t, sshTarget{Record: true, Keystrokes: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD", Commands: deny("rm")})
 	c, _, err := r.innerClient(t)
 	if err != nil {
 		t.Fatal(err)
@@ -322,10 +322,20 @@ func TestRecordedSSHCanBeTakenOver(t *testing.T) {
 	if err := r.hub.SetControl(ls.id, "admin2"); err == nil {
 		t.Fatal("a second admin took control")
 	}
+	// The command list is the resource's: it holds for the admin too, also for a line the user ends.
+	send("rm -rf /a\r")
+	waitFor(t, func() bool { return strings.Contains(shown(), "Command refused (rm is on the deny list)") })
+	send("rm -rf /b")
+	time.Sleep(100 * time.Millisecond)
 
 	// The viewer leaving gives control back.
 	_ = ws.Close(websocket.StatusNormalClosure, "")
 	waitFor(t, func() bool { return strings.Contains(shown(), "Control of this session is back with you.") })
+	_, _ = io.WriteString(in, "\r")
+	waitFor(t, func() bool { return strings.Count(shown(), "Command refused (rm is on the deny list)") > 1 })
+	if strings.Contains(shown(), "out of rm") {
+		t.Fatalf("a refused line ran: %q", shown())
+	}
 	before := strings.Count(shown(), "out of ls")
 	_, _ = io.WriteString(in, "ls\r")
 	waitFor(t, func() bool { return strings.Count(shown(), "out of ls") > before })
@@ -336,7 +346,7 @@ func TestRecordedSSHCanBeTakenOver(t *testing.T) {
 	waitFor(t, func() bool { return strings.Contains(r.conn.stream(t), "Session ended") })
 	waitFor(t, func() bool { return strings.Contains(r.conn.keys(), `"by":"admin"`) })
 	keys := r.conn.keys()
-	if strings.Count(keys, `"text":"ls"`) != 2 || strings.Count(keys, `"by":"admin"`) != 1 {
+	if strings.Count(keys, `"text":"ls"`) != 2 || strings.Count(keys, `"by":"admin"`) != 2 {
 		t.Errorf("the admin's command and the user's are not told apart: %s", keys)
 	}
 }

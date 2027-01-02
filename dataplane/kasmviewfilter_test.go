@@ -197,4 +197,9 @@ func TestKasmViewRelay(t *testing.T) {
 	if n := hub.List()[0].ViewerCount; n != 1 {
 		t.Errorf("viewers = %d", n)
 	}
+	if err := hub.SetControl("s1", "admin1"); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.CloseNow()
+	waitFor(t, func() bool { return hub.List()[0].ControlOwner == "" }) // leaving gives control back
 }
