@@ -4,6 +4,7 @@ import { requireDataplaneSecret, resolveTenantBySite, resolveTenantByHostname } 
 import { withTenant } from "@/lib/tenant/scope";
 import { multiTenantEnabled } from "@/lib/tenant/enabled";
 import { noteSessionsClosed } from "@/lib/vault/rotation-pass";
+import { openings, tellUnusual } from "@/lib/access/unusual-tell";
 import { deliverTicketNotes, queueSessionNotes } from "@/lib/ticketing/notes";
 
 // Resources whose session just ended: password rotation may be due (lib/vault/rotation-pass.ts).
@@ -23,6 +24,11 @@ async function noteTickets(events: AuditInput[]): Promise<boolean> {
 
 function sendTicketNotes(tenantId: string | null): void {
   void deliverTicketNotes(tenantId).catch((e) => console.error("ticketing: sending notes failed", e));
+}
+
+/** Not awaited: the log never waits for a look at somebody's habits. */
+function lookForUnusual(tenantId: string | null, events: AuditInput[]): void {
+  if (openings(events).length) void tellUnusual(tenantId, events);
 }
 
 // The hosted data-plane is shared across ALL tenants, so a single batch can
@@ -96,6 +102,7 @@ async function handler(req: NextRequest) {
     const stored = await appendOrSplit(events.map((e, i) => ({ i, e })), appendAuditEvents, failed, until);
     await noteClosed(stored);
     if (await noteTickets(stored)) sendTicketNotes(null);
+    lookForUnusual(null, stored);
     return NextResponse.json({ inserted: stored.length, failed });
   }
 
@@ -124,6 +131,7 @@ async function handler(req: NextRequest) {
     const stored = await appendOrSplit(group, (evs) => withTenant(tid, () => appendAuditEvents(evs)), failed, until);
     inserted += stored.length;
     if (!stored.length) continue;
+    lookForUnusual(tid, stored);
     // In a scope of its own: a statement that fails in a transaction undoes all
     // of it, and these notes must not undo the log.
     try {

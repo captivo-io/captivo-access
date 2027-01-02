@@ -3,6 +3,7 @@ const LABELS: Record<string, string> = {
   "grant.update": "Grant updated",
   "grant.approve": "Grant approved",
   "grant.first_approval": "First of two approvals given",
+  "access.unusual": "Unusual access noticed",
   "grant.deny": "Grant denied",
   "grant.revoke": "Grant revoked",
   "session.terminate": "Session terminated",

@@ -51,6 +51,20 @@ export function approvalRequestEmail(input: {
 }
 
 /** Access that waits for one more yes (or for both, when an admin gave themselves access). */
+export function unusualAccessEmail(input: { person: string; email: string; site: string; ip: string | null; when: string; why: string[]; consoleUrl: string }): { subject: string; html: string; text: string } {
+  const subject = `Unusual access: ${input.person} on ${input.site}`;
+  const { html, text } = renderEmail({
+    heading: "Unusual access",
+    bodyLines: [
+      `${escapeHtml(input.person)} (${escapeHtml(input.email)}) connected to ${escapeHtml(input.site)}${input.ip ? ` from ${escapeHtml(input.ip)}` : ""}, ${escapeHtml(input.when)}.`,
+      ...input.why.map(escapeHtml),
+      "Access went on as usual. If you did not expect this, ask the person. You can end the session under Live sessions.",
+    ],
+    button: input.consoleUrl ? { label: "Open live sessions", url: `${input.consoleUrl}/admin/live` } : undefined,
+  });
+  return { subject, html, text };
+}
+
 export function secondApprovalEmail(input: { person: string; email: string; siteName: string; by: string | null; consoleUrl: string }): { subject: string; html: string; text: string } {
   const subject = `${input.by ? "One more approval needed" : "Two approvals needed"}: ${input.siteName}`;
   const { html, text } = renderEmail({

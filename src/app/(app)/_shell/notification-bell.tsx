@@ -6,7 +6,7 @@ import Link from "next/link";
 type Item = { id: string; type: string; siteName: string; detail: string | null; when: string };
 type Req = { id: string; who: string; siteName: string; when: string };
 
-const TITLE: Record<string, string> = { site_down: "Resource down", site_recovered: "Resource recovered", rotation_failed: "Password rotation failed", rotation_ok: "Password rotated", out_of_sync: "Password changed outside Captivo", review_open: "Access review open", review_due: "Access review due", review_closed: "Access review closed", ticket_ended: "Ticket closed access", ticket_approved: "Ticket approved access", credential_checkout: "Password checked out", checkout_not_rotated: "Checked-out password not changed", directory_ambiguous: "User found in several directories" };
+const TITLE: Record<string, string> = { site_down: "Resource down", site_recovered: "Resource recovered", rotation_failed: "Password rotation failed", rotation_ok: "Password rotated", out_of_sync: "Password changed outside Captivo", review_open: "Access review open", review_due: "Access review due", review_closed: "Access review closed", unusual_access: "Unusual access", ticket_ended: "Ticket closed access", ticket_approved: "Ticket approved access", credential_checkout: "Password checked out", checkout_not_rotated: "Checked-out password not changed", directory_ambiguous: "User found in several directories" };
 
 export function NotificationBell({ badge, open, onToggle }: { badge: number; open: boolean; onToggle: () => void }) {
   const router = useRouter();
@@ -99,7 +99,7 @@ export function NotificationBell({ badge, open, onToggle }: { badge: number; ope
                 <div key={n.id} className="tn-notif-item">
                   <div className="tn-notif-body">
                     <div className="tn-notif-title">
-                      <span className={n.type === "site_down" || n.type === "rotation_failed" || n.type === "out_of_sync" || n.type === "ticket_ended" || n.type === "checkout_not_rotated" ? "down" : n.type === "site_recovered" || n.type === "rotation_ok" ? "up" : undefined}>{TITLE[n.type] ?? n.type}</span> — {n.siteName}
+                      <span className={n.type === "site_down" || n.type === "rotation_failed" || n.type === "out_of_sync" || n.type === "ticket_ended" || n.type === "unusual_access" || n.type === "checkout_not_rotated" ? "down" : n.type === "site_recovered" || n.type === "rotation_ok" ? "up" : undefined}>{TITLE[n.type] ?? n.type}</span> — {n.siteName}
                     </div>
                     {n.detail && <div className="tn-notif-detail">{n.detail}</div>}
                     <div className="tn-notif-when">{n.when}</div>
