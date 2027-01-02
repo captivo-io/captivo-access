@@ -19,7 +19,7 @@ export function webhookShape(format: string | null | undefined, url: string): "j
 }
 
 export interface WebhookEvent {
-  event: "site_down" | "site_recovered" | "access_request" | "moderation_request" | "test";
+  event: "site_down" | "site_recovered" | "access_request" | "moderation_request" | "unusual_access" | "test";
   title: string;
   /** One sentence, the `text` of the JSON. */
   text: string;
@@ -109,6 +109,17 @@ export function secondApprovalEvent(o: { person: string; email: string; site: st
     data: { person: o.person, email: o.email, site: o.site, approvedBy: o.by ?? undefined, url },
     lines: [["Person", `${o.person} (${o.email})`], ["Resource", o.site], ["Approved by", o.by]],
     link: { label: "Review in the console", url },
+  };
+}
+
+export function unusualEvent(o: { person: string; email: string; site: string; ip: string | null; when: string; why: string[]; consoleUrl: string }): WebhookEvent {
+  const url = `${o.consoleUrl}/admin/live`;
+  return {
+    event: "unusual_access", title: "Unusual access",
+    text: `${o.person} (${o.email}) connected to ${o.site}${o.ip ? ` from ${o.ip}` : ""}. ${o.why.join(" ")}`,
+    data: { person: o.person, email: o.email, site: o.site, ip: o.ip ?? undefined, url },
+    lines: [["Person", `${o.person} (${o.email})`], ["Resource", o.site], ["Address", o.ip], ["Time", o.when], ["Why", o.why.join(" ")]],
+    link: { label: "Open live sessions", url },
   };
 }
 

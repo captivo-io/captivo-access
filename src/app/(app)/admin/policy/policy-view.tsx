@@ -43,6 +43,7 @@ export interface PolicyValues {
   notifyAccessRequests: boolean;
   notifyAccessDecisions: boolean;
   notifyAccessEnding: boolean;
+  notifyUnusualAccess: boolean;
   guac: GuacFields;
 }
 type FlatKey = Exclude<keyof PolicyValues, "guac">;
@@ -60,7 +61,7 @@ const SECTION_OF: Record<FlatKey | "guac" | "anchorTsaAuth", SectionId> = {
   isolatedFileTransferDefault: "recording", webAppFileTransferDefault: "recording", keystrokeLoggingMode: "recording",
   displayTimezone: "recording", recordingRetentionDays: "recording",
   auditRetentionDays: "audit", externalAnchorEnabled: "audit", anchorTsaUrl: "audit", anchorTsaAuth: "audit",
-  notificationWebhookUrl: "notifications", notificationWebhookFormat: "notifications", webhookAccessRequests: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications", notifyAccessEnding: "notifications",
+  notificationWebhookUrl: "notifications", notificationWebhookFormat: "notifications", webhookAccessRequests: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications", notifyAccessEnding: "notifications", notifyUnusualAccess: "notifications",
 };
 const SECTIONS: { id: SectionId; title: string; sub: string; icon: string }[] = [
   { id: "session", title: "Session controls", sub: "Applied to console and vendor sessions.", icon: "clock" },
@@ -404,6 +405,9 @@ export function PolicyView({ workspace, initial, fromEnv, hasTsaAuth, canRequire
             </Row>
           );
         })}
+        <Row {...rowProps("notifyUnusualAccess")} label="Tell admins about unusual access" desc="When somebody connects from a network, or at an hour, that is not in their own access records of the last 90 days. By email, in the bell, on phones and in the audit log, and to the webhook where access requests go there too. The connection is not stopped. New people are left out until there is enough to compare with.">
+          <Switch on={v.notifyUnusualAccess} onChange={(x) => set("notifyUnusualAccess", x)} label="Tell admins about unusual access" />
+        </Row>
       </Section>
 
       {dirty && (

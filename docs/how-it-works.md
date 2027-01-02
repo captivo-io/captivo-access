@@ -1707,6 +1707,12 @@ single program, installed as a Windows service or a systemd unit.
 
 ## Moderated sessions (four eyes)
 
+Unusual access (*Policy → Notifications*, off by default) compares every connection in
+the access log with the same person's connections of the last 90 days and tells the
+admins once of a network (/16, /32 for IPv6) or an hour (within two) that is not
+among them. It runs after the log is written and never stops or delays a connection
+(`src/lib/access/unusual.ts`).
+
 A resource can require a moderator: nobody works on it alone. A session starts
 only when a moderator joins it, and the user's keyboard and mouse work only
 while that moderator watches.
