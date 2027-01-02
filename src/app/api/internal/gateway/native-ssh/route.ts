@@ -56,6 +56,7 @@ async function handler(req: NextRequest) {
       ...(t.secret !== undefined ? { secret: t.secret } : {}),
       sshHostKey: t.sshHostKey ?? "",
       keyId: t.keyId ?? "",
+      ...(t.vaultName ? { vaultName: t.vaultName } : {}),
       ...(t.elevate ? { elevate: t.elevate } : {}),
     } : {}),
     ...(moderation ? { moderation } : {}),

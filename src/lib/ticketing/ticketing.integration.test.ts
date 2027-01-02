@@ -189,6 +189,19 @@ describe.skipIf(!OWNER_URL)("ticketing", () => {
     expect(bell.map((b) => b.type)).toEqual(expect.arrayContaining(["ticket_ended", "ticket_approved"]));
   });
 
+  it("does not open a request by its ticket where two people have to approve", async () => {
+    await owner.$executeRawUnsafe(`UPDATE "AccessGrant" SET status = 'REVOKED' WHERE "tenantId" = $1`, tA.id);
+    await owner.$executeRawUnsafe(`UPDATE "Site" SET "twoApprovals" = true WHERE id = $1`, site.itsm);
+    tickets.set("CHG0000005", { state: "Scheduled", approval: "approved", assignee: email(u.v2) });
+    const g = await gateFor([site.itsm], "CHG0000005", u.v2);
+    if (!g.ok) throw new Error("gate");
+    const r = await withTenant(tA.id, () => grants.createAccessRequest({ userId: u.v2, siteId: site.itsm, startsAt: null, endsAt: null, note: "x", schedule: null, ticket: g.ticket }));
+    if (!r.ok) throw new Error("request");
+    expect(await recheck.runTicketPass(tA.id)).toMatchObject({ approved: 0, failed: 0 });
+    expect((await grant(r.id)).approvedAt).toBeNull();
+    await owner.$executeRawUnsafe(`UPDATE "Site" SET "twoApprovals" = false WHERE id = $1`, site.itsm);
+  });
+
   it("leaves everything as it is when the ticket system doesn't answer", async () => {
     await owner.$executeRawUnsafe(`UPDATE "TicketSystem" SET "baseUrl" = 'http://127.0.0.1:1' WHERE "tenantId" = $1`, tA.id);
     const pass = await recheck.runTicketPass(tA.id);

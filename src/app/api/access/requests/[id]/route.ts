@@ -10,12 +10,14 @@ export const DELETE = withTenantRoute(async (_req: Request, { params }: { params
 
   const grant = await db.accessGrant.findUnique({
     where: { id },
-    select: { userId: true, requiresApproval: true, approvedAt: true, status: true },
+    select: { userId: true, createdById: true, requiresApproval: true, approvedAt: true, status: true },
   });
   if (!grant || grant.userId !== user.id) return NextResponse.json({ error: "not_found" }, { status: 404 });
 
   // Only a still-pending request (awaiting approval) can be withdrawn.
   const isPending = grant.requiresApproval && !grant.approvedAt && grant.status === "ACTIVE";
+  // Access an admin gave, waiting for its second approval, is not theirs to withdraw.
+  if (grant.createdById && grant.createdById !== user.id) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (!isPending) return NextResponse.json({ error: "not_pending" }, { status: 409 });
 
   // Atomically delete only if still pending: if it was approved between the

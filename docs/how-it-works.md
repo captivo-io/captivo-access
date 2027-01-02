@@ -656,7 +656,8 @@ A machine can ask for access the way a person does, and get it for a few minutes
     one). The minutes are held to the token's limit. The answer is `pending` (a person
     approves it: they get it by mail and on their phone, with Approve and Deny),
     or `approved` (the ticket was approved in your ticket system, or the token approves
-    its own requests; the audit log records `grant.auto_approved`).
+    its own requests; the audit log records `grant.auto_approved`). On a resource
+    that needs two approvals it is always `pending`: two people approve it.
   - `GET /api/agent/v1/access/<id>`: `pending`, `active`, `denied`, `revoked`,
     `expired`, and the reason when there is one.
 - **Connecting.** `POST /api/agent/v1/connect/<siteId>` once the access is active

@@ -82,7 +82,7 @@ export function ConsoleHome({ data }: { data: ConsoleData }) {
                 <div key={p.id} className="cx-req">
                   <div className="cx-req-t"><b>{p.userLabel}</b> → {p.siteName}</div>
                   {p.detail && <div className="cx-req-d">{p.detail}</div>}
-                  <DecisionButtons grantId={p.id} />
+                  <DecisionButtons grantId={p.id} two={p.two} />
                 </div>
               ))}
             </div>

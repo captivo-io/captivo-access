@@ -1,4 +1,5 @@
 import { decideGrant } from "@/lib/access/grants";
+import { askSecondApproval } from "@/lib/access/second-approval";
 import { normalizeDenyReason } from "@/lib/access/deny-reason";
 import { db } from "@/lib/db";
 import { sendMail } from "@/lib/email/mailer";
@@ -11,7 +12,13 @@ import { refusalText, snapshot, verdict, type TicketKind } from "@/lib/ticketing
 import { workspaceView } from "@/lib/mobile/views";
 import { afterCommit } from "@/lib/tenant/context";
 
-export type DecisionOutcome = "ok" | "not_pending" | { ticket: string };
+export type DecisionOutcome = "ok" | "first" | "second_person" | "own_request" | "not_pending" | { ticket: string };
+
+/** What the routes answer when a decision did not go through. */
+export const DECISION_REFUSED: Record<"second_person" | "own_request", string> = {
+  second_person: "You approved this already. This resource needs a second person to approve it too.",
+  own_request: "This resource needs two other people to approve: nobody approves their own access.",
+};
 
 /**
  * A request whose ticket could not be checked when it was made is checked
@@ -55,8 +62,21 @@ export async function applyGrantDecision(input: {
   const { actor, grantId: id, decision } = input;
   const check = decision === "approve" ? await recheckTicketBeforeApproval(id) : { refused: null, unchecked: false };
   if (check.refused) return { ticket: check.refused };
-  const count = await decideGrant(id, decision, actor.id, normalizeDenyReason(input.reason));
-  if (count === 0) return "not_pending";
+  const result = await decideGrant(id, decision, actor.id, normalizeDenyReason(input.reason));
+  if (result === "first") {
+    const g = await db.accessGrant.findUnique({ where: { id }, select: { userId: true, user: { select: { name: true, email: true } }, site: { select: { name: true } } } });
+    await recordAdminAction({
+      actor, action: "grant.first_approval", targetType: "grant", targetId: id,
+      summary: `Gave the first of two approvals to access request ${id}${g ? ` (${g.user.name ?? g.user.email}, ${g.site.name})` : ""}${input.via === "app" ? " (Captivo Admin app)" : ""}${check.unchecked ? "; its ticket could not be checked" : ""}`,
+      clientIp: input.clientIp,
+    });
+    if (g) {
+      const me = await db.user.findUnique({ where: { id: actor.id }, select: { name: true } });
+      await askSecondApproval({ grantId: id, person: g.user.name ?? g.user.email, email: g.user.email, userId: g.userId, siteName: g.site.name, by: { id: actor.id, name: me?.name ?? actor.email, email: actor.email } });
+    }
+    return "first";
+  }
+  if (result !== "ok") return result;
 
   await recordAdminAction({
     actor,

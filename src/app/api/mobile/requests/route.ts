@@ -1,11 +1,11 @@
-import { listPendingGrants } from "@/lib/access/grants";
+import { listPendingGrants, twoApprovalState } from "@/lib/access/grants";
 import { db } from "@/lib/db";
 import { mobileJson, mobileRoute } from "@/lib/mobile/route";
 
 export const dynamic = "force-dynamic";
 
 /** Pending access requests, oldest first -- the same list the console shows. */
-export const GET = mobileRoute("read_console", async () => {
+export const GET = mobileRoute("read_console", async (_req, { user }) => {
   const pending = await listPendingGrants();
   const ids = pending.map((g) => g.id);
   // listPendingGrants selects for the console's table; the app also shows the
@@ -20,6 +20,8 @@ export const GET = mobileRoute("read_console", async () => {
       startsAt: g.startsAt?.toISOString() ?? null,
       endsAt: g.endsAt?.toISOString() ?? null,
       note: g.note,
+      // Two approvals: who gave the first, and whether this person may give one.
+      approvals: twoApprovalState(g, user.id),
       scheduled: !!g.schedule,
       vendor: { name: g.user.name, email: g.user.email, company: companies.get(g.id) ?? null },
       site: { name: g.site.name, hostname: g.site.hostname },

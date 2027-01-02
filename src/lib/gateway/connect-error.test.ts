@@ -9,6 +9,13 @@ describe("sessionFailure", () => {
     expect(f.detail).toBe("Authentication failure (invalid credentials?)");
   });
 
+  it("names the customer's own vault when the password came from there", () => {
+    const f = sessionFailure({ code: 0x0301, message: "Aborted. See logs." }, "CyberArk");
+    expect(f.hint).toContain("The password came from CyberArk");
+    expect(f.hint).not.toContain("saved for this resource");
+    expect(sessionFailure({ code: 0x0203 }, "CyberArk").title).toBe("The computer could not be reached");
+  });
+
   it("says the target could not be reached for upstream errors", () => {
     for (const code of [0x0203, 0x0207, 0x0208]) expect(sessionFailure({ code }).title).toBe("The computer could not be reached");
   });

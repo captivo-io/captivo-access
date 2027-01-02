@@ -63,7 +63,7 @@ async function DashboardPageImpl() {
     );
   }
 
-  const data = await getConsoleData();
+  const data = await getConsoleData(user.id);
   return (
     <main>
       {head(true)}

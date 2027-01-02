@@ -1,4 +1,4 @@
-import { applyGrantDecision } from "@/lib/access/decision";
+import { applyGrantDecision, DECISION_REFUSED } from "@/lib/access/decision";
 import { mobileJson, mobileRoute } from "@/lib/mobile/route";
 import { clientIp } from "@/lib/request-ip";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
@@ -19,6 +19,7 @@ export const POST = mobileRoute("approve_grants", async (req, { user }, ctx: { p
     via: "app",
   });
   if (outcome === "not_pending") return mobileJson({ error: "not_pending" }, 409);
+  if (outcome === "second_person" || outcome === "own_request") return mobileJson({ error: outcome, message: DECISION_REFUSED[outcome] }, 409);
   if (typeof outcome === "object") return mobileJson({ error: "ticket_refused", message: outcome.ticket }, 409);
-  return mobileJson({ ok: true });
+  return mobileJson({ ok: true, ...(outcome === "first" ? { waiting: true } : {}) });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });

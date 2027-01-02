@@ -694,3 +694,16 @@ func TestRecordedSSHJudgesAFileTransferAfterARefusedStart(t *testing.T) {
 	waitFor(t, func() bool { return len(r.hub.List()) == 0 })
 
 }
+
+func TestRefusedTextNamesTheVault(t *testing.T) {
+	saved := "the server refused the saved account; an admin can enter its password or key again"
+	if got := refusedText(saved, ""); got != saved {
+		t.Fatal(got)
+	}
+	if got := refusedText(saved, "CyberArk"); !strings.Contains(got, "came from CyberArk") || strings.Contains(got, "enter its password") {
+		t.Fatal(got)
+	}
+	if got := refusedText("the server can't be reached from its connector", "CyberArk"); strings.Contains(got, "CyberArk") {
+		t.Fatal(got)
+	}
+}

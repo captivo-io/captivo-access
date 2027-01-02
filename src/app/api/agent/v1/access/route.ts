@@ -37,7 +37,7 @@ export const POST = withTenantRoute(withAgent(async (req, agent) => {
   const endsAt = new Date(now.getTime() + minutes * 60_000);
   const capErr = grantCapError(startsAt, endsAt, now, await resolvedMaxGrantDays());
   if (capErr) return NextResponse.json({ error: capErr }, { status: 400 });
-  const site = await db.site.findUnique({ where: { id: siteId }, select: { id: true, name: true, ticketMode: true } });
+  const site = await db.site.findUnique({ where: { id: siteId }, select: { id: true, name: true, ticketMode: true, twoApprovals: true } });
   if (!site) return NextResponse.json({ error: "site_not_found" }, { status: 404 });
 
   // One at a time: a request already waiting, or access already running, is answered, not duplicated.
@@ -49,20 +49,22 @@ export const POST = withTenantRoute(withAgent(async (req, agent) => {
   if (!gate.ok) return NextResponse.json({ error: gate.error, message: gate.message }, { status: gate.status });
   if (gate.startsAt && gate.endsAt && gate.startsAt >= gate.endsAt) return NextResponse.json({ error: "ticket_window_over" }, { status: 400 });
 
+  // Two approvals are two people: neither a ticket nor the token stands in for them.
+  const byTicket = gate.approvedByTicket && !site.twoApprovals;
   const result = await createAccessRequest({
     userId: agent.user.id, siteId, startsAt: gate.startsAt, endsAt: gate.endsAt,
-    note: `Agent "${agent.token.name}": ${reason}`.slice(0, 500), schedule: null, ticket: gate.ticket, approvedByTicket: gate.approvedByTicket,
+    note: `Agent "${agent.token.name}": ${reason}`.slice(0, 500), schedule: null, ticket: gate.ticket, approvedByTicket: byTicket,
   });
   if (!result.ok) return NextResponse.json({ error: result.reason }, { status: 409 });
   const ip = clientIp(req.headers) ?? null;
   const window = { startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null };
 
-  if (gate.approvedByTicket && gate.ticket) {
+  if (byTicket && gate.ticket) {
     await ticketApprovalAudit(result.id, gate.ticket.ticketRef, gate.system, `${agent.user.name} → ${site.name}`);
     return NextResponse.json({ id: result.id, status: "approved", via: "ticket", ...window }, { status: 201 });
   }
   // A ticket nobody could check needs a person (lib/ticketing/system.ts).
-  if (agent.token.autoApprove && !gate.unverified) {
+  if (agent.token.autoApprove && !gate.unverified && !site.twoApprovals) {
     // Approved by the token's own terms: only this resource, only up to its limit. Recorded as such.
     await db.accessGrant.update({ where: { id: result.id }, data: { approvedAt: new Date() } });
     await recordAdminAction({

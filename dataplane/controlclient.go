@@ -306,6 +306,8 @@ type sshTarget struct {
 	Moderation moderationRef
 	// The resource's command list (cmdfilter.go); nil: none.
 	Commands *CommandPolicy
+	// The customer's own vault the password is fetched from; "" when Captivo keeps it.
+	VaultName string
 }
 
 // NativeSshTarget is NativeRdpTarget for the SSH jump host (sshjump.go): the
@@ -331,6 +333,7 @@ func (c *ControlClient) NativeSshTarget(userID, siteID string) (sshTarget, error
 		Tunnel        bool             `json:"tunnel"`
 		Moderation    moderationRef    `json:"moderation"`
 		Commands      *CommandPolicy   `json:"commands"`
+		VaultName     string           `json:"vaultName"`
 	}
 	if err := c.post("/api/internal/gateway/native-ssh", map[string]string{"userId": userID, "siteId": siteID}, &out); err != nil {
 		return sshTarget{}, err
@@ -340,7 +343,7 @@ func (c *ControlClient) NativeSshTarget(userID, siteID string) (sshTarget, error
 		rdpTarget: rdpTarget{Host: out.TargetHost, Port: strconv.Itoa(out.TargetPort), ConnectorID: out.ConnectorID, TenantID: out.TenantID, SiteName: out.SiteName, Candidates: candidatesOr(out.Connectors, out.ConnectorID)},
 		Record:    out.Record, Keystrokes: out.Keystrokes, FileTransfer: out.FileTransfer,
 		Username: out.Username, SecretKind: out.SecretKind, Secret: out.Secret, PinnedHostKey: out.PinnedHostKey, KeyID: out.KeyID, Elevate: out.Elevate,
-		Tunnel: out.Tunnel, Moderation: out.Moderation, Commands: out.Commands,
+		Tunnel: out.Tunnel, Moderation: out.Moderation, Commands: out.Commands, VaultName: out.VaultName,
 	}, nil
 }
 

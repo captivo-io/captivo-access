@@ -15,6 +15,7 @@ import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { gateTicket } from "@/lib/ticketing/system";
 import { validCheckoutMinutes } from "@/lib/vault/checkout-limits";
 import { workspaceView } from "@/lib/mobile/views";
+import { askSecondApproval } from "@/lib/access/second-approval";
 
 const MAX_SITES = 50;
 
@@ -102,7 +103,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
 
   const [user, sites] = await Promise.all([
     db.user.findUnique({ where: { id: userId }, select: { id: true, email: true, name: true } }),
-    db.site.findMany({ where: { id: { in: siteIds } }, select: { id: true, name: true, ticketMode: true } }),
+    db.site.findMany({ where: { id: { in: siteIds } }, select: { id: true, name: true, ticketMode: true, twoApprovals: true } }),
   ]);
   if (!user) {
     return NextResponse.json({ error: "invalid_user" }, { status: 400 });
@@ -140,6 +141,11 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     .map((g) => g.siteId))];
   if (covered.length) return NextResponse.json({ error: "already_covered", siteIds: covered }, { status: 409 });
 
+  // Two approvals: this grant would wait beside the person's own request for the same resource.
+  const two = new Set(sites.filter((s) => s.twoApprovals).map((s) => s.id));
+  const asked = two.size ? await db.accessGrant.findMany({ where: { userId, siteId: { in: [...two] }, status: "ACTIVE", requiresApproval: true, approvedAt: null }, select: { siteId: true } }) : [];
+  if (asked.length) return NextResponse.json({ error: "already_waiting", siteIds: [...new Set(asked.map((g) => g.siteId))] }, { status: 409 });
+
   const ids: string[] = [];
   for (const siteId of siteIds) {
     const { id } = await createGrant({
@@ -153,18 +159,22 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
       ticket: gate.ticket,
       passwordCheckout,
       checkoutMinutes,
+      twoApprovals: two.has(siteId),
     });
     ids.push(id);
     await recordAdminAction({
       actor: { id: admin.id, email: admin.email },
       action: "grant.create",
       targetType: "grant", targetId: id,
-      summary: `Created access grant ${id}${gate.ticket ? ` for ticket ${gate.ticket.ticketRef}${gate.unverified ? " (not checked: the ticket system did not answer)" : ""}` : ""}`,
+      summary: `Created access grant ${id}${gate.ticket ? ` for ticket ${gate.ticket.ticketRef}${gate.unverified ? " (not checked: the ticket system did not answer)" : ""}` : ""}${two.has(siteId) ? "; it waits for a second approval" : ""}`,
       metadata: { userId, siteId, ...(passwordCheckout ? { passwordCheckout: true, checkoutMinutes } : {}), ...(gate.ticket ? { ticket: gate.ticket.ticketRef, ticketVerified: gate.ticket.ticketVerified } : {}) },
       clientIp: clientIp(req.headers) ?? null,
     });
+    if (two.has(siteId)) {
+      await askSecondApproval({ grantId: id, person: user.name ?? user.email, email: user.email, userId, siteName: sites.find((s) => s.id === siteId)!.name, by: userId === admin.id ? null : { id: admin.id, name: admin.name ?? admin.email, email: admin.email } });
+    }
   }
-  return NextResponse.json({ id: ids[0], ids, userId, startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null, clamped: gate.clamped }, { status: 201 });
+  return NextResponse.json({ id: ids[0], ids, waiting: two.size, userId, startsAt: gate.startsAt?.toISOString() ?? null, endsAt: gate.endsAt?.toISOString() ?? null, clamped: gate.clamped }, { status: 201 });
 }, { budgetMs: SLOW_SCOPE_BUDGET_MS });
 
 export const GET = withTenantRoute(async () => {

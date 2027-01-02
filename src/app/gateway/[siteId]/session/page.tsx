@@ -12,6 +12,7 @@ import { IsolatedSession } from "./isolated-client";
 import { ConsentGate } from "./consent-gate";
 import { viewerOrigin } from "@/lib/http/viewer-host";
 import { ModerationGate } from "./moderation-gate";
+import { customerVault } from "@/lib/vault/providers";
 import { moderationRequired } from "@/lib/moderation/rules";
 import { withRequestTenant } from "@/lib/tenant/request";
 import { TimezoneProvider } from "@/app/(app)/_shell/timezone-context";
@@ -50,7 +51,8 @@ async function GatewaySessionPageImpl({ params }: { params: Promise<{ siteId: st
   // the isolated browser draws its own (KasmVNC, from the descriptor).
   const watermarkText = mode === "GATEWAY" && (site.watermark ?? (await resolvedWatermarkDefault())) ? user.email : null;
   // The remote's paste chord differs per protocol (terminal vs desktop).
-  const cred = mode === "GATEWAY" ? await db.vaultCredential.findUnique({ where: { siteId }, select: { protocol: true } }) : null;
+  const cred = mode === "GATEWAY" ? await db.vaultCredential.findUnique({ where: { siteId }, select: { protocol: true, secretSource: true } }) : null;
+  const vault = cred ? customerVault(cred.secretSource) : null;
   const protocol: GatewayProtocol = cred?.protocol === "SSH" || cred?.protocol === "VNC" ? cred.protocol : "RDP";
   // A resource that needs a moderator connects only once one admits the session (lib/moderation).
   const moderated = moderationRequired(site);
@@ -59,11 +61,11 @@ async function GatewaySessionPageImpl({ params }: { params: Promise<{ siteId: st
   const zoned = (node: React.ReactNode) => <TimezoneProvider tz={tz} orgTz={orgTz}>{node}</TimezoneProvider>;
   const viewer = mode === "ISOLATED" ? viewerOrigin(await headers()) : null;
   if (consentNeeded) {
-    return zoned(<ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} moderated={moderated} viewerOrigin={viewer} />);
+    return zoned(<ConsentGate accessMode={mode} siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} fileTransferMode={fileTransferMode} protocol={protocol} watermarkText={watermarkText} vault={vault} moderated={moderated} viewerOrigin={viewer} />);
   }
   const session = mode === "ISOLATED"
     ? <IsolatedSession siteId={siteId} siteName={site.name} recorded={recorded} fileTransferMode={fileTransferMode} viewerOrigin={viewer} />
-    : <GatewaySession siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} />;
+    : <GatewaySession siteId={siteId} siteName={site.name} recorded={recorded} clipboardMode={clipboardMode} protocol={protocol} watermarkText={watermarkText} vault={vault} />;
   return zoned(moderated ? <ModerationGate siteId={siteId}>{session}</ModerationGate> : session);
 }
 

@@ -50,6 +50,20 @@ export function approvalRequestEmail(input: {
   return { subject, html, text };
 }
 
+/** Access that waits for one more yes (or for both, when an admin gave themselves access). */
+export function secondApprovalEmail(input: { person: string; email: string; siteName: string; by: string | null; consoleUrl: string }): { subject: string; html: string; text: string } {
+  const subject = `${input.by ? "One more approval needed" : "Two approvals needed"}: ${input.siteName}`;
+  const { html, text } = renderEmail({
+    heading: input.by ? "One more approval needed" : "Two approvals needed",
+    bodyLines: [
+      `${escapeHtml(input.person)} (${escapeHtml(input.email)}) is waiting for access to ${escapeHtml(input.siteName)}.`,
+      input.by ? `${escapeHtml(input.by)} approved it. This resource needs a second person to approve it too; until then there is no access.` : "This resource needs two people to approve, and nobody approves their own access; until then there is no access.",
+    ],
+    button: input.consoleUrl ? { label: "Review in the console", url: `${input.consoleUrl}/admin/grants` } : undefined,
+  });
+  return { subject, html, text };
+}
+
 export function accessDecisionEmail(input: {
   decision: "approved" | "denied";
   siteName: string;

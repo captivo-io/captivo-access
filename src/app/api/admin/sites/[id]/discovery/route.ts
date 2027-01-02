@@ -68,7 +68,7 @@ function load(siteId: string) {
   return db.site.findUnique({
     where: { id: siteId },
     select: {
-      id: true, name: true, connectorId: true, connectorGroupId: true, recordSessions: true, keystrokeLogging: true, watermark: true, clipboardMode: true, nativeSsh: true, nativeRdp: true, requireModerator: true,
+      id: true, name: true, connectorId: true, connectorGroupId: true, recordSessions: true, keystrokeLogging: true, watermark: true, clipboardMode: true, nativeSsh: true, nativeRdp: true, requireModerator: true, twoApprovals: true,
       connector: { select: { id: true, status: true, version: true, vaultPublicKey: true } },
       connectorGroup: { select: { members: { orderBy: { createdAt: "asc" }, select: { connector: { select: { id: true, status: true, version: true, vaultPublicKey: true } } } } } },
       vaultCredential: { select: { secret: true, sealedTo: true, extraSeals: true, protocol: true, targetHost: true, targetPort: true, username: true, guacParams: true, dbParams: true, rotationAccount: true, sshHostKey: true, reconcileUsername: true, reconcileKind: true, reconcileSeals: true } },
@@ -140,7 +140,7 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
           data: {
             connectorId: src.connectorId, connectorGroupId: src.connectorGroupId, name: siteName, hostname: null, upstreamUrl: null,
             description: null, recordSessions: src.recordSessions, keystrokeLogging: isDb ? false : src.keystrokeLogging,
-            watermark: src.watermark, clipboardMode: src.clipboardMode, nativeSsh: res.platform === "linux" && keepNative, nativeRdp: res.platform === "windows" && keepNative, requireModerator: isDb ? false : src.requireModerator, accessMode: isDb ? "DATABASE" : "GATEWAY",
+            watermark: src.watermark, clipboardMode: src.clipboardMode, nativeSsh: res.platform === "linux" && keepNative, nativeRdp: res.platform === "windows" && keepNative, requireModerator: isDb ? false : src.requireModerator, twoApprovals: src.twoApprovals, accessMode: isDb ? "DATABASE" : "GATEWAY",
           },
           select: { id: true },
         });

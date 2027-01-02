@@ -11,6 +11,7 @@ import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { validateSchedule, type Schedule } from "@/lib/access/schedule";
 import { validCheckoutMinutes } from "@/lib/vault/checkout-limits";
+import { givesMore, type GrantTerms } from "@/lib/access/two-approvals";
 
 const NOTE_MAX = 500;
 
@@ -28,11 +29,11 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   const hasSchedule = "schedule" in body; // null clears the recurring hours
   if (!hasEndsAt && !hasNote && !hasCheckout && !hasStartsAt && !hasSchedule) return NextResponse.json({ error: "nothing_to_update" }, { status: 400 });
 
-  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true, endsAt: true, schedule: true } });
+  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true, endsAt: true, schedule: true, approvedAt: true, requiresApproval: true, checkoutDenied: true, checkoutMinutes: true, firstApprovedAt: true, site: { select: { twoApprovals: true } } } });
   if (!grant) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (grant.status !== "ACTIVE") return NextResponse.json({ error: "not_active" }, { status: 409 });
 
-  const data: { startsAt?: Date; endsAt?: Date; schedule?: Schedule | typeof Prisma.DbNull; note?: string | null; checkoutDenied?: boolean; checkoutMinutes?: number | null } = {};
+  const data: { firstApprovedAt?: null; firstApprovedById?: null; startsAt?: Date; endsAt?: Date; schedule?: Schedule | typeof Prisma.DbNull; note?: string | null; checkoutDenied?: boolean; checkoutMinutes?: number | null } = {};
   const now = new Date();
   // The start can move only while it is still ahead: a grant that already began
   // has been used, and moving its start would rewrite what the log shows.
@@ -78,9 +79,17 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
     data.checkoutMinutes = minutes;
   }
 
+  // Two approvals: what two people approved is not widened by one. While it still
+  // waits, a wider window starts the approvals again.
+  if (grant.site.twoApprovals && givesMore(grant, { ...data, ...("schedule" in data ? { schedule: data.schedule === Prisma.DbNull ? null : data.schedule } : {}) } as Partial<GrantTerms>)) {
+    if (!grant.requiresApproval || grant.approvedAt) return NextResponse.json({ error: "two_approvals" }, { status: 409 });
+    data.firstApprovedAt = null;
+    data.firstApprovedById = null;
+  }
+
   // Conditional update: only if still ACTIVE, closing the check→write race
   // (mirrors the repo's deleteMany/updateMany idiom). count 0 ⇒ raced to non-active.
-  const res = await db.accessGrant.updateMany({ where: { id, status: "ACTIVE" }, data });
+  const res = await db.accessGrant.updateMany({ where: { id, status: "ACTIVE", approvedAt: grant.approvedAt }, data });
   if (res.count === 0) return NextResponse.json({ error: "not_active" }, { status: 409 });
   await endMovedEarlier(id, grant.endsAt, data.endsAt, { userId: admin.id });
   if (hasSchedule) await hoursChanged(id, grant.schedule, data.schedule === Prisma.DbNull ? null : (data.schedule as Schedule), { userId: admin.id });

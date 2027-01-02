@@ -6,7 +6,7 @@ import { siteTile } from "@/lib/access/grant-rows";
 import { classifyGrant } from "@/lib/access/evaluate";
 import { canExtend } from "@/lib/access/extend";
 import { loadTicketSystem, systemLabel } from "@/lib/ticketing/system";
-import { effectiveMode } from "@/lib/ticketing/rules";
+import { shownTicketMode } from "@/lib/ticketing/rules";
 import { recordingEnabled } from "@/lib/recording/enabled";
 import { effectiveRecordSessions } from "@/lib/recording/mode";
 import { listRecordings } from "@/lib/recording/query";
@@ -105,7 +105,7 @@ async function AccessPageImpl() {
       moderated,
       time: remaining(startISO, endISO, g.schedule ?? null, now),
       more: endISO && canExtend(g, asked, now)
-        ? { endsAt: endISO, recurring: g.schedule != null, ticket: effectiveMode(g.site.ticketMode, ticketSys), system: systemLabel(ticketSys), kind: ticketSys?.kind ?? "none", checked: !!ticketSys && ticketSys.kind !== "none" && !!ticketSys.baseUrl, requireJustification }
+        ? { endsAt: endISO, recurring: g.schedule != null, ticket: shownTicketMode(g.site.ticketMode, g.site.twoApprovals, ticketSys), system: systemLabel(ticketSys), kind: ticketSys?.kind ?? "none", checked: !!ticketSys && ticketSys.kind !== "none" && !!ticketSys.baseUrl, requireJustification }
         : null,
     };
     if (status === "upcoming") {

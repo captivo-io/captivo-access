@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { listActiveSessions, listActiveWebSessions } from "@/lib/dataplane/client";
-import { countPendingGrants, listPendingGrants } from "@/lib/access/grants";
+import { countPendingGrants, listPendingGrants, twoApprovalState } from "@/lib/access/grants";
 import { getActivityFeed, type ActivityItem } from "@/lib/console/activity-feed";
 import { recordingEnabled } from "@/lib/recording/enabled";
 import { effectiveRecordSessions } from "@/lib/recording/mode";
@@ -27,7 +27,7 @@ export type LiveCard =
   | { kind: "gateway"; sessionId: string; protocol: string; host: string; siteName: string; userLabel: string; startedAt: string; recorded: boolean; viewerCount: number; grantId: string | null; native?: boolean }
   | { kind: "isolated"; sessionId: string; host: string; siteName: string; userLabel: string; startedAt: string; recorded: boolean; viewerCount: number; grantId: string | null }
   | { kind: "web"; userLabel: string; siteName: string; host: string; startedAt: string; lastSeen: string; grantId: string | null; liveKey: string | null; viewerCount: number };
-export interface PendingCard { id: string; userLabel: string; siteName: string; detail: string }
+export interface PendingCard { id: string; userLabel: string; siteName: string; detail: string; two?: ReturnType<typeof twoApprovalState> }
 export interface ExpiringRow { id: string; userLabel: string; siteName: string; endsAt: string }
 export interface ConnectorRow { id: string; name: string; online: boolean; version: string | null; lastSeenAt: string | null; outdated: boolean }
 export interface ConsoleData {
@@ -43,7 +43,7 @@ export interface ConsoleData {
 
 // Read-only snapshot for the security console home. Reuses existing helpers;
 // listActiveSessions() already fails soft to [] when the data-plane is down.
-export async function getConsoleData(): Promise<ConsoleData> {
+export async function getConsoleData(viewerId: string): Promise<ConsoleData> {
   const now = new Date();
   const in24h = new Date(now.getTime() + 24 * 3600 * 1000);
   const weekAgo = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
@@ -125,7 +125,7 @@ export async function getConsoleData(): Promise<ConsoleData> {
       pending, expiring24h, recordings7d, sessions7d,
     },
     live,
-    pending: pendingRows.map((p) => ({ id: p.id, userLabel: p.user.name || p.user.email, siteName: p.site.name, detail: p.note ?? "" })),
+    pending: pendingRows.map((p) => ({ id: p.id, userLabel: p.user.name || p.user.email, siteName: p.site.name, detail: p.note ?? "", two: twoApprovalState(p, viewerId) })),
     expiring: expiringRows.map((e) => ({ id: e.id, userLabel: e.user.name || e.user.email, siteName: e.site.name, endsAt: (e.endsAt as Date).toISOString() })),
     connectors: connectors.map((c) => ({
       id: c.id, name: c.name, online: c.status === "ONLINE", version: c.version,

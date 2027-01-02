@@ -59,6 +59,7 @@ function errorMessage(code: string | undefined): string {
     case "grant_requires_end": return "Policy requires an end date: permanent grants aren't allowed here.";
     case "grant_exceeds_max": return "This grant is longer than the maximum duration the policy allows.";
     case "forbidden": return "You can't grant access.";
+    case "already_waiting": return "A request by this person for one of these resources is already waiting. Decide on that one, above the list.";
     case "already_covered": return "An existing grant already covers this whole window for one of these resources.";
     case "invalid_checkout_minutes": return "Pick one of the check-out lengths.";
     case "ticket_window_over": return "The ticket's change window ends before this access would start.";
@@ -71,7 +72,7 @@ function errorMessage(code: string | undefined): string {
  * resources, a window and optional recurring hours. One grant per resource.
  */
 export function GrantDialogBody({
-  users, sites, existing, maxGrantDays, initialUserId, initialSiteIds, onDone, onClose, tickets, checkoutSites = [],
+  users, sites, existing, maxGrantDays, initialUserId, initialSiteIds, onDone, onClose, tickets, checkoutSites = [], twoSites = [],
 }: {
   users: GrantUser[];
   sites: SiteTile[];
@@ -80,11 +81,14 @@ export function GrantDialogBody({
   maxGrantDays: number;
   initialUserId?: string | null;
   initialSiteIds?: string[];
-  onDone: (n: number, userId: string) => void;
+  /** `waiting`: how many of them wait for a second approval. */
+  onDone: (n: number, userId: string, waiting: number) => void;
   onClose: () => void;
   tickets?: GrantTickets;
   /** Resources that have password check-out on. */
   checkoutSites?: string[];
+  /** Resources where access needs two approvals. */
+  twoSites?: string[];
 }) {
   const tz = useTimezone();
   // Start and end are typed in the viewer's display zone; recurring hours are
@@ -139,6 +143,7 @@ export function GrantDialogBody({
   const coveredPicks = siteIds.filter((id) => coveredBy(id));
   const ticketSites = siteIds.filter((id) => (tickets?.modes[id] ?? "off") !== "off");
   const needsTicket = ticketSites.length > 0;
+  const twoPicks = siteIds.filter((id) => twoSites.includes(id)).map((id) => sites.find((x) => x.id === id)?.name ?? id);
   const pwdSites = siteIds.filter((id) => checkoutSites.includes(id));
   const ready = !!user && siteIds.length > 0 && coveredPicks.length === 0 && (!needsTicket || ticket.trim() !== "");
   const summary = coveredPicks.length
@@ -183,7 +188,7 @@ export function GrantDialogBody({
       if (typeof body?.error === "string" && body.error.startsWith("ticket_") && body.message) { setError(body.message); return; }
       if (!res.ok || !Array.isArray(body?.ids)) { setError(errorMessage(body?.error)); return; }
       // A Captivo member picked before their first sign-in now has a real user id.
-      onDone(body.ids.length, typeof body.userId === "string" ? body.userId : userId!);
+      onDone(body.ids.length, typeof body.userId === "string" ? body.userId : userId!, typeof body.waiting === "number" ? body.waiting : 0);
     } catch {
       setError(errorMessage(undefined));
     } finally {
@@ -357,6 +362,10 @@ export function GrantDialogBody({
         <span className="rq-label"><span>Note <span className="t-muted gd-opt">(optional)</span></span></span>
         <input className="input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. task, contact…" />
       </label>
+
+      {twoPicks.length > 0 && (
+        <p className="gd-warn" role="status"><b>!</b><span>{twoPicks.join(", ")}: needs two approvals. Granting counts as yours, unless the access is for yourself; it starts when somebody else approves it too.</span></p>
+      )}
 
       {error && <p className="notice error" role="alert">{error}</p>}
 

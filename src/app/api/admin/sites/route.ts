@@ -23,6 +23,7 @@ import { recordAdminAction } from "@/lib/audit/admin";
 import { clientIp } from "@/lib/request-ip";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { applyPolicyChoices, checkPolicyChoices } from "@/lib/policy/profile-store";
+import { setTwoApprovals } from "@/lib/access/second-approval";
 
 async function postResource(req: NextRequest): Promise<NextResponse> {
   const admin = await getCurrentUser();
@@ -180,6 +181,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   if (res.status !== 200) return res;
   const made = (await res.clone().json().catch(() => null)) as { id?: string } | null;
   if (!made?.id) return res;
+  await setTwoApprovals(req, made.id, body.twoApprovals);
   const bad = await applyPolicyChoices(made.id, { policyProfileId: body.policyProfileId, commandListId: body.commandListId });
   if (bad) return NextResponse.json({ error: bad, id: made.id }, { status: 400 });
   return res;
