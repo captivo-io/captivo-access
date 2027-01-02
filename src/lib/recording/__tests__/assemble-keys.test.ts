@@ -33,4 +33,9 @@ describe("assembleKeyEvents", () => {
   it("returns nothing for empty input", () => {
     expect(assembleKeyEvents("")).toEqual([]);
   });
+
+  it("keeps the mark of a command read off the terminal, on commands only", () => {
+    const out = assembleKeyEvents('[{"atMs":1,"kind":"command","text":"id","masked":false,"ran":true},{"atMs":2,"kind":"text","text":"x","masked":false,"ran":true}]\n');
+    expect(out.map((e) => e.ran)).toEqual([true, undefined]);
+  });
 });

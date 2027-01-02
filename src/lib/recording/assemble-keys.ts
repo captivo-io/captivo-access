@@ -11,6 +11,8 @@
  */
 export type KeyEvent = {
   atMs: number; kind: string; masked: boolean; text: string;
+  /** Read off the terminal as the shell ran it, where that is not what was typed (dataplane/ranline.go). */
+  ran?: boolean;
   /** A database statement (kind "query"): how long it ran, the rows it returned or touched, its error. */
   ms?: number; rows?: number; error?: string; code?: string; db?: string;
 };
@@ -30,7 +32,7 @@ export function assembleKeyEvents(raw: Buffer | Uint8Array | string): KeyEvent[]
     if (!Array.isArray(batch)) continue;
     for (const e of batch) {
       if (!e || typeof e !== "object") continue;
-      const ev = e as { atMs?: unknown; kind?: unknown; text?: unknown; masked?: unknown; ms?: unknown; rows?: unknown; error?: unknown; code?: unknown; db?: unknown };
+      const ev = e as { atMs?: unknown; kind?: unknown; text?: unknown; masked?: unknown; ran?: unknown; ms?: unknown; rows?: unknown; error?: unknown; code?: unknown; db?: unknown };
       const masked = ev.masked === true;
       const kind = ev.kind === "command" || ev.kind === "query" || ev.kind === "session" ? ev.kind : "text";
       const k: KeyEvent = {
@@ -39,6 +41,7 @@ export function assembleKeyEvents(raw: Buffer | Uint8Array | string): KeyEvent[]
         masked,
         text: masked ? "••••" : typeof ev.text === "string" ? ev.text : "",
       };
+      if (kind === "command" && ev.ran === true) k.ran = true;
       if (kind === "query") {
         if (typeof ev.ms === "number") k.ms = ev.ms;
         if (typeof ev.rows === "number") k.rows = ev.rows;

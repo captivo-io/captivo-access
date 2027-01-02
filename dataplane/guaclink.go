@@ -440,7 +440,7 @@ func (l *guacLink) show(out *guacBrowser, ls *liveSession, reg *Registry, r *htt
 		if err != nil {
 			return err
 		}
-		if _, ok := altScreenInstruction(inst); ok {
+		if captivoNotice(inst) {
 			continue
 		}
 		if err := l.write(out, inst); err != nil {

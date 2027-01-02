@@ -197,6 +197,11 @@ func fakeShell(ch ssh.Channel, reqs <-chan *ssh.Request) {
 						_, _ = io.WriteString(ch, "^C\r\nops@box:~$ ")
 						continue
 					}
+					if c == 0x10 { // Ctrl-P: the last command comes back from the history
+						_, _ = io.WriteString(ch, strings.Repeat("\b", len(line))+"\x1b[Kmysql -pS3cret shop")
+						line = []byte("mysql -pS3cret shop")
+						continue
+					}
 					if c != '\r' {
 						line = append(line, c)
 						if !secret {
@@ -409,6 +414,40 @@ func TestRecordedSSHRecordsTheTerminalAndMasksThePassword(t *testing.T) {
 	idx := <-r.indexes
 	if !strings.Contains(idx, `"format":"term"`) || !strings.Contains(idx, `"protocol":"ssh"`) {
 		t.Errorf("index %s", idx)
+	}
+}
+
+// What the shell ran is logged when it is not what was typed.
+func TestRecordedSSHLogsACommandFromTheHistory(t *testing.T) {
+	r := recordedJumpRig(t, sshTarget{Record: true, Keystrokes: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD"})
+	c, _, err := r.innerClient(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-r.noted
+	s, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RequestPty("xterm", 24, 80, ssh.TerminalModes{}); err != nil {
+		t.Fatal(err)
+	}
+	in, _ := s.StdinPipe()
+	s.Stdout = io.Discard
+	if err := s.Shell(); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"uptime", "\r", "\x10", "\r", "exit", "\r"} {
+		time.Sleep(80 * time.Millisecond)
+		_, _ = io.WriteString(in, k)
+	}
+	_ = s.Wait()
+	c.Close()
+	waitFor(t, func() bool { return strings.Contains(r.conn.stream(t), "Session ended") })
+	waitFor(t, func() bool { return strings.Contains(r.conn.keys(), `"ran":true`) })
+	keys := r.conn.keys()
+	if !strings.Contains(keys, `"text":"mysql -p•••• shop"`) || strings.Count(keys, "uptime") != 1 || strings.Contains(keys, "S3cret") {
+		t.Errorf("keys %s", keys)
 	}
 }
 

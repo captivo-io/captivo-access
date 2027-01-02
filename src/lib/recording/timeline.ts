@@ -11,11 +11,13 @@ export interface TimelineEvent {
   text: string;
   /** Typed into a terminal: shown with a "$ " prompt. */
   command?: boolean;
+  /** Read off the terminal when it ran; it is not what was typed. */
+  ran?: boolean;
 }
 
 export function buildTimeline(input: {
   totalMs: number;
-  keys?: { atMs: number; kind: string; text: string; masked: boolean }[];
+  keys?: { atMs: number; kind: string; text: string; masked: boolean; ran?: boolean }[];
   transfers?: { atMs: number; text: string }[];
   navs?: { atMs: number; text: string }[];
   /** Moments a recorded native SSH session marked (sshrec_term.go): refusals, SFTP changes, commands run without a terminal. */
@@ -27,7 +29,7 @@ export function buildTimeline(input: {
     const text = k.masked ? "Hidden input (password prompt)" : k.text.trim();
     if (!text) continue;
     const command = input.terminal && k.kind === "command" && !k.masked;
-    out.push({ atMs: k.atMs, tone: command ? "command" : "text", text, ...(command ? { command } : {}) });
+    out.push({ atMs: k.atMs, tone: command ? "command" : "text", text, ...(command ? { command } : {}), ...(command && k.ran ? { ran: true } : {}) });
   }
   for (const t of input.transfers ?? []) out.push({ atMs: t.atMs, tone: "file", text: t.text });
   for (const n of input.navs ?? []) out.push({ atMs: n.atMs, tone: "nav", text: `Opened ${n.text}` });

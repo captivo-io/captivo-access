@@ -1,0 +1,334 @@
+--- a/src/terminal/terminal/terminal-priv.h
++++ b/src/terminal/terminal/terminal-priv.h
+@@ -29,6 +29,7 @@
+ #include "typescript.h"
+ 
+ #include <guacamole/flag.h>
++#include <guacamole/timestamp.h>
+ 
+ /**
+  * The bitwise flag set on the modified flag of guac_terminal when the terminal
+@@ -504,6 +505,28 @@
+      */
+     int click_counter;
+ 
++
++    /**
++     * Captivo: whether the prompt of the line being typed was told of.
++     */
++    bool captivo_prompted;
++
++    /**
++     * Captivo: whether that prompt is empty.
++     */
++    bool captivo_blank;
++
++    /**
++     * Captivo: when Enter was pressed on a line the application has not ended
++     * yet, or zero.
++     */
++    guac_timestamp captivo_entered;
++
++    /**
++     * Captivo: how often the cursor has moved down since then.
++     */
++    int captivo_moves;
++
+ };
+ 
+ /**
+@@ -703,4 +726,27 @@
+  */
+ void guac_terminal_redraw_default_layer(guac_terminal* terminal);
+ 
++/**
++ * Captivo: to be called before typed or pasted input is sent to the shell.
++ *
++ * @param enter
++ *     Whether the input ends the line being typed.
++ *
++ * @param drop
++ *     Whether the input drops the line being typed (Ctrl+C).
++ */
++void captivo_line_input(guac_terminal* term, bool enter, bool drop);
++
++/**
++ * Captivo: to be called when the application ends the line the cursor is on,
++ * before the cursor moves.
++ */
++void captivo_line_ended(guac_terminal* term);
++
++/**
++ * Captivo: to be called when the application moves the cursor down, before it
++ * moves: zsh leaves a line that way when there is a row below it already.
++ */
++void captivo_line_left(guac_terminal* term);
++
+ #endif
+--- a/src/terminal/terminal-handlers.c
++++ b/src/terminal/terminal-handlers.c
+@@ -19,7 +19,9 @@
+ 
+ #include "config.h"
+ 
++#include "terminal/buffer.h"
+ #include "terminal/char-mappings.h"
++#include "terminal/common.h"
+ #include "terminal/palette.h"
+ #include "terminal/terminal.h"
+ #include "terminal/terminal-handlers.h"
+@@ -28,11 +30,14 @@
+ #include "terminal/xparsecolor.h"
+ 
+ #include <guacamole/client.h>
++#include <guacamole/mem.h>
+ #include <guacamole/protocol.h>
+ #include <guacamole/socket.h>
++#include <guacamole/timestamp.h>
+ 
+ #include <errno.h>
+ #include <stdbool.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <wchar.h>
+ 
+@@ -328,6 +333,8 @@
+         case 0x0B: /* VT */
+         case 0x0C: /* FF */
+ 
++            captivo_line_ended(term);
++
+             /* Advance to next row */
+             guac_terminal_linefeed(term, false);
+ 
+@@ -714,6 +721,174 @@
+     guac_socket_flush(socket);
+ }
+ 
++/**
++ * Captivo: the most characters of a line that are told of, and the longest
++ * time in milliseconds the application may take to end a line after Enter.
++ */
++#define CAPTIVO_LINE_MAX 4096
++#define CAPTIVO_ENTER_WAIT 5000
++
++/**
++ * Captivo: how many moves down after one Enter are told of.
++ */
++#define CAPTIVO_MOVES_MAX 8
++
++/**
++ * Appends the given columns of a row as UTF-8. Columns nothing was written to
++ * are spaces.
++ */
++static void captivo_append(char* text, int* used, int* chars,
++        const guac_terminal_char* row, int from, int to) {
++
++    for (int i = from; i < to && *chars < CAPTIVO_LINE_MAX; i++) {
++        int codepoint = row[i].value;
++        if (codepoint == GUAC_CHAR_CONTINUATION)
++            continue;
++        if (codepoint < 0x20)
++            codepoint = ' ';
++        *used += guac_terminal_encode_utf8(codepoint, text + *used);
++        (*chars)++;
++    }
++
++}
++
++/**
++ * Captivo: tells the connection's users the line the cursor is on, as shown:
++ * the part before the cursor and the rest. Rows the terminal wrapped are one
++ * line. Captivo's data plane reads commands off it that were not typed letter
++ * by letter (history, completion, search, paste) and removes the instruction
++ * before the browser; guacamole-common-js ignores it anyway.
++ *
++ * @return
++ *     Whether the part before the cursor is empty.
++ */
++static bool captivo_line(guac_terminal* term, const char* phase) {
++
++    guac_terminal_buffer* buffer = term->current_buffer;
++    guac_terminal_char* row;
++    bool wrapped;
++
++    int first = term->cursor_row;
++    while (first > 0) {
++        wrapped = false;
++        guac_terminal_buffer_get_columns(buffer, NULL, &wrapped, first - 1);
++        if (!wrapped)
++            break;
++        first--;
++    }
++
++    /* Before and after the cursor, each as UTF-8 */
++    char* text[2];
++    int used[2] = { 0, 0 };
++    int chars[2] = { 0, 0 };
++    text[0] = guac_mem_alloc(CAPTIVO_LINE_MAX, 4);
++    text[1] = guac_mem_alloc(CAPTIVO_LINE_MAX, 4);
++
++    for (int i = first; i < term->term_height; i++) {
++        wrapped = false;
++        int length = guac_terminal_buffer_get_columns(buffer, &row, &wrapped, i);
++        if (length > term->term_width)
++            length = term->term_width;
++        int split = i < term->cursor_row ? length : i > term->cursor_row ? 0 : term->cursor_col;
++        if (length > 0) {
++            captivo_append(text[0], &used[0], &chars[0], row, 0, split < length ? split : length);
++            captivo_append(text[1], &used[1], &chars[1], row, split, length);
++        }
++        /* The cursor may stand behind what was written */
++        if (i == term->cursor_row)
++            for (int j = length; j < split && chars[0] < CAPTIVO_LINE_MAX; j++, chars[0]++)
++                text[0][used[0]++] = ' ';
++        if (i >= term->cursor_row && !wrapped)
++            break;
++    }
++
++    /* Spaces up to the right edge say nothing */
++    while (used[1] > 0 && text[1][used[1] - 1] == ' ') {
++        used[1]--;
++        chars[1]--;
++    }
++
++    bool blank = true;
++    for (int i = 0; i < used[0]; i++)
++        blank = blank && text[0][i] == ' ';
++
++    guac_socket* socket = term->client->socket;
++    char head[64];
++    guac_socket_instruction_begin(socket);
++    snprintf(head, sizeof(head), "12.captivo-line,1.%s,%i.", phase, chars[0]);
++    guac_socket_write_string(socket, head);
++    guac_socket_write(socket, text[0], used[0]);
++    snprintf(head, sizeof(head), ",%i.", chars[1]);
++    guac_socket_write_string(socket, head);
++    guac_socket_write(socket, text[1], used[1]);
++    guac_socket_write_string(socket, ";");
++    guac_socket_instruction_end(socket);
++    guac_socket_flush(socket);
++
++    guac_mem_free(text[0]);
++    guac_mem_free(text[1]);
++    return blank;
++
++}
++
++void captivo_line_input(guac_terminal* term, bool enter, bool drop) {
++
++    /* What is typed into a full-screen program is no line for the shell */
++    if (term->current_buffer == term->alternate_buffer)
++        return;
++
++    guac_timestamp now = guac_timestamp_current();
++    if (term->captivo_entered != 0) {
++
++        /* Typed ahead: the line before has not ended, its prompt is not there
++         * yet. An empty prompt is a program that took the line without a word
++         * (read -s): what is typed now is the next line. */
++        if (now - term->captivo_entered <= CAPTIVO_ENTER_WAIT && !term->captivo_blank)
++            return;
++
++        term->captivo_entered = 0;
++        term->captivo_prompted = false;
++
++    }
++
++    if (!term->captivo_prompted) {
++        term->captivo_blank = captivo_line(term, "p");
++        term->captivo_prompted = true;
++    }
++
++    if (enter) {
++        term->captivo_entered = now;
++        term->captivo_moves = 0;
++    }
++    else if (drop)
++        term->captivo_prompted = false;
++
++}
++
++void captivo_line_ended(guac_terminal* term) {
++
++    if (term->captivo_entered == 0 || term->current_buffer == term->alternate_buffer)
++        return;
++
++    if (guac_timestamp_current() - term->captivo_entered <= CAPTIVO_ENTER_WAIT)
++        captivo_line(term, "r");
++
++    term->captivo_entered = 0;
++    term->captivo_prompted = false;
++
++}
++
++void captivo_line_left(guac_terminal* term) {
++
++    if (term->captivo_entered == 0 || term->current_buffer == term->alternate_buffer
++            || term->captivo_moves >= CAPTIVO_MOVES_MAX)
++        return;
++
++    term->captivo_moves++;
++    captivo_line(term, "d");
++
++}
++
+ int guac_terminal_csi(guac_terminal* term, unsigned char c) {
+ 
+     /* CSI function arguments */
+@@ -797,6 +972,8 @@
+                 amount = argv[0];
+                 if (amount == 0) amount = 1;
+ 
++                captivo_line_left(term);
++
+                 /* Move cursor */
+                 guac_terminal_move_cursor(term,
+                         term->cursor_row + amount,
+@@ -840,6 +1017,8 @@
+                 amount = argv[0];
+                 if (amount == 0) amount = 1;
+ 
++                captivo_line_left(term);
++
+                 /* Move cursor down, reset to column 1 */
+                 guac_terminal_move_cursor(term,
+                         term->cursor_row + amount,
+--- a/src/terminal/terminal.c
++++ b/src/terminal/terminal.c
+@@ -373,6 +373,11 @@
+                                      default_palette);
+ 
+     guac_terminal* term = guac_mem_alloc(sizeof(guac_terminal));
++
++    term->captivo_prompted = false;
++    term->captivo_blank = false;
++    term->captivo_entered = 0;
++    term->captivo_moves = 0;
+     term->started = false;
+     term->client = client;
+     term->upload_path_handler = NULL;
+@@ -1429,6 +1434,11 @@
+     int length = term->clipboard->length;
+     bool bracketed = term->bracketed_paste;
+ 
++    /* Pasted raw, a line break is Enter */
++    captivo_line_input(term, !bracketed
++            && (memchr(term->clipboard->buffer, '\n', term->clipboard->length) != NULL
++                || memchr(term->clipboard->buffer, '\r', term->clipboard->length) != NULL), false);
++
+     char output[4096];
+     int used = 0;
+ 
+@@ -1602,6 +1612,11 @@
+         if (term->scroll_offset != 0)
+             guac_terminal_scroll_display_down(term, term->scroll_offset);
+ 
++        captivo_line_input(term,
++                keysym == 0xFF0D || keysym == 0xFF8D
++                    || (term->mod_ctrl && (keysym == 'm' || keysym == 'j')),
++                term->mod_ctrl && (keysym == 'c' || keysym == 'C'));
++
+         /* Captivo: keys that are not text, as xterm sends them */
+         if (term->xterm_keys) {
+             int sent = __guac_terminal_send_xterm_key(term, keysym);

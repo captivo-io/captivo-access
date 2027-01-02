@@ -1392,7 +1392,15 @@ flowchart LR
   encrypted like every recording) and plays in Recordings with the same controls;
   a password typed at a prompt that doesn't echo is never in it. Typed lines are
   logged when the resource logs keystrokes, masked at password prompts; keys typed
-  into a full-screen program (vim, top, less) are left out. A command
+  into a full-screen program (vim, top, less) are left out. A command that was not
+  typed letter by letter (from the history, completed with Tab, found with Ctrl-R,
+  pasted) is read off the terminal as the shell ends its line and logged as it ran,
+  marked "as run", beside what was typed; the same holds for browser SSH (the
+  terminal there is guacd's, so its connector must be 2.124.0 or newer) and for
+  `kubectl exec`. What a script runs, and lines typed inside tmux or screen, are
+  not seen this way. Secrets written into a command (`mysql -p…`, `--password=…`,
+  `DB_PASSWORD=…`, `user:secret@host`) are replaced in the keystroke log; the
+  recording shows the screen as it was. A command
   run without a terminal (`ssh host cmd`) is recorded with its output; binary
   output is marked and left out.
 - **File transfer follows the resource's file transfer setting**: SFTP is read

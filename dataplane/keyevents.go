@@ -14,7 +14,8 @@ type keyEvent struct {
 	Kind   string `json:"kind"` // "command" (ssh) | "text" (rdp)
 	Text   string `json:"text"`
 	Masked bool   `json:"masked"`
-	By     string `json:"by,omitempty"` // "admin": typed by an admin who took control
+	By     string `json:"by,omitempty"`  // "admin": typed by an admin who took control
+	Ran    bool   `json:"ran,omitempty"` // read off the terminal when the line was run (ranline.go)
 }
 
 const (
@@ -36,6 +37,9 @@ type keyObserver struct {
 	lastKey  time.Time
 	maskNext bool
 	alt      atomic.Bool
+	ctrl     bool // Ctrl is held: a letter is a command to the shell's editor, not text
+	// onEnter is told of each line of an SSH session as it was typed, when Enter is pressed.
+	onEnter func(typed string, now time.Time)
 }
 
 // altScreenOp is the instruction the patched guacd (guacd/alt-screen-notice.patch)
@@ -70,6 +74,10 @@ func (o *keyObserver) observe(raw []byte, now time.Time) []keyEvent {
 		if err != nil {
 			break
 		}
+		if op == "key" && len(args) >= 2 && (args[0] == "65507" || args[0] == "65508") {
+			o.ctrl = args[1] == "1"
+			continue
+		}
 		if op != "key" || len(args) < 2 || args[1] != "1" { // key-down only
 			continue
 		}
@@ -82,8 +90,17 @@ func (o *keyObserver) observe(raw []byte, now time.Time) []keyEvent {
 			out = append(out, o.emit(now))
 		}
 		o.lastKey = now
+		if o.ssh && o.ctrl && keysym > 0x20 && keysym <= 0x7e {
+			if c := keysym | 0x20; c == 'u' || c == 'c' { // the line is dropped
+				o.line.Reset()
+			}
+			continue
+		}
 		switch keysym {
-		case ksEnter:
+		case ksEnter, ksKPEnter:
+			if o.ssh && o.onEnter != nil {
+				o.onEnter(o.line.String(), now)
+			}
 			if o.line.Len() > 0 {
 				out = append(out, o.emit(now))
 			}
@@ -119,7 +136,7 @@ func (o *keyObserver) emit(now time.Time) keyEvent {
 	o.maskNext = passwordPrompt(text)
 	kind := "text"
 	if o.ssh {
-		kind = "command"
+		kind, text = "command", hideSecrets(text)
 	}
 	return keyEvent{AtMs: now.Sub(o.start).Milliseconds(), Kind: kind, Text: text, Masked: masked}
 }

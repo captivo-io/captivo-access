@@ -360,6 +360,7 @@ type kubeExec struct {
 	out    utf8Stream
 	errOut utf8Stream
 	lines  *lineObserver
+	ran    *termLines
 	cols   int
 	rows   int
 	exit   string
@@ -467,6 +468,7 @@ func (e *kubeExec) begin(k kubeReq) {
 	}
 	if e.tty && (e.keys != nil || e.ls != nil) {
 		e.lines = &lineObserver{start: e.start}
+		e.ran = newTermLines(e.start, e.cols, e.rows, s.p.d.now)
 	}
 	label := e.what
 	if len(label) > 60 {
@@ -511,6 +513,7 @@ func (e *kubeExec) end() {
 	}
 	if e.term != nil {
 		e.term.marker("Session ended")
+		e.keys.flush()
 		e.term.stop()
 	}
 	s.audit("ALLOW", "session_close "+compactDur(dur), 0, "")
@@ -528,6 +531,7 @@ func (e *kubeExec) stdin(b []byte) {
 	var evs []keyEvent
 	if e.lines != nil {
 		evs = e.lines.typed(b, e.s.p.d.now())
+		e.ran.keys(b, e.lines.last, "")
 	}
 	e.mu.Unlock()
 	if len(evs) == 0 {
@@ -551,6 +555,7 @@ func (e *kubeExec) output(b []byte, stderr bool) {
 	if e.lines != nil {
 		e.lines.shown(b)
 	}
+	ran := e.ran.shown(b)
 	e.mu.Unlock()
 	if !ok {
 		e.marker("Binary output not recorded")
@@ -559,6 +564,14 @@ func (e *kubeExec) output(b []byte, stderr bool) {
 		e.term.output(1, text)
 	}
 	e.live.output(1, text)
+	if len(ran) > 0 {
+		if e.keys != nil {
+			e.keys.later(ran)
+		}
+		if e.ls != nil {
+			e.ls.keyEvents(ran)
+		}
+	}
 }
 
 func (e *kubeExec) resize(cols, rows int) {
@@ -567,6 +580,7 @@ func (e *kubeExec) resize(cols, rows int) {
 	}
 	e.mu.Lock()
 	e.cols, e.rows = cols, rows
+	e.ran.resize(cols, rows)
 	e.mu.Unlock()
 	if e.term != nil {
 		e.term.size(cols, rows)

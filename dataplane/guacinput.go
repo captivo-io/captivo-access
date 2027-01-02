@@ -68,6 +68,7 @@ type guacTyping struct {
 	log     func(evs []keyEvent) // nil: no keystroke log
 	mu      sync.Mutex           // keys
 	keys    *keyObserver         // what viewers in control type
+	who     string               // the one typing now
 }
 
 // typed logs what a viewer in control sent.
@@ -76,6 +77,7 @@ func (t *guacTyping) typed(data []byte, who string) {
 		return
 	}
 	t.mu.Lock()
+	t.who = who
 	evs := t.keys.observe(data, time.Now())
 	t.mu.Unlock()
 	t.post(evs, who)
