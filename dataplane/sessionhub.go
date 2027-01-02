@@ -86,6 +86,7 @@ type liveSession struct {
 	// control changes hands (to tell the user, release keys...).
 	adminInput func(msg []byte)
 	onControl  func(taken bool, who string)
+	typing     *guacTyping // a browser session: what becomes of typed input (guacinput.go)
 	link       *guacLink   // a phone's session its user can come back to (guaclink.go)
 	mod        *moderation // a moderated session (moderation.go); nil for any other
 }

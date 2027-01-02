@@ -64,16 +64,14 @@ type guacLink struct {
 	heldLen int
 	files   []byte // guacd's offer of the session's files, for a browser that comes back
 	timer   *time.Timer
-	keys    map[string]bool     // held down by the user
-	mouse   []string            // where the pointer is, if a button is down
-	touches map[string][]string // fingers down (Windows touch), and where
-	gate    *guacCmdGate        // the command list, which must hear of what is let go here
-	away    *atomic.Bool        // the hub's: the user is not there
+	down    heldInput    // by the user
+	gate    *guacCmdGate // the command list, which must hear of what is let go here
+	away    *atomic.Bool // the hub's: the user is not there
 	serve   func(*guacBrowser)
 }
 
 func newGuacLink(guac net.Conn, id string, keep bool) *guacLink {
-	return &guacLink{guac: guac, id: id, keep: keep, end: make(chan error, 1), keys: map[string]bool{}, touches: map[string][]string{}}
+	return &guacLink{guac: guac, id: id, keep: keep, end: make(chan error, 1)}
 }
 
 func (l *guacLink) finish(err error) {
@@ -186,33 +184,28 @@ func asksToLeave(data []byte) bool {
 
 // typed remembers what the user holds down, to let go of it when they are cut off.
 func (l *guacLink) typed(data []byte) {
-	if !l.keep {
-		return
-	}
-	insts, err := splitInstructions(data)
-	if err != nil {
-		return
-	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, in := range insts {
-		switch {
-		case in.op == "key" && in.args[1] == "1":
-			l.keys[in.args[0]] = true
-		case in.op == "key":
-			delete(l.keys, in.args[0])
-		case in.op == "mouse" && len(in.args) >= 3 && in.args[2] != "0":
-			l.mouse = in.args[:2]
-		case in.op == "mouse":
-			l.mouse = nil
-		case in.op == "touch" && len(in.args) >= 7: // id, x, y, radii, angle, force
-			if f, err := strconv.ParseFloat(in.args[6], 64); err == nil && f > 0 {
-				l.touches[in.args[0]] = in.args[1:3]
-			} else {
-				delete(l.touches, in.args[0])
-			}
-		}
+	l.down.note(data)
+}
+
+// letGo lets go of what the user holds down: someone else types now.
+func (l *guacLink) letGo() error {
+	l.mu.Lock()
+	up := l.down.release()
+	l.mu.Unlock()
+	return l.up(up)
+}
+
+// up passes on what lets go of keys, through the command list.
+func (l *guacLink) up(up []byte) error {
+	if l.gate != nil && len(up) > 0 {
+		up, _ = l.gate.process(up)
 	}
+	if len(up) == 0 {
+		return nil
+	}
+	return l.toGuacd(up)
 }
 
 // leave marks the user away and starts the wait for them.
@@ -226,17 +219,7 @@ func (l *guacLink) leave(out *guacBrowser) {
 	if l.away != nil {
 		l.away.Store(true)
 	}
-	var up []byte
-	for k := range l.keys {
-		up = append(up, encodeInstruction("key", k, "0")...)
-	}
-	if l.mouse != nil {
-		up = append(up, encodeInstruction("mouse", l.mouse[0], l.mouse[1], "0")...)
-	}
-	for id, at := range l.touches {
-		up = append(up, encodeInstruction("touch", id, at[0], at[1], "0", "0", "0", "0")...)
-	}
-	l.keys, l.mouse, l.touches = map[string]bool{}, nil, map[string][]string{}
+	up := l.down.release()
 	if l.timer != nil {
 		l.timer.Stop()
 	}
@@ -250,12 +233,7 @@ func (l *guacLink) leave(out *guacBrowser) {
 	})
 	l.mu.Unlock()
 	_ = out.c.CloseNow()
-	if l.gate != nil && len(up) > 0 {
-		up, _ = l.gate.process(up)
-	}
-	if len(up) > 0 {
-		_ = l.toGuacd(up)
-	}
+	_ = l.up(up)
 	log.Printf("guac-tunnel session=%s: user away, waiting for them", l.id)
 }
 

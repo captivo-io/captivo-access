@@ -15,9 +15,11 @@ export function LiveViewer({ sessionId, canControl, controlUrl, serverControllin
   const [error, setError] = useState<string | null>(null);
   const [controlling, setControlling] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null); // why the command list held a line back
 
   useEffect(() => {
     let disposed = false;
+    let noticeTimer: ReturnType<typeof setTimeout> | undefined;
     (async () => {
       const mod: any = await import("guacamole-common-js");
       const Guacamole = mod.default ?? mod;
@@ -26,6 +28,14 @@ export function LiveViewer({ sessionId, canControl, controlUrl, serverControllin
       const tunnel = new Guacamole.WebSocketTunnel(`${proto}://${window.location.host}/guac-view`);
       const client = new Guacamole.Client(tunnel);
       clientRef.current = client;
+      const handle = tunnel.oninstruction;
+      tunnel.oninstruction = (opcode: string, args: string[]) => {
+        if (opcode !== "captivo-notice") return handle?.(opcode, args);
+        if (disposed) return;
+        setNotice(args[0] || "Command refused");
+        clearTimeout(noticeTimer);
+        noticeTimer = setTimeout(() => setNotice(null), 6000);
+      };
       const fail = () => setError("The session ended or is no longer available.");
       tunnel.onerror = fail;
       client.onerror = fail;
@@ -54,6 +64,7 @@ export function LiveViewer({ sessionId, canControl, controlUrl, serverControllin
 
     return () => {
       disposed = true;
+      clearTimeout(noticeTimer);
       try {
         detachInput();
         clientRef.current?.disconnect();
@@ -146,6 +157,7 @@ export function LiveViewer({ sessionId, canControl, controlUrl, serverControllin
           </button>
         </span>
       )}
+      {notice && <div className="live-notice" role="status">{notice}</div>}
       {error && <div className="live-error">{error}</div>}
     </div>
   );

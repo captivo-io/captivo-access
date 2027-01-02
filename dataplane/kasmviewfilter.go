@@ -195,6 +195,8 @@ func (f *rfbViewFilter) begin() (bool, error) {
 func relayKasmView(ls *liveSession, viewer watcher, addr string, dial func() (net.Conn, error), w http.ResponseWriter, r *http.Request) {
 	ctx, done := ls.watch(r.Context(), viewer)
 	defer done()
+	// Control the viewer holds goes back to the user when it leaves.
+	defer ls.releaseControl(viewer.id)
 	var protocols []string
 	if strings.Contains(r.Header.Get("Sec-Websocket-Protocol"), "binary") {
 		protocols = []string{"binary"} // what KasmVNC's client asks for

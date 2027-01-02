@@ -22,18 +22,30 @@ import (
 // stream the gate cannot read as keys, and a pasted newline would run a line unseen. The
 // terminal pastes by itself too, what was selected in it: Ctrl+Shift+V, Cmd+V, and the middle
 // and right mouse buttons.
+//
+// The terminal is one for everybody who types into it, so its line and modifiers are shared
+// (guacTerm): a viewer in control has a gate of its own on the same terminal (another).
 type guacCmdGate struct {
+	*guacTerm
+	swallowUp map[int]bool // key-ups owed for a swallowed key-down
+	dropped   map[string]bool
+}
+
+type guacTerm struct {
 	mu                     sync.Mutex
 	g                      *cmdGate
-	ctrl, alt, meta, shift bool         // as guacd has them
-	swallowUp              map[int]bool // key-ups owed for a swallowed key-down
-	dropped                map[string]bool
+	ctrl, alt, meta, shift bool // as guacd has them
 }
 
 const pasteOff = "pasting is off while this resource has a command list"
 
 func newGuacCmdGate(p *CommandPolicy) *guacCmdGate {
-	return &guacCmdGate{g: newCmdGate(p), swallowUp: map[int]bool{}, dropped: map[string]bool{}}
+	return (&guacCmdGate{guacTerm: &guacTerm{g: newCmdGate(p)}}).another()
+}
+
+// another is the gate of one more connection that types into the same terminal.
+func (k *guacCmdGate) another() *guacCmdGate {
+	return &guacCmdGate{guacTerm: k.guacTerm, swallowUp: map[int]bool{}, dropped: map[string]bool{}}
 }
 
 // setAlt follows a full-screen program (guacd's captivo-altscreen), whose keys are not shell lines.

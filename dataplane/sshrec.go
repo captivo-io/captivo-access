@@ -265,7 +265,8 @@ func (r *sshRecSession) end() {
 
 // adminInput writes what an admin who took control typed into one of the
 // user's terminals ({"t":"i","ch":N,"d":"..."} from the live viewer). It is
-// logged as the admin's, apart from the user's lines.
+// logged as the admin's, apart from the user's lines, and held to the
+// resource's command list like them.
 func (r *sshRecSession) adminInput(msg []byte) {
 	var in struct {
 		T  string `json:"t"`
@@ -288,8 +289,11 @@ func (r *sshRecSession) adminInput(msg []byte) {
 	if target == nil {
 		return
 	}
-	if _, err := target.server.Write([]byte(in.D)); err != nil {
-		return
+	// The command list is the resource's, whoever types; and the line the user gets back is the one it judged.
+	if out := target.holdBackRefused([]byte(in.D)); len(out) > 0 {
+		if _, err := target.server.Write(out); err != nil {
+			return
+		}
 	}
 	target.mu.Lock()
 	var evs []keyEvent

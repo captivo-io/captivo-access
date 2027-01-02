@@ -69,6 +69,8 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 
 	vctx, done := ls.watch(context.Background(), v)
 	defer done()
+	// Control the viewer holds goes back to the user when it leaves.
+	defer ls.releaseControl(viewerUserID)
 
 	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		InsecureSkipVerify: true,
@@ -85,6 +87,11 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 	if err := c.Write(ctx, websocket.MessageText, encodeInstruction(append([]string{"ready"}, readyArgs...)...)); err != nil {
 		return
 	}
+
+	input := newControllerInput(ls, v,
+		func(b []byte) error { _, err := guac.Write(b); return err },
+		func(n string) { _ = c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n)) })
+	defer input.leave()
 
 	errc := make(chan error, 2)
 	// guacd -> viewer browser (keyframe first, then live).
@@ -111,11 +118,7 @@ func serveGuacView(hub *SessionHub, ctrl *ControlClient, reg *Registry, w http.R
 				errc <- rerr
 				return
 			}
-			data = viewerMessage(data, ls.viewerInputAllowed(viewerUserID))
-			if len(data) == 0 {
-				continue
-			}
-			if _, werr := guac.Write(data); werr != nil {
+			if werr := input.message(data); werr != nil {
 				errc <- werr
 				return
 			}

@@ -24,6 +24,7 @@ type fakeGuacd struct {
 	users  map[net.Conn]bool
 	n      int
 	got    []string // from the session's own user
+	viewed []string // from whoever joined
 	owner  net.Conn
 	closed bool
 }
@@ -63,6 +64,8 @@ func (g *fakeGuacd) serve(c net.Conn) {
 		}
 		if !joins {
 			g.got = append(g.got, op+" "+strings.Join(a, " "))
+		} else {
+			g.viewed = append(g.viewed, op+" "+strings.Join(a, " "))
 		}
 		g.mu.Unlock()
 	}
@@ -108,6 +111,8 @@ func newLinkLab(t *testing.T) *linkLab {
 		switch r.URL.Path {
 		case "/api/internal/session/resolve":
 			_ = json.NewEncoder(w).Encode(map[string]string{"userId": strings.TrimPrefix(in["token"].(string), "token-")})
+		case "/api/internal/gateway/view-authz":
+			_ = json.NewEncoder(w).Encode(map[string]bool{"allow": true})
 		case "/api/internal/access/check":
 			_ = json.NewEncoder(w).Encode(map[string]any{"allow": !lab.deny, "reason": "revoked"})
 		case "/api/internal/gateway/descriptor":
@@ -142,6 +147,10 @@ func newLinkLab(t *testing.T) *linkLab {
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		open.Add(1)
 		defer open.Done()
+		if r.URL.Path == "/guac-view" {
+			serveGuacView(lab.hub, ctrl, reg, w, r)
+			return
+		}
 		serveGuacTunnel(ctrl, reg, lab.hub, audit, w, r)
 	}))
 	lab.url = web.URL

@@ -204,6 +204,14 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 	ls := hub.Register(sessionID, siteID, userID, conn.Protocol, conn.Hostname, time.Now(), connID, connectorID, guacdAddr)
 	ls.SetAuth(sessionToken, clientIP) // checked again every minute (recheck.go)
 	ls.SetCapture(record, record && keystrokeLogging)
+	typing := &guacTyping{gate: cmdg, refused: func(why string) {
+		audit.Enqueue(auditEvent("DENY", "command_denied "+why, userID, siteID, conn.Hostname, r, http.StatusForbidden, 0))
+	}}
+	if keys != nil {
+		typing.keys = newKeyObserver(conn.Protocol, keys.start)
+		typing.log = func(evs []keyEvent) { kw.post(evs); ls.keyEvents(evs) }
+	}
+	ls.setGuacTyping(typing)
 	hub.clearEnded(userID, siteID)
 	if mod.ID != "" {
 		hub.Moderate(ls, mod, func() {
@@ -268,6 +276,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 			}
 			if on, ok := altScreenInstruction(inst); ok {
 				keys.setAlt(on) // for the keystroke log only: not recorded, not sent on
+				typing.keys.setAlt(on)
 				if cmdg != nil {
 					cmdg.setAlt(on)
 				}
@@ -301,7 +310,15 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				return
 			}
 			// Someone else holds control, or no moderator watches: the user's input is dropped.
-			data = vendorMessage(data, ls.vendorInputAllowed())
+			// What they held down is let go, or it would stay down for the one who types now.
+			allowed := ls.vendorInputAllowed()
+			if !allowed {
+				if werr := link.letGo(); werr != nil {
+					link.finish(werr)
+					return
+				}
+			}
+			data = vendorMessage(data, allowed)
 			if len(data) == 0 {
 				continue
 			}
@@ -323,7 +340,7 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				send, notes = cmdg.process(data)
 				for _, n := range notes {
 					_ = out.c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n))
-					audit.Enqueue(auditEvent("DENY", "command_denied "+n, userID, siteID, conn.Hostname, r, http.StatusForbidden, 0))
+					typing.refused(n)
 				}
 			}
 			if len(send) == 0 {
