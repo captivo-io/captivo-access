@@ -56,14 +56,8 @@ func (l *ranLine) ended(line string, now time.Time) (keyEvent, bool) {
 	if p != "" && !strings.HasPrefix(line, p) && strings.HasPrefix(l.left, p) {
 		line = l.left // zsh leaves the line with a move when there is a row below it
 	}
-	line = strings.TrimRight(line, " ")
-	if right != "" {
-		line = strings.TrimRight(strings.TrimSuffix(line, right), " ")
-	}
-	text := ""
-	if strings.HasPrefix(line, p) {
-		text = strings.TrimSpace(line[len(p):])
-	} else { // the prompt was drawn anew and differs: the whole line, rather than nothing
+	text, ok := commandOf(prompt, right, line)
+	if !ok { // the prompt was drawn anew and differs: the whole line, rather than nothing
 		text = strings.TrimSpace(line)
 		if typed != "" && strings.HasSuffix(text, typed) {
 			return keyEvent{}, false
@@ -76,6 +70,46 @@ func (l *ranLine) ended(line string, now time.Time) (keyEvent, bool) {
 		text = strings.ToValidUTF8(text[:termMaxLine], "")
 	}
 	return keyEvent{AtMs: now.Sub(l.start).Milliseconds(), Kind: "command", Text: hideSecrets(text), By: l.by, Ran: true}, true
+}
+
+// commandOf is the command on a line of the terminal behind this prompt, and before a prompt on
+// the right edge; not ok: the line does not begin with the prompt.
+func commandOf(prompt, right, line string) (string, bool) {
+	line = strings.TrimRight(line, " ")
+	if right != "" {
+		line = strings.TrimRight(strings.TrimSuffix(line, right), " ")
+	}
+	p := strings.TrimRight(prompt, " ")
+	if !strings.HasPrefix(line, p) {
+		return "", false
+	}
+	return strings.TrimSpace(line[len(p):]), true
+}
+
+// searchPrompt is what bash shows in the prompt's place while it searches the history (Ctrl-R).
+var searchPrompt = regexp.MustCompile("^\\((?:failed )?(?:reverse-)?i-search\\)`.*?': ")
+
+// command is the line being typed as it is shown now, "" when that cannot be told.
+func (l *ranLine) command(line string) string {
+	if !l.known || passwordPromptTail.MatchString(l.prompt) {
+		return ""
+	}
+	if at := searchPrompt.FindStringIndex(line); at != nil {
+		return strings.TrimSpace(line[at[1]:])
+	}
+	text, _ := commandOf(l.prompt, l.right, line)
+	return text
+}
+
+// command is the line being typed as the terminal shows it now.
+func (t *termLines) command() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.screen.alt {
+		return ""
+	}
+	line, _ := t.screen.line()
+	return t.ranLine.command(line)
 }
 
 // termReport is an answer of the terminal itself to a program's question (where is the
@@ -164,7 +198,7 @@ const pasteStart = "\x1b[200~"
 
 // lineOp is the instruction the patched guacd (guacd/command-line-notice.patch) sends for a
 // browser SSH session: "p" with the first key of a line, after Enter "d" when the cursor
-// moves down from it and "r" when the line has ended; then the line up to the cursor and the rest of it.
+// moves down from it and "r" when the line has ended, "q" when asked (ksAskLine); then the line up to the cursor and the rest of it.
 const lineOp = "12.captivo-line,"
 
 // lineInstruction reads that notice out of a raw guacd instruction.

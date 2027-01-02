@@ -270,3 +270,68 @@ func BenchmarkTermLinesOutput(b *testing.B) {
 		t.shown(out)
 	}
 }
+
+func TestRanLineCommandNow(t *testing.T) {
+	l := &ranLine{}
+	if got := l.command("$ rm x"); got != "" {
+		t.Errorf("no prompt known: %q", got)
+	}
+	l.prompted("$ ", 2)
+	for line, want := range map[string]string{
+		"$ rm -rf /x":                           "rm -rf /x",
+		"(reverse-i-search)`rm': rm -rf /x":     "rm -rf /x",
+		"(failed reverse-i-search)`rmz': rm /x": "rm /x",
+		"(i-search)`a': cat a":                  "cat a",
+		"other":                                 "",
+	} {
+		if got := l.command(line); got != want {
+			t.Errorf("%q: %q", line, got)
+		}
+	}
+}
+
+func TestGuacGatePartsAndOlderGuacd(t *testing.T) {
+	k := newGuacCmdGate(&CommandPolicy{Mode: "deny", Entries: []string{"reboot"}})
+	key := func(sym int) []byte {
+		n := fmt.Sprint(sym)
+		return append(encodeInstruction("key", n, "1"), encodeInstruction("key", n, "0")...)
+	}
+	msg := append(key(0xff52), key(ksReturn)...)
+	parts := k.parts(msg)
+	if len(parts) != 2 || string(parts[0])+string(parts[1]) != string(msg) {
+		t.Fatalf("%q", parts)
+	}
+	run := func(answer bool) bool { // whether it was let through
+		k.line("p", "$ ", "")
+		asked := 0
+		for _, p := range parts {
+			k.look(p, func(b []byte) error {
+				asked++
+				if answer {
+					k.line("q", "$ reboot", "")
+				}
+				return nil
+			})
+			if _, notes := k.process(p); len(notes) > 0 {
+				return false
+			}
+		}
+		return true
+	}
+	if run(true) {
+		t.Error("reboot from the history was let through")
+	}
+	for range 2 { // no answer: as before
+		if !run(false) {
+			t.Error("refused without knowing the line")
+		}
+	}
+	start := time.Now()
+	run(false)
+	if d := time.Since(start); d > 100*time.Millisecond {
+		t.Errorf("an older guacd is still asked: %v", d)
+	}
+	if out, _ := k.process(key(ksAskLine)); len(out) != 0 {
+		t.Errorf("the browser's own question went on: %q", out)
+	}
+}

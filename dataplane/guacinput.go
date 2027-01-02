@@ -147,15 +147,22 @@ func (c *controllerInput) message(data []byte) error {
 		c.typedIn = true
 		c.typing.typed(data, c.viewer.who())
 		if c.gate != nil {
-			var notes []string
-			data, notes = c.gate.process(data)
-			for _, n := range notes {
-				c.notify(n)
-				c.typing.refused(n)
+			for _, part := range c.gate.parts(data) {
+				c.gate.look(part, c.write)
+				part, notes := c.gate.process(part)
+				for _, n := range notes {
+					c.notify(n)
+					c.typing.refused(n)
+				}
+				if len(part) == 0 {
+					continue
+				}
+				c.held.note(part)
+				if err := c.write(part); err != nil {
+					return err
+				}
 			}
-			if len(data) == 0 {
-				return nil
-			}
+			return nil
 		}
 		c.held.note(data)
 	}

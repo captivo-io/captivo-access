@@ -289,6 +289,9 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 				continue
 			}
 			if phase, before, after, ok := lineInstruction(inst); ok { // for the keystroke log only, as well
+				if cmdg != nil {
+					cmdg.line(phase, before, after)
+				}
 				if evs := ran.notice(phase, before, after, time.Now()); len(evs) > 0 {
 					kw.later(evs)
 					ls.keyEvents(evs)

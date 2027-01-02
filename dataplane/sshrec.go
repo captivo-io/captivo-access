@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -303,18 +304,14 @@ func (r *sshRecSession) adminInput(msg []byte) {
 	r.mu.Lock()
 	by := byOf(r.controlWho)
 	r.mu.Unlock()
-	out := target.holdBackRefused([]byte(in.D))
 	target.mu.Lock()
 	var evs []keyEvent
 	if target.admin != nil {
 		evs = target.admin.typed([]byte(in.D), r.j.d.now())
-		target.ran.keys(out, target.admin.last, by)
 	}
 	target.mu.Unlock()
-	if len(out) > 0 {
-		if _, err := target.server.Write(out); err != nil {
-			return
-		}
+	if target.pass([]byte(in.D), true, by) != nil {
+		return
 	}
 	for i := range evs {
 		evs[i].By = by
@@ -467,6 +464,8 @@ type sshRecChannel struct {
 	lines   *lineObserver
 	admin   *lineObserver // what an admin who took control typed (takeover)
 	ran     *termLines    // what the shell ran, read off the terminal
+	keyAt   time.Time     // when typed input last went to the server
+	shownAt time.Time     // when the terminal last showed something
 	cmds    *cmdGate      // the resource's command list on a typed shell line (cmdgate.go); nil: none
 	gate    *sftpGate
 	moved   int64 // scp / rsync bytes
@@ -672,6 +671,8 @@ func (c *sshRecChannel) userRequests(creqs <-chan *ssh.Request) {
 			if r.keys != nil || r.ls != nil {
 				c.lines = &lineObserver{start: r.start}
 				c.admin = &lineObserver{start: r.start}
+			}
+			if c.lines != nil || c.cmds != nil {
 				c.ran = newTermLines(r.start, c.cols, c.rows, r.j.d.now)
 			}
 			num, cols, rows := c.num, c.cols, c.rows
@@ -842,24 +843,82 @@ func (c *sshRecChannel) pumpUp() {
 				c.moved += int64(n)
 				c.mu.Unlock()
 			}
-			send := buf[:n]
 			if kind == chanTerminal {
-				send = c.holdBackRefused(send)
-				c.mu.Lock()
-				if c.lines != nil {
-					c.ran.keys(send, c.lines.last, "")
-				}
-				c.mu.Unlock()
-			}
-			if len(send) > 0 {
-				if _, werr := c.server.Write(send); werr != nil {
+				if c.pass(buf[:n], false, "") != nil {
 					return
 				}
+			} else if _, werr := c.server.Write(buf[:n]); werr != nil {
+				return
 			}
 		}
 		if err != nil {
 			return
 		}
+	}
+}
+
+// pass sends typed input on to the server, through the resource's command list. admin: it
+// comes from whoever took control.
+func (c *sshRecChannel) pass(b []byte, admin bool, by string) error {
+	for len(b) > 0 {
+		part := b
+		c.mu.Lock()
+		listed := c.cmds != nil
+		c.mu.Unlock()
+		if listed {
+			if i := bytes.IndexAny(b[1:], "\r\n\x0f"); i >= 0 {
+				part = b[:i+1] // each Enter by itself: what is before it must show first
+			}
+			if strings.IndexByte("\r\n\x0f", part[0]) >= 0 {
+				c.look()
+			}
+		}
+		b = b[len(part):]
+		out := c.holdBackRefused(part)
+		typed := ""
+		c.mu.Lock()
+		lines := c.lines
+		if admin {
+			lines = c.admin
+		}
+		if lines != nil {
+			typed = lines.last
+		}
+		c.ran.keys(out, typed, by)
+		c.keyAt = time.Now()
+		c.mu.Unlock()
+		if len(out) > 0 {
+			if _, err := c.server.Write(out); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// How long Enter waits for the terminal to show what the keys before it did: until it has been
+// quiet, or at most.
+const (
+	lookQuiet = 40 * time.Millisecond
+	lookMost  = 300 * time.Millisecond
+)
+
+// look tells the command list the line the terminal shows, where that is not the one typed.
+func (c *sshRecChannel) look() {
+	for {
+		c.mu.Lock()
+		if c.cmds == nil || !c.cmds.needsLook() {
+			c.mu.Unlock()
+			return
+		}
+		since := time.Since(c.keyAt)
+		if since >= lookMost || c.shownAt.After(c.keyAt) && time.Since(c.shownAt) >= lookQuiet {
+			c.cmds.onScreen = c.ran.command()
+			c.mu.Unlock()
+			return
+		}
+		c.mu.Unlock()
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -1005,6 +1064,7 @@ func (c *sshRecChannel) shown(b []byte, kind int, stderr bool) {
 			c.admin.shown(b)
 		}
 		ran := c.ran.shown(b)
+		c.shownAt = time.Now()
 		num := c.num
 		c.mu.Unlock()
 		if !ok {

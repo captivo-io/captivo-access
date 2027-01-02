@@ -187,6 +187,20 @@ func asksToLeave(data []byte) bool {
 // a connection that has been cut off since goes nowhere: the keys were let go
 // already, and the next connection may be typing.
 func (l *guacLink) input(out *guacBrowser, data []byte) (notes []string, err error) {
+	if l.gate == nil {
+		return l.inputPart(out, data)
+	}
+	for _, part := range l.gate.parts(data) {
+		n, err := l.inputPart(out, part)
+		notes = append(notes, n...)
+		if err != nil {
+			return notes, err
+		}
+	}
+	return notes, nil
+}
+
+func (l *guacLink) inputPart(out *guacBrowser, data []byte) (notes []string, err error) {
 	l.gmu.Lock()
 	defer l.gmu.Unlock()
 	l.mu.Lock()
@@ -197,6 +211,7 @@ func (l *guacLink) input(out *guacBrowser, data []byte) (notes []string, err err
 	}
 	// From here on it is all sent: the list and the terminal hold the same line.
 	if l.gate != nil {
+		l.gate.look(data, func(b []byte) error { _, err := l.guac.Write(b); return err })
 		data, notes = l.gate.process(data)
 	}
 	if len(data) == 0 {

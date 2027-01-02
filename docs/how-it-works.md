@@ -1476,7 +1476,12 @@ those. It applies to SSH, `kubectl exec`, Redis and MongoDB resources.
   has many ways to write a command. Give the account only the rights it needs on
   the server, and use an allow list where the choice of commands matters.
 - **A typed shell line** is checked as it is typed, before the shell expands
-  aliases, history and scripts, so there either kind of list is a guardrail. A
+  aliases, variables and scripts, so there either kind of list is a guardrail. A
+  line from the history, a search (Ctrl-R) or Tab is not what was typed: a deny
+  list reads it from the terminal before Enter goes on (Enter waits up to 0.3
+  seconds for the terminal to show it; in browser SSH guacd is asked, which takes
+  a connector of 2.125.0 or newer), and lets it through when it cannot be read.
+  An allow list refuses such a line. `!!` and `!name` are not opened up. A
   command sent whole (`ssh host cmd`, `kubectl exec -- cmd`) is checked whole.
 
 ## Database resources (your own client, every query logged)

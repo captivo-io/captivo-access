@@ -120,6 +120,12 @@ int main(void) {
     failed += check("a full-screen program", "");
     show("\x1b[?1049l\r\n");
 
+    show("\x1b[2J\x1b[H$ ");
+    key(0xFF52);
+    show("reboot");
+    key(CAPTIVO_KEY_ASK_LINE);
+    failed += check("the line, when asked", "1.p,2.$ ,0.;1.q,8.$ reboot,0.;");
+
     /* A command longer than the terminal is wide is one line. */
     char line[300];
     memset(line, 'w', sizeof(line) - 1);
