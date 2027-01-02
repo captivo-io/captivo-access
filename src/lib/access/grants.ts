@@ -166,7 +166,7 @@ export async function listUserGrants(userId: string) {
       checkoutDenied: true,
       // The tile fields (icon, colour, logo, and the address the automatic icon reads)
       // stay on the server: callers map out only what they show.
-      site: { select: { id: true, name: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, ticketMode: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
+      site: { select: { id: true, name: true, description: true, hostname: true, recordSessions: true, nativeRdp: true, nativeSsh: true, requireModerator: true, passwordCheckout: true, logoType: true, accessMode: true, ticketMode: true, upstreamUrl: true, iconName: true, iconColor: true, logoBg: true, ...siteRoutingSelect, vaultCredential: { select: { guacParams: true, targetHost: true, targetPort: true, protocol: true, secretKind: true, secretSource: true, sealedTo: true } } } },
     },
   });
 }

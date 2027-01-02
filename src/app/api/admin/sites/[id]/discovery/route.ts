@@ -139,7 +139,7 @@ export const POST = withTenantRoute(async (req: NextRequest, { params }: { param
         const s = await tx.site.create({
           data: {
             connectorId: src.connectorId, connectorGroupId: src.connectorGroupId, name: siteName, hostname: null, upstreamUrl: null,
-            description: `Taken over from "${src.name}" by account discovery.`, recordSessions: src.recordSessions, keystrokeLogging: isDb ? false : src.keystrokeLogging,
+            description: null, recordSessions: src.recordSessions, keystrokeLogging: isDb ? false : src.keystrokeLogging,
             watermark: src.watermark, clipboardMode: src.clipboardMode, nativeSsh: res.platform === "linux" && keepNative, nativeRdp: res.platform === "windows" && keepNative, requireModerator: isDb ? false : src.requireModerator, accessMode: isDb ? "DATABASE" : "GATEWAY",
           },
           select: { id: true },

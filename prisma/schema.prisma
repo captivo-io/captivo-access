@@ -125,6 +125,8 @@ model User {
   name           String
   phone          String?
   company        String?
+  /// Resources kept at the top of My access (src/lib/portal/favorites.ts): site ids.
+  favoriteSites  String[]       @default([])
   timezone       String? // per-user display timezone override (IANA); null = inherit
   checkouts      CredentialCheckout[]
   role           Role

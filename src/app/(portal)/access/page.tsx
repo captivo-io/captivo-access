@@ -10,6 +10,7 @@ import { effectiveMode } from "@/lib/ticketing/rules";
 import { recordingEnabled } from "@/lib/recording/enabled";
 import { effectiveRecordSessions } from "@/lib/recording/mode";
 import { listRecordings } from "@/lib/recording/query";
+import { portalDescription } from "@/lib/portal/favorites";
 import { remaining } from "@/lib/portal/time-remaining";
 import { securityStatus } from "@/lib/portal/security-status";
 import { launchHref } from "@/lib/portal/launch-href";
@@ -36,12 +37,13 @@ async function AccessPageImpl() {
   // vendor-facing "sessions are recorded" claim honors required/off, not the raw toggle.
   const recMode = await resolvedRecordingMode();
 
-  const [grants, passkeyCount, recentRes, ticketSys, requireJustification] = await Promise.all([
+  const [grants, passkeyCount, recentRes, ticketSys, requireJustification, me] = await Promise.all([
     listUserGrants(user.id),
     db.passkey.count({ where: { userId: user.id } }),
     listRecordings({ userId: user.id, limit: 3, offset: 0 }),
     loadTicketSystem(),
     resolvedRequireRequestJustification(),
+    db.user.findUnique({ where: { id: user.id }, select: { favoriteSites: true } }),
   ]);
   const asked = grants.map((g) => ({ ...g, siteId: g.site.id }));
 
@@ -81,6 +83,7 @@ async function AccessPageImpl() {
     const card: CardVM = {
       id: g.id,
       siteName: g.site.name,
+      description: portalDescription(g.site.description),
       hostname: g.site.hostname ?? "",
       accessMode: g.site.accessMode,
       hasLogo: g.site.logoType != null,
@@ -128,6 +131,7 @@ async function AccessPageImpl() {
       anyRecorded={anyRecorded}
       allRecorded={allRecorded && !cards.some((c) => (c.rdpHref && !c.rdpRecorded) || (c.sshHref && !c.sshRecorded))}
       cards={cards}
+      favorites={me?.favoriteSites ?? []}
       upcoming={upcoming}
       recent={recent}
       security={security}

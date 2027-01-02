@@ -11,6 +11,8 @@ import type { StatusLine } from "@/lib/portal/security-status";
 export interface CardVM {
   id: string;
   siteName: string;
+  /** What the admin wrote for the people with access. */
+  description?: string | null;
   hostname: string;
   accessMode: string;
   hasLogo: boolean;
@@ -58,10 +60,10 @@ const STATUS_ICON: Record<StatusLine["tone"], { icon: "key" | "video" | "shield"
  *  left, security status, scheduled access and recent sessions on the right. */
 export function PortalHome(props: {
   firstName: string; activeCount: number; anyRecorded: boolean; allRecorded: boolean;
-  cards: CardVM[]; upcoming: CardVM[]; recent: RecentVM[]; security: StatusLine[];
+  cards: CardVM[]; favorites: string[]; upcoming: CardVM[]; recent: RecentVM[]; security: StatusLine[];
   requireJustification: boolean;
 }) {
-  const { firstName, activeCount, anyRecorded, allRecorded, cards, upcoming, recent, security, requireJustification } = props;
+  const { firstName, activeCount, anyRecorded, allRecorded, cards, favorites, upcoming, recent, security, requireJustification } = props;
   return (
     <>
       <div className="page-head">
@@ -74,7 +76,7 @@ export function PortalHome(props: {
       </div>
 
       <div className="ma-grid">
-        <AccessCards cards={cards} />
+        <AccessCards cards={cards} favorites={favorites} />
 
         <div className="ma-rail">
           <section className="card">
