@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strconv"
 	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -35,12 +36,17 @@ type guacTerm struct {
 	mu                     sync.Mutex
 	g                      *cmdGate
 	ctrl, alt, meta, shift bool // as guacd has them
+
+	keyAt   time.Time   // when a key last went on
+	shell   ranLine     // the prompt of the line being typed
+	answer  chan string // guacd's answers to ksAskLine: the command on the line
+	unheard int         // questions in a row guacd did not answer: it is an older one
 }
 
 const pasteOff = "pasting is off while this resource has a command list"
 
 func newGuacCmdGate(p *CommandPolicy) *guacCmdGate {
-	return (&guacCmdGate{guacTerm: &guacTerm{g: newCmdGate(p)}}).another()
+	return (&guacCmdGate{guacTerm: &guacTerm{g: newCmdGate(p), answer: make(chan string, 1)}}).another()
 }
 
 // another is the gate of one more connection that types into the same terminal.
@@ -171,6 +177,98 @@ func ctrlC() []byte {
 	}, nil)
 }
 
+// ksAskLine is a key no keyboard has: the patched guacd sends nothing to the shell for it and
+// tells the line the cursor is on (guacd/command-line-notice.patch). An older one ignores it.
+const ksAskLine = 0xfdf0
+
+const (
+	askAfter = 150 * time.Millisecond // since the last key: what it did must show first
+	askMost  = 400 * time.Millisecond
+)
+
+// line takes guacd's notice of the terminal's line (lineInstruction).
+func (k *guacTerm) line(phase, before, after string) {
+	k.shell.mu.Lock()
+	defer k.shell.mu.Unlock()
+	switch phase {
+	case "p":
+		k.shell.prompted(before+after, len(before))
+	case "q":
+		select {
+		case k.answer <- k.shell.command(before + after):
+		default:
+		}
+	}
+}
+
+// runs: this key-down makes the shell run its line.
+func (k *guacCmdGate) runs(in guacInst) bool {
+	if in.op != "key" || len(in.args) < 2 || in.args[1] != "1" {
+		return false
+	}
+	switch keysym, _ := strconv.Atoi(in.args[0]); keysym {
+	case ksReturn, ksKPEnter:
+		return true
+	case 'j', 'm', 'o', 'J', 'M', 'O':
+		return k.ctrl
+	}
+	return false
+}
+
+// parts cuts a message before each Enter, so that what comes before it can show first.
+func (k *guacCmdGate) parts(raw []byte) [][]byte {
+	insts, err := splitInstructions(raw)
+	if err != nil || len(insts) < 2 {
+		return [][]byte{raw}
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	var out [][]byte
+	var cur []byte
+	for _, in := range insts {
+		if len(cur) > 0 && k.runs(in) {
+			out, cur = append(out, cur), nil
+		}
+		cur = append(cur, in.raw...)
+	}
+	return append(out, cur)
+}
+
+// look asks guacd, before an Enter goes on, for the line the terminal shows, where a deny list
+// needs it. Not with k.mu held: the answer comes with what guacd sends.
+func (k *guacCmdGate) look(part []byte, write func([]byte) error) {
+	insts, err := splitInstructions(part)
+	if err != nil || len(insts) == 0 {
+		return
+	}
+	k.mu.Lock()
+	ask := k.runs(insts[0]) && !k.alt && k.unheard < 2 && k.g.needsLook()
+	wait := askAfter - time.Since(k.keyAt)
+	k.mu.Unlock()
+	if !ask {
+		return
+	}
+	time.Sleep(wait)
+	select {
+	case <-k.answer:
+	default:
+	}
+	key := strconv.Itoa(ksAskLine)
+	if write(append(encodeInstruction("key", key, "1"), encodeInstruction("key", key, "0")...)) != nil {
+		return
+	}
+	select {
+	case line := <-k.answer:
+		k.mu.Lock()
+		k.g.onScreen, k.unheard = line, 0
+		k.mu.Unlock()
+	case <-time.After(askMost):
+		k.mu.Lock()
+		k.unheard++
+		k.mu.Unlock()
+	}
+}
+
 // process takes one browser message and returns what to forward to guacd, and the notices to show.
 func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 	insts, err := splitInstructions(raw)
@@ -211,6 +309,9 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 			continue
 		}
 		keysym, _ := strconv.Atoi(args[0])
+		if keysym == ksAskLine {
+			continue // ours
+		}
 		down := args[1] == "1"
 		if k.modifier(keysym, down) {
 			out.Write(in.raw)
@@ -235,6 +336,7 @@ func (k *guacCmdGate) process(raw []byte) ([]byte, []string) {
 			continue
 		}
 		_, refused := k.g.filter(b)
+		k.keyAt = time.Now()
 		if len(refused) == 0 {
 			out.Write(in.raw)
 			continue

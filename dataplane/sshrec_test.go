@@ -451,6 +451,49 @@ func TestRecordedSSHLogsACommandFromTheHistory(t *testing.T) {
 	}
 }
 
+// A deny list judges a command from the history by what the terminal shows.
+func TestRecordedSSHRefusesADeniedCommandFromTheHistory(t *testing.T) {
+	for _, burst := range []bool{false, true} { // Enter right behind the recall, in the same read
+		r := recordedJumpRig(t, sshTarget{Record: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD", Commands: &CommandPolicy{Name: "db", Mode: "deny", Entries: []string{"mysql"}}})
+		c, _, err := r.innerClient(t)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-r.noted
+		s, err := c.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.RequestPty("xterm", 24, 80, ssh.TerminalModes{}); err != nil {
+			t.Fatal(err)
+		}
+		in, _ := s.StdinPipe()
+		var mu sync.Mutex
+		var out bytes.Buffer
+		s.Stdout = writerFunc(func(p []byte) (int, error) { mu.Lock(); defer mu.Unlock(); return out.Write(p) })
+		if err := s.Shell(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(80 * time.Millisecond)
+		keys := []string{"\x10", "\r", "uptime", "\r", "exit", "\r"}
+		if burst {
+			keys = []string{"\x10\r", "uptime\r", "exit\r"}
+		}
+		for _, k := range keys {
+			_, _ = io.WriteString(in, k)
+			time.Sleep(80 * time.Millisecond)
+		}
+		_ = s.Wait()
+		c.Close()
+		mu.Lock()
+		shown := out.String()
+		mu.Unlock()
+		if strings.Contains(shown, "out of mysql") || !strings.Contains(shown, "out of uptime") || !strings.Contains(shown, "Command refused") {
+			t.Errorf("burst %v: %q", burst, shown)
+		}
+	}
+}
+
 func TestRecordedSSHRefusesAChangedServerKey(t *testing.T) {
 	r := recordedJumpRig(t, sshTarget{Record: true, FileTransfer: "none", Username: "ops", Secret: "pw", SecretKind: "PASSWORD", PinnedHostKey: "SHA256:before"})
 	_, _, err := r.innerClient(t)

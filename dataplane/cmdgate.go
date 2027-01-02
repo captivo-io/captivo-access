@@ -16,8 +16,9 @@ import (
 // place: the shell drops the line and shows a fresh prompt, on bash with readline and on a plain
 // sh alike. A line it cannot rebuild with confidence (edited with cursor keys, completed in the
 // command word, recalled from history or searched) is "uncertain": an allow list refuses it,
-// because it cannot be checked; a deny list lets it through, because refusing every history
-// recall would make a shell unusable. Keys typed into a full-screen program (vim, less) are not
+// because it cannot be checked; a deny list judges it as the terminal shows it (look), and lets
+// it through when that is not known, because refusing every history recall would make a shell
+// unusable. Keys typed into a full-screen program (vim, less) are not
 // lines for the shell and are passed through, which is also why an allow list that lets such a
 // program run lets the user out of the list.
 type cmdGate struct {
@@ -28,6 +29,8 @@ type cmdGate struct {
 	paste     bool // inside a bracketed paste, which began at pasted
 	pasted    int
 	uncertain bool
+	tabbed    bool      // something was completed
+	onScreen  string    // the line as the terminal shows it, for the Enter that comes next
 	moved     bool      // the cursor may not be at the end, so a deletion takes something else
 	quoted    bool      // after Ctrl-V: the next key is text, whatever it is
 	maybe     bool      // after Ctrl-Q: the same, unless the terminal took the Ctrl-Q for itself
@@ -119,6 +122,7 @@ func (g *cmdGate) lost() { g.uncertain, g.moved = true, true }
 
 // clear empties the line.
 func (g *cmdGate) clear() {
+	g.tabbed, g.onScreen = false, ""
 	g.line, g.uncertain, g.moved, g.ahead, g.secret = g.line[:0], false, false, 0, ""
 }
 
@@ -297,6 +301,7 @@ func (g *cmdGate) filter(b []byte) (out []byte, refusals []string) {
 			}
 			out = append(out, raw...)
 		case r == 0x09: // Tab: completion. Only a completed command word changes what runs.
+			g.tabbed = true
 			cmds := cmdSeparators.Split(string(g.line), -1)
 			if !strings.Contains(strings.TrimLeft(cmds[len(cmds)-1], " "), " ") {
 				g.uncertain = true
@@ -340,7 +345,16 @@ func (g *cmdGate) decide() (bool, string) {
 			}
 		}
 	}
-	return g.check(g.line)
+	if ok, why := g.check(g.line); !ok || g.onScreen == "" {
+		return ok, why
+	}
+	return g.check([]rune(g.onScreen))
+}
+
+// needsLook: the shell's line is not the one typed, and a deny list should see it before Enter
+// goes on. The caller then finds out what the terminal shows, and sets onScreen.
+func (g *cmdGate) needsLook() bool {
+	return g.policy.Mode != "allow" && !g.alt.on && !g.paste && !g.quoted && (g.uncertain || g.tabbed) && !g.answersSecret()
 }
 
 func (g *cmdGate) check(line []rune) (bool, string) {

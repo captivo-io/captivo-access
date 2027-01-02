@@ -186,7 +186,7 @@ export function ProfilesView({ workspace, profiles, lists }: { workspace: string
           </div>
           <div>
             <span className="pr-gt"><span className="pr-tag warn">GUARDRAIL</span>Interactive shells</span>
-            <span className="pr-gd">Captivo sees the line the user types. The shell then expands aliases, history, completion and scripts, so a list catches what is typed but is not a wall.</span>
+            <span className="pr-gd">Captivo sees the line the user types, and a block list also checks one from the history or Tab as the terminal shows it. Aliases, variables and scripts are not opened up, so a list is not a wall.</span>
             <span className="pr-gd strong">Also give the account only the rights it needs on the server.</span>
           </div>
         </div>
