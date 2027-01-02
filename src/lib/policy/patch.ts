@@ -51,6 +51,7 @@ const PLATFORM_RULES: Record<keyof PlatformSettings, Rule> = {
   notifyAccessDecisions: { kind: "bool" },
   notifyAccessEnding: { kind: "bool" },
   notifyUnusualAccess: { kind: "bool" },
+  notifyUnusualPerson: { kind: "bool" },
   requireRequestJustification: { kind: "bool" },
   sessionInvitesEnabled: { kind: "bool" },
   guestRequireSecondFactor: { kind: "bool" },

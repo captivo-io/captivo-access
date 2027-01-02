@@ -1727,6 +1727,15 @@ admins once of a network (/16, /32 for IPv6) or an hour (within two) that is not
 among them. It runs after the log is written and never stops or delays a connection
 (`src/lib/access/unusual.ts`).
 
+*Ask the person too* (`notifyUnusualPerson`, off by default) mails the person about the
+same connection. The link (`/not-me/<token>`, signed, 7 days, bound to the workspace,
+the person and one row of the access log) needs no sign-in, and opening it changes
+nothing. Its button deletes the person's sign-ins, revokes their tickets on the data
+plane, writes `access.not_recognized` and tells the admins, once per connection. The
+account stays enabled: that is the admins' decision. What came from a network the
+person disowned no longer counts as their habit, up to the moment they said so
+(`src/lib/access/not-me.ts`).
+
 A resource can require a moderator: nobody works on it alone. A session starts
 only when a moderator joins it, and the user's keyboard and mouse work only
 while that moderator watches.

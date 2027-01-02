@@ -103,6 +103,7 @@ async function PolicyPageImpl() {
     notifyAccessDecisions: s.notifyAccessDecisions ?? true,
     notifyAccessEnding: s.notifyAccessEnding ?? false,
     notifyUnusualAccess: s.notifyUnusualAccess ?? false,
+    notifyUnusualPerson: s.notifyUnusualPerson ?? false,
     guac: paramsToGuacFields(guac),
   };
 

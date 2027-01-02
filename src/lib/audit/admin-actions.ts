@@ -4,6 +4,7 @@ const LABELS: Record<string, string> = {
   "grant.approve": "Grant approved",
   "grant.first_approval": "First of two approvals given",
   "access.unusual": "Unusual access noticed",
+  "access.not_recognized": "Connection not recognized by its person",
   "grant.deny": "Grant denied",
   "grant.revoke": "Grant revoked",
   "session.terminate": "Session terminated",

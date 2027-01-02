@@ -19,7 +19,7 @@ export function webhookShape(format: string | null | undefined, url: string): "j
 }
 
 export interface WebhookEvent {
-  event: "site_down" | "site_recovered" | "access_request" | "moderation_request" | "unusual_access" | "test";
+  event: "site_down" | "site_recovered" | "access_request" | "moderation_request" | "unusual_access" | "access_not_recognized" | "test";
   title: string;
   /** One sentence, the `text` of the JSON. */
   text: string;
@@ -120,6 +120,17 @@ export function unusualEvent(o: { person: string; email: string; site: string; i
     data: { person: o.person, email: o.email, site: o.site, ip: o.ip ?? undefined, url },
     lines: [["Person", `${o.person} (${o.email})`], ["Resource", o.site], ["Address", o.ip], ["Time", o.when], ["Why", o.why.join(" ")]],
     link: { label: "Open live sessions", url },
+  };
+}
+
+export function notRecognizedEvent(o: { person: string; email: string; site: string; ip: string | null; when: string; consoleUrl: string }): WebhookEvent {
+  const url = `${o.consoleUrl}/admin/users`;
+  return {
+    event: "access_not_recognized", title: "Connection not recognized",
+    text: `${o.person} (${o.email}) says the connection to ${o.site}${o.ip ? ` from ${o.ip}` : ""} was not them. Their sessions and sign-ins were ended.`,
+    data: { person: o.person, email: o.email, site: o.site, ip: o.ip ?? undefined, url },
+    lines: [["Person", `${o.person} (${o.email})`], ["Resource", o.site], ["Address", o.ip], ["Time", o.when], ["Done", "Their sessions and sign-ins were ended."]],
+    link: { label: "Open users", url },
   };
 }
 

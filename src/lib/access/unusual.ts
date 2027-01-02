@@ -29,6 +29,18 @@ export function networkOf(ip: string | null | undefined): string | null {
   return [left[0], left[1]].map((g) => parseInt(g || "0", 16).toString(16)).join(":");
 }
 
+/** A connection its person said was not them, and when they said so. */
+export interface Denied { ip: string | null; at: Date }
+
+/**
+ * Without what somebody else did in the person's name: what came from a network
+ * they disowned, up to when they said so, is no habit of theirs. What comes from
+ * it later counts again, so that a mistaken click is not told of forever.
+ */
+export function ownOnly<T extends Opened>(before: T[], denied: Denied[]): T[] {
+  return before.filter((o) => !denied.some((d) => o.at <= d.at && networkOf(d.ip) !== null && networkOf(o.ip) === networkOf(d.ip)));
+}
+
 /** The hour of the day (0-23) in a zone. */
 export function hourIn(at: Date, zone: string): number {
   return Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: zone }).format(at));

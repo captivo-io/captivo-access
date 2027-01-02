@@ -50,6 +50,37 @@ export function approvalRequestEmail(input: {
   return { subject, html, text };
 }
 
+/** To the person: a connection in their name that is unlike their earlier ones. */
+export function wasItYouEmail(input: { site: string; ip: string | null; when: string; network: boolean; hour: boolean; link: string; days: number }): { subject: string; html: string; text: string } {
+  const subject = `Was this you? Connection to ${input.site}`;
+  const why = [...(input.network ? ["from a network you have not used in the last 90 days"] : []), ...(input.hour ? ["at an hour you do not usually connect at"] : [])].join(" and ");
+  const { html, text } = renderEmail({
+    heading: "Was this you?",
+    bodyLines: [
+      `Somebody connected to ${escapeHtml(input.site)} in your name${input.ip ? ` from ${escapeHtml(input.ip)}` : ""}, ${escapeHtml(input.when)}: ${why}.`,
+      "If it was you, there is nothing to do.",
+      `If it was not, use the button and confirm on the page. Everything open in your name ends at once and your administrators are told. The link works for ${input.days} days.`,
+    ],
+    button: { label: "It was not me", url: input.link },
+  });
+  return { subject, html, text };
+}
+
+/** To the admins: the person says the connection was not them. */
+export function notRecognizedEmail(input: { person: string; email: string; site: string; ip: string | null; when: string; consoleUrl: string }): { subject: string; html: string; text: string } {
+  const subject = `Not recognized: ${input.person} says the connection to ${input.site} was not them`;
+  const { html, text } = renderEmail({
+    heading: "Connection not recognized",
+    bodyLines: [
+      `${escapeHtml(input.person)} (${escapeHtml(input.email)}) says the connection to ${escapeHtml(input.site)}${input.ip ? ` from ${escapeHtml(input.ip)}` : ""}, ${escapeHtml(input.when)}, was not them.`,
+      "Their sessions and sign-ins were ended. The account still works: whoever can sign in as this person can do so again.",
+      "Talk to the person. If somebody else has their device or password, disable the account until that is settled, and look at what was done in the access log and the recording.",
+    ],
+    button: input.consoleUrl ? { label: "Open users", url: `${input.consoleUrl}/admin/users` } : undefined,
+  });
+  return { subject, html, text };
+}
+
 /** Access that waits for one more yes (or for both, when an admin gave themselves access). */
 export function unusualAccessEmail(input: { person: string; email: string; site: string; ip: string | null; when: string; why: string[]; consoleUrl: string }): { subject: string; html: string; text: string } {
   const subject = `Unusual access: ${input.person} on ${input.site}`;
