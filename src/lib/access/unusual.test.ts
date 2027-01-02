@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { networkOf, unusual, unusualText, type Opened } from "./unusual";
+import { ownOnly, networkOf, unusual, unusualText, type Opened } from "./unusual";
 
 const at = (d: string) => new Date(d);
 // Twelve working days, two connections each, 09:00 and 15:00 in Istanbul.
@@ -50,5 +50,14 @@ describe("networkOf", () => {
     expect(networkOf("::1")).toBe("0:0");
     expect(networkOf("fe80::1%eth0")).toBe("fe80:0");
     for (const x of [null, "", "x", "1.2.3"]) expect(networkOf(x)).toBeNull();
+  });
+});
+
+describe("ownOnly", () => {
+  const at = (h: number) => new Date(Date.UTC(2027, 0, 1, h));
+  it("drops a disowned network up to when it was disowned, and nothing else", () => {
+    const past = [{ at: at(1), ip: "198.51.100.7" }, { at: at(2), ip: "203.0.113.5" }, { at: at(3), ip: null }, { at: at(9), ip: "198.51.1.1" }];
+    expect(ownOnly(past, [{ at: at(5), ip: "198.51.100.7" }])).toEqual(past.slice(1));
+    expect(ownOnly(past, [{ at: at(5), ip: null }])).toEqual(past);
   });
 });

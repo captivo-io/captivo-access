@@ -8,7 +8,7 @@ import type { PlatformSettings } from "@/lib/settings/platform";
 const platform = Object.fromEntries([
   "auditRetentionDays", "inviteTtlHours", "notificationWebhookUrl", "vendorIpAllowlist", "maxGrantDays", "recordingConsentRequired",
   "watermarkDefault", "clipboardDefault", "displayTimezone", "recordingRetentionDays", "defaultConnectorLogLevel", "externalAnchorEnabled",
-  "anchorTsaUrl", "anchorTsaAuth", "notifySiteHealth", "notifyAccessRequests", "notifyAccessDecisions", "notifyAccessEnding", "notifyUnusualAccess", "requireRequestJustification",
+  "anchorTsaUrl", "anchorTsaAuth", "notifySiteHealth", "notifyAccessRequests", "notifyAccessDecisions", "notifyAccessEnding", "notifyUnusualAccess", "notifyUnusualPerson", "requireRequestJustification",
   "keystrokeLoggingMode", "recordingMode", "isolatedEgressDefault", "isolatedFileTransferDefault", "webAppFileTransferDefault",
 ].map((k) => [k, null])) as unknown as PlatformSettings;
 const current = { session: { idleTimeoutMinutes: null, maxSessionHours: null, maxConcurrentPerUser: null, requireSecondFactor: false }, platform };

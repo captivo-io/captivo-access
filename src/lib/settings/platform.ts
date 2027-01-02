@@ -31,6 +31,7 @@ export interface PlatformSettings {
   notifyAccessDecisions: boolean | null;
   notifyAccessEnding: boolean | null;
   notifyUnusualAccess: boolean | null;
+  notifyUnusualPerson: boolean | null;
   requireRequestJustification: boolean | null;
   keystrokeLoggingMode: string | null;
   recordingMode: string | null;
@@ -66,6 +67,7 @@ const EMPTY: PlatformSettings = {
   notifyAccessDecisions: null,
   notifyAccessEnding: null,
   notifyUnusualAccess: null,
+  notifyUnusualPerson: null,
   requireRequestJustification: null,
   keystrokeLoggingMode: null,
   recordingMode: null,
@@ -117,6 +119,7 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
     notifyAccessDecisions: c?.notifyAccessDecisions ?? null,
     notifyAccessEnding: c?.notifyAccessEnding ?? null,
     notifyUnusualAccess: c?.notifyUnusualAccess ?? null,
+    notifyUnusualPerson: c?.notifyUnusualPerson ?? null,
     requireRequestJustification: c?.requireRequestJustification ?? null,
     keystrokeLoggingMode: c?.keystrokeLoggingMode ?? null,
     recordingMode: c?.recordingMode ?? null,
