@@ -248,6 +248,23 @@ describe.skipIf(!OWNER_URL)("account discovery", () => {
     const audit = await owner.adminAuditEvent.findFirst({ where: { action: "resource.usage_scan", targetId: winSite } });
     expect(audit?.summary).toBe('Looked up what on 10.0.0.9 uses a saved account password from "File server" (1 for alice, 1 in all)');
 
+    // A local account is this server's own: there is nothing to look for elsewhere.
+    const list = (id: string) => usage.GET(new Request(`http://x/api/admin/sites/${id}/usage`) as unknown as NextRequest, { params: Promise.resolve({ id }) });
+    const on = (id: string, server: string) => usage.POST(new Request(`http://x/api/admin/sites/${id}/usage`, { method: "POST", body: JSON.stringify({ server }) }) as unknown as NextRequest, { params: Promise.resolve({ id }) });
+    expect((await (await list(winSite)).json()).error).toBe("usage_not_domain");
+    const svcSite = `diws-${suffix}`;
+    await owner.$executeRawUnsafe(`INSERT INTO "Site"(id,"tenantId","connectorId",name,"accessMode") VALUES($1,$2,$3,'App server','GATEWAY')`, svcSite, tA.id, conn);
+    await owner.$executeRawUnsafe(`INSERT INTO "VaultCredential"(id,"tenantId","siteId",protocol,"targetHost","targetPort",username,"updatedAt",secret,"sealedTo") SELECT $1,"tenantId",$2,'RDP','10.0.0.10',3389,$3,now(),secret,"sealedTo" FROM "VaultCredential" WHERE id=$4`, `divs-${suffix}`, svcSite, "CORP\\svc", `divw-${suffix}`);
+    expect(await (await list(svcSite)).json()).toEqual({ servers: [{ siteId: winSite, name: "File server", host: "10.0.0.9", why: null }] });
+    asked.length = 0;
+    usageAnswer = { outcome: "ok", uses: [{ kind: "task", name: "\\\\Night", account: "CORP\\svc", mine: true }, { kind: "service", name: "Backup", account: "FS01\\alice", mine: false }] };
+    const there = await on(svcSite, winSite);
+    expect((await there.json()).uses.map((x: { name: string }) => x.name)).toEqual(["\\\\Night"]);
+    // This resource's account, that server's address and administrator.
+    expect(asked[0]).toMatchObject({ op: "usage", host: "10.0.0.9", username: "CORP\\svc", reconcile: { host: "10.0.0.9", username: "Administrator" } });
+    expect((await on(svcSite, site)).status).toBe(400); // a Linux server
+    expect((await on(svcSite, "nope")).status).toBe(404);
+
     usageAnswer = { error: "the administrator account could not sign in" };
     const bad = await look(winSite);
     expect([bad.status, (await bad.json()).detail]).toEqual([502, "the administrator account could not sign in"]);

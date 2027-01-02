@@ -1,24 +1,15 @@
 "use client";
 import { useState } from "react";
-import { byAccount, USAGE_MIN_CONNECTOR, USE_KIND_LABEL, type AccountUse, type UsageReport } from "@/lib/vault/usage";
+import { byAccount, USAGE_MIN_CONNECTOR, type UsageReport } from "@/lib/vault/usage";
+import { OtherServers } from "./usage-others";
+import { UseRow } from "./usage-row";
 
 // What on a Windows server signs in with a saved password (lib/vault/usage.ts):
 // this resource's account first, then every other account found.
 
 type Answer = UsageReport & { account: string; host: string };
 
-function Row({ u }: { u: AccountUse }) {
-  return (
-    <li className="rf-row">
-      <span className="rf-row-t">
-        <b>{u.label || u.name}</b>
-        <span className="cell-sub">{USE_KIND_LABEL[u.kind]}{u.label && u.label !== u.name ? <> · <span className="mono">{u.name}</span></> : ""}{u.state ? ` · ${u.state}` : ""}</span>
-      </span>
-    </li>
-  );
-}
-
-export function UsagePanel({ siteId, host, username, ready, rotating }: { siteId: string; host: string; username: string; ready: boolean; rotating: boolean }) {
+export function UsagePanel({ siteId, host, username, ready, rotating, domain }: { siteId: string; host: string; username: string; ready: boolean; rotating: boolean; /** A domain account: it can be in use on other servers too. */ domain: boolean }) {
   const [report, setReport] = useState<Answer | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -62,7 +53,7 @@ export function UsagePanel({ siteId, host, username, ready, rotating }: { siteId
           {mine.length > 0 ? (
             <>
               <p className="rf-msg warn" role="status">{mine.length === 1 ? "1 thing on this server uses" : `${mine.length} things on this server use`} the password of {username}. {rotating ? "Rotation is on: enter the new password in each of them after every change, or give them an account of their own." : "Before you turn rotation on, give each of them an account of its own, or enter the new password there after every change."}</p>
-              <ul className="usage-list" aria-label={`Uses of ${username}`}>{mine.map((u, i) => <Row key={i} u={u} />)}</ul>
+              <ul className="usage-list" aria-label={`Uses of ${username}`}>{mine.map((u, i) => <UseRow key={i} u={u} />)}</ul>
             </>
           ) : (
             <p className={report.unread.length ? "rf-hint" : "rf-msg ok"} role="status">{report.unread.length ? `Nothing that uses ${username} was found in what could be read.` : `No service, scheduled task or IIS setting on this server uses ${username}.`}</p>
@@ -73,14 +64,15 @@ export function UsagePanel({ siteId, host, username, ready, rotating }: { siteId
               {others.map((g) => (
                 <div key={g.account}>
                   <p className="cell-sub"><b className="mono">{g.account}</b></p>
-                  <ul className="usage-list" aria-label={`Uses of ${g.account}`}>{g.uses.map((u, i) => <Row key={i} u={u} />)}</ul>
+                  <ul className="usage-list" aria-label={`Uses of ${g.account}`}>{g.uses.map((u, i) => <UseRow key={i} u={u} />)}</ul>
                 </div>
               ))}
             </details>
           )}
-          <p className="rf-hint">Not looked at: other servers, COM+ applications, and passwords written into scripts or a program&apos;s own settings.</p>
+          <p className="rf-hint">Not looked at: COM+ applications, and passwords written into scripts or a program&apos;s own settings.</p>
         </>
       )}
+      {domain && <OtherServers siteId={siteId} username={username} />}
     </section>
   );
 }
