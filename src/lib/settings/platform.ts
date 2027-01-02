@@ -13,6 +13,8 @@ export interface PlatformSettings {
   auditRetentionDays: number | null;
   inviteTtlHours: number | null;
   notificationWebhookUrl: string | null;
+  notificationWebhookFormat: string | null;
+  webhookAccessRequests: boolean | null;
   vendorIpAllowlist: string | null;
   maxGrantDays: number | null;
   recordingConsentRequired: boolean | null;
@@ -45,6 +47,8 @@ const EMPTY: PlatformSettings = {
   auditRetentionDays: null,
   inviteTtlHours: null,
   notificationWebhookUrl: null,
+  notificationWebhookFormat: null,
+  webhookAccessRequests: null,
   vendorIpAllowlist: null,
   maxGrantDays: null,
   recordingConsentRequired: null,
@@ -93,6 +97,8 @@ export async function getPlatformSettings(): Promise<PlatformSettings> {
     auditRetentionDays: c?.auditRetentionDays ?? null,
     inviteTtlHours: c?.inviteTtlHours ?? null,
     notificationWebhookUrl: c?.notificationWebhookUrl ?? null,
+    notificationWebhookFormat: c?.notificationWebhookFormat ?? null,
+    webhookAccessRequests: c?.webhookAccessRequests ?? null,
     vendorIpAllowlist: c?.vendorIpAllowlist ?? null,
     maxGrantDays: c?.maxGrantDays ?? null,
     recordingConsentRequired: c?.recordingConsentRequired ?? null,

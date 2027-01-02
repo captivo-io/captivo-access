@@ -96,6 +96,8 @@ async function PolicyPageImpl() {
     externalAnchorEnabled: s.externalAnchorEnabled ?? false,
     anchorTsaUrl: s.anchorTsaUrl ?? "",
     notificationWebhookUrl: s.notificationWebhookUrl ?? "",
+    notificationWebhookFormat: s.notificationWebhookFormat ?? "auto",
+    webhookAccessRequests: s.webhookAccessRequests ?? false,
     notifySiteHealth: s.notifySiteHealth ?? true,
     notifyAccessRequests: s.notifyAccessRequests ?? true,
     notifyAccessDecisions: s.notifyAccessDecisions ?? true,

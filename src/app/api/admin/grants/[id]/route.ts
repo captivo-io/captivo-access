@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/current-user";
 import { can } from "@/lib/auth/roles";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
-import { endMovedEarlier } from "@/lib/access/grants";
+import { endMovedEarlier, hoursChanged } from "@/lib/access/grants";
 import { grantEndsAtError, grantCapError } from "@/lib/access/grant-edit";
 import { resolvedMaxGrantDays } from "@/lib/settings/platform";
 import { recordAdminAction } from "@/lib/audit/admin";
@@ -28,7 +28,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   const hasSchedule = "schedule" in body; // null clears the recurring hours
   if (!hasEndsAt && !hasNote && !hasCheckout && !hasStartsAt && !hasSchedule) return NextResponse.json({ error: "nothing_to_update" }, { status: 400 });
 
-  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true, endsAt: true } });
+  const grant = await db.accessGrant.findUnique({ where: { id }, select: { status: true, startsAt: true, endsAt: true, schedule: true } });
   if (!grant) return NextResponse.json({ error: "not_found" }, { status: 404 });
   if (grant.status !== "ACTIVE") return NextResponse.json({ error: "not_active" }, { status: 409 });
 
@@ -83,6 +83,7 @@ export const PATCH = withTenantRoute(async (req: NextRequest, ctx: { params: Pro
   const res = await db.accessGrant.updateMany({ where: { id, status: "ACTIVE" }, data });
   if (res.count === 0) return NextResponse.json({ error: "not_active" }, { status: 409 });
   await endMovedEarlier(id, grant.endsAt, data.endsAt, { userId: admin.id });
+  if (hasSchedule) await hoursChanged(id, grant.schedule, data.schedule === Prisma.DbNull ? null : (data.schedule as Schedule), { userId: admin.id });
   await recordAdminAction({
     actor: { id: admin.id, email: admin.email },
     action: "grant.update",

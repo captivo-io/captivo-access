@@ -23,6 +23,11 @@ vi.mock("next/headers", () => ({ headers: async () => new Map([["x-forwarded-hos
 let me = { id: u.v, email: `${u.v}@a.test`, name: "Vera", role: "VENDOR" };
 vi.mock("@/lib/current-user", () => ({ getCurrentUser: async () => me }));
 const sent: { to: string | string[]; subject: string; text: string }[] = [];
+const posted: { url: string; body: Record<string, unknown> }[] = [];
+vi.mock("@/lib/net/guarded-fetch", async (orig) => ({
+  ...(await orig<typeof import("@/lib/net/guarded-fetch")>()),
+  tenantFetch: async (url: string, init: { body: string }) => { posted.push({ url, body: JSON.parse(init.body) }); return new Response("ok"); },
+}));
 vi.mock("@/lib/email/mailer", () => ({ sendMail: async (m: (typeof sent)[number]) => { sent.push(m); return { sent: true }; }, getAdminEmails: async () => ["admin@a.test"] }));
 
 describe.skipIf(!OWNER_URL)("more time", () => {
@@ -185,5 +190,38 @@ describe.skipIf(!OWNER_URL)("more time", () => {
     expect(await withTenant(tA.id, () => endingMails())).toEqual([]);
     await withTenant(tA.id, () => endingNotTold(m));
     expect((await withTenant(tA.id, () => endingMails())).map((x) => x.to)).toEqual([`${u.v}@a.test`]);
+  });
+
+  it("extra time follows a change of the hours, unless it has hours of its own", async () => {
+    const narrow = { timezone: "Europe/Istanbul", days: [1, 2], start: "10:00", end: "12:00" }, own = { ...narrow, days: [3] };
+    await grant("h1" + sfx, tA.id, u.w, s2, at(-240), at(20), schedule);
+    for (const [id, after, sched] of [["h2", "h1", schedule], ["h3", "h2", schedule], ["h4", "h1", own]] as const) {
+      await grant(id + sfx, tA.id, u.w, s2, at(20), at(90), sched);
+      await owner.$executeRawUnsafe(`UPDATE "AccessGrant" SET "extendsId" = $2 WHERE id = $1`, id + sfx, after + sfx);
+    }
+    expect(await withTenant(tA.id, () => grants.hoursChanged("h1" + sfx, schedule, narrow, { userId: u.admin }))).toBe(2);
+    expect([(await row("h2" + sfx)).schedule, (await row("h3" + sfx)).schedule, (await row("h4" + sfx)).schedule]).toEqual([narrow, narrow, own]);
+    expect(await withTenant(tA.id, () => grants.hoursChanged("h1" + sfx, narrow, null))).toBe(2);
+    expect((await row("h2" + sfx)).schedule).toBeNull();
+    expect(await withTenant(tA.id, () => grants.hoursChanged("h1" + sfx, null, null))).toBe(0);
+  });
+
+  it("posts a request to the webhook only where the workspace turned that on, and after it is saved", async () => {
+    const p = await withTenant(tA.id, async () => import("@/lib/settings/platform"));
+    const { postWebhook } = await import("@/lib/notifications/webhook");
+    const { requestEvent } = await import("@/lib/notifications/webhook-body");
+    const e = requestEvent({ person: "Vera", email: "v@a.test", site: "CRM", consoleUrl: "https://w" });
+    const set = (x: object) => withTenant(tA.id, async () => p.savePlatformSettings({ ...(await p.getPlatformSettings()), ...x }));
+    await set({ notificationWebhookUrl: "https://hooks.example.test/x", notificationWebhookFormat: "teams" });
+    posted.length = 0;
+    await withTenant(tA.id, () => postWebhook(e));
+    expect(posted).toEqual([]);
+    await set({ webhookAccessRequests: true });
+    await withTenant(tA.id, async () => { await postWebhook(e); expect(posted).toEqual([]); });
+    await vi.waitFor(() => expect(posted).toHaveLength(1)); // nobody waits for it
+    expect(posted[0].body.type).toBe("message");
+    await withTenant(tB.id, () => postWebhook(e)); // another workspace has no webhook
+    await new Promise((r) => setTimeout(r, 50));
+    expect(posted).toHaveLength(1);
   });
 });

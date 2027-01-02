@@ -1047,6 +1047,8 @@ model PlatformSettings {
   auditRetentionDays          Int? // was AUDIT_RETENTION_DAYS (default 730)
   inviteTtlHours              Int? // was INVITE_TTL_HOURS (default 48)
   notificationWebhookUrl      String? // was NOTIFICATION_WEBHOOK_URL
+  notificationWebhookFormat   String? // auto | json | slack | teams; null = auto (lib/notifications/webhook-body.ts)
+  webhookAccessRequests       Boolean? // access and moderation requests go to the webhook too; null = default OFF (they name people)
   vendorIpAllowlist           String? // CIDRs/IPs; empty = no restriction. Gates vendor SITE access only.
   maxGrantDays                Int? // cap on a grant's duration; 0/null = no cap (permanent grants allowed)
   recordingConsentRequired    Boolean? // was RECORDING_CONSENT_REQUIRED; null = env fallback → false
