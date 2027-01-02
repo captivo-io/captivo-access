@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -152,6 +153,65 @@ func TestASleepingPhoneIsAway(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+func TestAPhoneBackWhileItsBrowserStartsWaitsForIt(t *testing.T) {
+	s := &keptKasms{m: map[string]*keptKasm{}, ended: map[string]time.Time{}}
+	first, ok := s.begin(context.Background(), "a")
+	if !ok {
+		t.Fatal("the first was not let in")
+	}
+	other, ok := s.begin(context.Background(), "b") // another name does not wait
+	if !ok {
+		t.Fatal("another name had to wait")
+	}
+	other()
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok := s.begin(gone, "a"); ok {
+		t.Fatal("two open the same browser")
+	}
+	k := &keptKasm{turns: 1}
+	found := make(chan *keptKasm)
+	go func() {
+		done, _ := s.begin(context.Background(), "a")
+		defer done()
+		found <- s.get("a")
+	}()
+	select {
+	case <-found:
+		t.Fatal("did not wait")
+	case <-time.After(50 * time.Millisecond):
+	}
+	s.put("a", k)
+	first()
+	first()
+	if got := <-found; got != k {
+		t.Fatal("was given another browser")
+	}
+	eventually(t, "nothing is left of it", func() bool { s.mu.Lock(); defer s.mu.Unlock(); return len(s.opening) == 0 })
+}
+
+// The connection that opened the browser was cut off meanwhile, and its user is
+// back on another: the old one must not take the browser from them.
+func TestAnOlderConnectionDoesNotTakeTheBrowser(t *testing.T) {
+	screen := fakeScreen(t)
+	k := &keptKasm{turns: 1, dial: func() (net.Conn, error) { return net.Dial("tcp", screen.Addr().String()) }}
+	k.turns++
+	now, err := k.open(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.open(1); err == nil {
+		t.Fatal("the older one got the browser")
+	}
+	if k.conn != now {
+		t.Fatal("the newer one lost it")
+	}
+	w := httptest.NewRecorder()
+	if !k.showTurn(1, kasmMount{}, w, httptest.NewRequest("GET", "/", nil)) || k.conn != now || k.uses != 0 {
+		t.Fatal("the older one was shown")
 	}
 }
 

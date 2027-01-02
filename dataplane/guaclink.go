@@ -182,11 +182,41 @@ func asksToLeave(data []byte) bool {
 	return bytes.Contains(data, []byte("10.disconnect;"))
 }
 
-// typed remembers what the user holds down, to let go of it when they are cut off.
-func (l *guacLink) typed(data []byte) {
+// input passes on what the user typed, through the command list, and remembers
+// what they hold down, to let go of it when they are cut off. What was read from
+// a connection that has been cut off since goes nowhere: the keys were let go
+// already, and the next connection may be typing.
+func (l *guacLink) input(out *guacBrowser, data []byte) (notes []string, err error) {
+	l.gmu.Lock()
+	defer l.gmu.Unlock()
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	there := l.out == out
+	l.mu.Unlock()
+	if !there {
+		return nil, nil
+	}
+	// From here on it is all sent: the list and the terminal hold the same line.
+	if l.gate != nil {
+		data, notes = l.gate.process(data)
+	}
+	if len(data) == 0 {
+		return notes, nil
+	}
+	l.mu.Lock()
 	l.down.note(data)
+	var up []byte
+	if l.out != out { // cut off just now: leave did not know of these keys
+		up = l.down.release()
+	}
+	l.mu.Unlock()
+	if len(up) > 0 {
+		if l.gate != nil {
+			up, _ = l.gate.process(up)
+		}
+		data = append(data[:len(data):len(data)], up...)
+	}
+	_, err = l.guac.Write(data)
+	return notes, err
 }
 
 // letGo lets go of what the user holds down: someone else types now.

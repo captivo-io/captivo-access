@@ -334,20 +334,12 @@ func serveGuacTunnel(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit 
 					ls.keyEvents(evs)
 				}
 			}
-			send := data
-			if cmdg != nil {
-				var notes []string
-				send, notes = cmdg.process(data)
-				for _, n := range notes {
-					_ = out.c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n))
-					typing.refused(n)
-				}
+			notes, werr := link.input(out, data)
+			for _, n := range notes {
+				_ = out.c.Write(ctx, websocket.MessageText, encodeInstruction("captivo-notice", n))
+				typing.refused(n)
 			}
-			if len(send) == 0 {
-				continue
-			}
-			link.typed(send)
-			if werr := link.toGuacd(send); werr != nil {
+			if werr != nil {
 				link.finish(werr)
 				return
 			}
