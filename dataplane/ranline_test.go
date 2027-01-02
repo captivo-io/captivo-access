@@ -335,3 +335,61 @@ func TestGuacGatePartsAndOlderGuacd(t *testing.T) {
 		t.Errorf("the browser's own question went on: %q", out)
 	}
 }
+
+// A password typed at sudo's question in browser SSH is not a command for the list.
+func TestGuacGateLeavesAPasswordAlone(t *testing.T) {
+	const q = "[sudo] password for ada: "
+	press := func(k *guacCmdGate, answer string, keys ...int) (refused int) {
+		for _, key := range keys {
+			n := fmt.Sprint(key)
+			b := append(encodeInstruction("key", n, "1"), encodeInstruction("key", n, "0")...)
+			k.look(b, func([]byte) error { k.line("q", answer, ""); return nil })
+			_, notes := k.process(b)
+			refused += len(notes)
+		}
+		return refused
+	}
+	fresh := func() *guacCmdGate { return newGuacCmdGate(&CommandPolicy{Mode: "allow", Entries: []string{"sudo"}}) }
+	wait := func() { time.Sleep(humanLine + 10*time.Millisecond) }
+
+	k := fresh()
+	k.line("p", q, "")
+	press(k, q, 'r', 'm')
+	wait()
+	if press(k, q, ksReturn) != 0 {
+		t.Error("the password was refused")
+	}
+	if press(k, q, 'r', 'm', ksReturn) != 1 { // typed ahead: no prompt was told of for it
+		t.Error("the line after it went unchecked")
+	}
+	k = fresh()
+	k.line("p", q, "")
+	press(k, q, 'r', 'm')
+	wait()
+	if press(k, q+"rm", ksReturn) != 1 {
+		t.Error("a line that is shown was taken for a password")
+	}
+	k = fresh() // Ctrl-C, and the question is still on the screen
+	k.line("p", q, "")
+	press(k, q, ksControlL)
+	k.ctrl = true
+	press(k, q, 'c')
+	k.ctrl = false
+	k.line("p", q, "")
+	press(k, q, 'r', 'm')
+	wait()
+	if press(k, q, ksReturn) != 1 {
+		t.Error("an old question let a command through")
+	}
+	k.line("p", "$ ", "") // the shell is back
+	press(k, "$ sudo", 's', 'u', 'd', 'o')
+	if press(k, "$ sudo", ksReturn) != 0 {
+		t.Error("sudo refused")
+	}
+	k.line("p", q, "")
+	press(k, q, 'x')
+	wait()
+	if press(k, q, ksReturn) != 0 {
+		t.Error("the next question's password was refused")
+	}
+}

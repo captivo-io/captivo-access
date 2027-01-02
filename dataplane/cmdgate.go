@@ -46,6 +46,8 @@ type cmdGate struct {
 	prompt bool      // screen starts at such a prompt
 	secret string    // the question for a password the line answers, "" for none
 	began  time.Time // when the line's first key came
+	hidden bool      // browser SSH: guacd says the line is typed at a password prompt and not shown
+	ctrl   bool      // a control key came with the line: it may have stopped the output or the program that asked
 	now    func() time.Time
 }
 
@@ -101,6 +103,12 @@ func (g *cmdGate) key() {
 // answersSecret: the line is typed at a password prompt, not at a shell. Its keys were not shown
 // (sudo may show a * for each), though there was time to.
 func (g *cmdGate) answersSecret() bool {
+	if g.ctrl { // Ctrl-S keeps the screen at the question, and Ctrl-Z goes back to the shell behind it
+		return false
+	}
+	if g.hidden {
+		return true
+	}
 	return g.secret != "" && g.now().Sub(g.began) >= humanLine &&
 		strings.TrimRight(g.lastLine(), "*") == strings.TrimRight(g.secret, "*")
 }
@@ -130,6 +138,7 @@ func (g *cmdGate) clear() {
 func (g *cmdGate) next() {
 	g.clear()
 	g.screen, g.prompt = g.screen[:0], false
+	g.ctrl, g.hidden = false, false
 	g.uncertain = g.pushed > 0
 }
 
@@ -161,6 +170,9 @@ func (g *cmdGate) filter(b []byte) (out []byte, refusals []string) {
 		quoted := g.quoted
 		g.quoted = false
 		g.key()
+		if r < 0x20 && strings.IndexByte("\r\n\b\x15\x17", byte(r)) < 0 { // not those that only edit
+			g.ctrl = true
+		}
 		if quoted || g.maybe {
 			g.quotedAt = g.now()
 		}
