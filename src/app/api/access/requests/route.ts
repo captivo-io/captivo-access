@@ -14,6 +14,8 @@ import { withTenantRoute } from "@/lib/tenant/request";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
 import { pushToCapability } from "@/lib/mobile/push";
+import { postWebhook } from "@/lib/notifications/webhook";
+import { requestEvent } from "@/lib/notifications/webhook-body";
 import { gateTicket } from "@/lib/ticketing/system";
 import { ticketApprovalAudit } from "@/lib/ticketing/audit";
 import { accessDecisionEmail } from "@/lib/email/templates";
@@ -142,6 +144,10 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
       // Best-effort: notifying admins must never fail the request.
     }
   }
+
+  await postWebhook(requestEvent({
+    person: user.name ?? user.email, email: user.email, site: site.name, reason: note, ticket: gate.ticket?.ticketRef, moreTime: !!extended, consoleUrl: await consoleBaseUrl(),
+  }));
 
   // Not behind the e-mail toggle: that switch is for mail, and the app's own
   // notification setting lives on the phone.

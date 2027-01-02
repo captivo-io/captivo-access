@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { siteRoutingSelect } from "@/lib/connector/route";
 import type { Schedule } from "@/lib/access/schedule";
@@ -80,6 +82,37 @@ export async function revokeMoreTime(id: string, by?: RevokedBy): Promise<void> 
 /** The same where somebody moved the end of access to an earlier time: it is meant to be over then. */
 export async function endMovedEarlier(id: string, before: Date | null, after: Date | null | undefined, by?: RevokedBy): Promise<void> {
   if (after && before && after < before) await revokeFollowing([id], { reason: "extended_grant_shortened", ...by });
+}
+
+/**
+ * The hours of access were changed: extra time that was given with the same
+ * hours gets the new ones. Hours an admin set on the extra time itself stay.
+ */
+export async function hoursChanged(id: string, before: unknown, after: Schedule | null, by?: RevokedBy): Promise<number> {
+  if (isDeepStrictEqual(before ?? null, after)) return 0;
+  const who = by?.userId ? await db.user.findUnique({ where: { id: by.userId }, select: { email: true } }) : null;
+  const seen = new Set([id]);
+  let done = 0;
+  for (let from = [id]; from.length > 0; ) {
+    const later = await db.accessGrant.findMany({
+      where: { extendsId: { in: from }, status: "ACTIVE" },
+      select: { id: true, schedule: true, user: { select: { email: true } }, site: { select: { name: true } } },
+    });
+    from = [];
+    for (const x of later) {
+      if (seen.has(x.id) || !isDeepStrictEqual(x.schedule ?? null, before ?? null)) continue;
+      seen.add(x.id);
+      const r = await db.accessGrant.updateMany({ where: { id: x.id, status: "ACTIVE" }, data: { schedule: after ? (after as object) : Prisma.DbNull } });
+      if (r.count === 0) continue;
+      done++;
+      from.push(x.id);
+      await recordAdminAction({
+        actor: { id: by?.userId ?? "system", email: who?.email ?? null }, action: "grant.update", targetType: "grant", targetId: x.id,
+        summary: `The extra time of ${x.user.email} on ${x.site.name} got the new hours of the access it follows`, metadata: { schedule: after },
+      });
+    }
+  }
+  return done;
 }
 
 /**

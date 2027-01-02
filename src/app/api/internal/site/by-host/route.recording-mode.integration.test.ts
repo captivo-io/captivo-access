@@ -105,6 +105,8 @@ describe.skipIf(!OWNER_URL)("recordingMode is enforced at by-host and round-trip
       notifyAccessRequests: null,
       notifyAccessDecisions: null,
       notifyAccessEnding: null,
+      notificationWebhookFormat: null,
+      webhookAccessRequests: null,
       requireRequestJustification: null,
       keystrokeLoggingMode: null,
       isolatedEgressDefault: null,

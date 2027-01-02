@@ -3,6 +3,8 @@ import { approvalRequestEmail } from "@/lib/email/templates";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { pushToCapability } from "@/lib/mobile/push";
+import { postWebhook } from "@/lib/notifications/webhook";
+import { requestEvent } from "@/lib/notifications/webhook-body";
 import { afterCommit } from "@/lib/tenant/context";
 
 /** Tells the people who approve access that an agent is waiting, by mail and on their phone. Best effort: it never decides anything. */
@@ -18,6 +20,7 @@ export async function notifyApprovers(o: { who: string; email: string; siteName:
       // Best effort.
     }
   }
+  await postWebhook(requestEvent({ person: o.who, email: o.email, site: o.siteName, reason: o.reason, ticket: o.ticketRef, consoleUrl: await consoleBaseUrl() }));
   try {
     await pushToCapability("approve_grants", {
       title: "Access request",

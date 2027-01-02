@@ -6,6 +6,7 @@ import { clientIp } from "@/lib/request-ip";
 import { tenantFetch, PrivateAddressError } from "@/lib/net/guarded-fetch";
 import { withTenantRoute } from "@/lib/tenant/request";
 import { SLOW_SCOPE_BUDGET_MS } from "@/lib/tenant/scope";
+import { testEvent, webhookBody } from "@/lib/notifications/webhook-body";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
   const admin = await getCurrentUser();
   if (!admin) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   if (!can(admin.role, "configure")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  const body = (await req.json().catch(() => ({}))) as { url?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { url?: unknown; format?: unknown };
   const url = typeof body.url === "string" ? body.url.trim() : "";
   let parsed: URL;
   try {
@@ -31,7 +32,7 @@ export const POST = withTenantRoute(async (req: NextRequest) => {
     const res = await tenantFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: "Test from Captivo Access: notifications reach this webhook.", event: "test", site: "Example resource", at: new Date().toISOString() }),
+      body: JSON.stringify(webhookBody(typeof body.format === "string" ? body.format : "auto", url, testEvent(), new Date())),
       timeoutMs: 5000,
     });
     status = res.status;

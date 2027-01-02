@@ -37,6 +37,8 @@ export interface PolicyValues {
   externalAnchorEnabled: boolean;
   anchorTsaUrl: string;
   notificationWebhookUrl: string;
+  notificationWebhookFormat: string;
+  webhookAccessRequests: boolean;
   notifySiteHealth: boolean;
   notifyAccessRequests: boolean;
   notifyAccessDecisions: boolean;
@@ -58,7 +60,7 @@ const SECTION_OF: Record<FlatKey | "guac" | "anchorTsaAuth", SectionId> = {
   isolatedFileTransferDefault: "recording", webAppFileTransferDefault: "recording", keystrokeLoggingMode: "recording",
   displayTimezone: "recording", recordingRetentionDays: "recording",
   auditRetentionDays: "audit", externalAnchorEnabled: "audit", anchorTsaUrl: "audit", anchorTsaAuth: "audit",
-  notificationWebhookUrl: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications", notifyAccessEnding: "notifications",
+  notificationWebhookUrl: "notifications", notificationWebhookFormat: "notifications", webhookAccessRequests: "notifications", notifySiteHealth: "notifications", notifyAccessRequests: "notifications", notifyAccessDecisions: "notifications", notifyAccessEnding: "notifications",
 };
 const SECTIONS: { id: SectionId; title: string; sub: string; icon: string }[] = [
   { id: "session", title: "Session controls", sub: "Applied to console and vendor sessions.", icon: "clock" },
@@ -375,14 +377,25 @@ export function PolicyView({ workspace, initial, fromEnv, hasTsaAuth, canRequire
           {isChanged("notificationWebhookUrl") && <span className="pol-dot" aria-hidden="true" />}
           <div className="pol-label">
             <span className="pol-label-t">Webhook{isChanged("notificationWebhookUrl") && <span className="pol-chip p">CHANGED</span>}{fromEnv.notificationWebhookUrl && <span className="pol-chip">ENV</span>}</span>
-            <span className="pol-desc">Resource up/down events are posted here as JSON (Slack, Teams or your own endpoint).</span>
+            <span className="pol-desc">Resource up/down events are posted here: to a Slack or Teams channel, or to your own endpoint.</span>
           </div>
           <div className="pol-tsa">
             <input className="input mono" value={v.notificationWebhookUrl} onChange={(e) => set("notificationWebhookUrl", e.target.value)}
               placeholder={fromEnv.notificationWebhookUrl ?? "https://hooks.slack.com/services/…"} aria-label="Webhook URL" />
-            <WebhookTest url={v.notificationWebhookUrl.trim() || fromEnv.notificationWebhookUrl || ""} onDone={(m, ok) => setToast({ msg: m, ok })} />
+            <WebhookTest url={v.notificationWebhookUrl.trim() || fromEnv.notificationWebhookUrl || ""} format={v.notificationWebhookFormat} onDone={(m, ok) => setToast({ msg: m, ok })} />
           </div>
         </div>
+        <Row {...rowProps("notificationWebhookFormat")} label="Webhook message" desc="What the webhook receives. Teams needs the address of a workflow that posts webhook alerts to a channel.">
+          <select className="input" value={v.notificationWebhookFormat} onChange={(e) => set("notificationWebhookFormat", e.target.value)} aria-label="Webhook message">
+            <option value="auto">By the address (Slack or JSON)</option>
+            <option value="slack">Slack message</option>
+            <option value="teams">Microsoft Teams message</option>
+            <option value="json">JSON</option>
+          </select>
+        </Row>
+        <Row {...rowProps("webhookAccessRequests")} label="Webhook: access requests" desc="Also post when somebody asks for access or more time, or waits for a moderator, with their name, the resource and the reason. Everybody in the channel can read it.">
+          <Switch on={v.webhookAccessRequests} onChange={(x) => set("webhookAccessRequests", x)} label="Webhook: access requests" />
+        </Row>
         {NOTIF_EVENTS.map((ev) => {
           const k = ev.key === "site_health" ? "notifySiteHealth" : ev.key === "access_requests" ? "notifyAccessRequests" : ev.key === "access_ending" ? "notifyAccessEnding" : "notifyAccessDecisions";
           return (
@@ -518,12 +531,12 @@ function ResetLogLevels({ disabled, onDone }: { disabled: boolean; onDone: (msg:
   );
 }
 
-function WebhookTest({ url, onDone }: { url: string; onDone: (msg: string, ok: boolean) => void }) {
+function WebhookTest({ url, format, onDone }: { url: string; format: string; onDone: (msg: string, ok: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   async function run() {
     setBusy(true);
     try {
-      const res = await fetch("/api/admin/policy/webhook-test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
+      const res = await fetch("/api/admin/policy/webhook-test", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url, format }) });
       const r = await res.json().catch(() => ({}));
       if (r.error === "private_address") onDone("That address is on a private network; the cloud service can't post there.", false);
       else if (r.error) onDone("Enter a valid http(s) URL.", false);

@@ -42,6 +42,8 @@ function settingsWith(recordingMode: string | null) {
     notifyAccessRequests: null,
     notifyAccessDecisions: null,
     notifyAccessEnding: null,
+    notificationWebhookFormat: null,
+    webhookAccessRequests: null,
     requireRequestJustification: null,
     keystrokeLoggingMode: null,
     isolatedEgressDefault: null,

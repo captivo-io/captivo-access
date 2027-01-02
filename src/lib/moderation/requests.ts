@@ -4,6 +4,8 @@ import { sendMail } from "@/lib/email/mailer";
 import { moderationRequestEmail } from "@/lib/email/templates";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
 import { pushToCapability } from "@/lib/mobile/push";
+import { postWebhook } from "@/lib/notifications/webhook";
+import { moderationEvent } from "@/lib/notifications/webhook-body";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { resolvedModeratorRoles } from "@/lib/settings/platform";
 import type { Role } from "@/generated/prisma/enums";
@@ -62,6 +64,7 @@ async function tellModerators(user: { name: string; email: string }, siteName: s
       // Best-effort: telling moderators never fails the request.
     }
   }
+  await postWebhook(moderationEvent({ person: user.name, email: user.email, site: siteName, consoleUrl: await consoleBaseUrl() }));
   try {
     await pushToCapability(roles === "admins" ? "configure" : "approve_grants", {
       title: "Moderator needed",

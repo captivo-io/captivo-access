@@ -1,6 +1,7 @@
 import type { PlatformSettings } from "@/lib/settings/platform";
 import type { SessionPolicy } from "@/lib/policy/session-policy";
 import type { GuacParams } from "@/lib/gateway/guac-params";
+import { WEBHOOK_FORMATS } from "@/lib/notifications/webhook-body";
 
 // Applies the Policy page's changed keys to the stored settings. Only the keys
 // sent are touched: everything else keeps its stored value, including null
@@ -29,6 +30,8 @@ const PLATFORM_RULES: Record<keyof PlatformSettings, Rule> = {
   maxGrantDays: { kind: "int", min: 1 },
   recordingRetentionDays: { kind: "int", min: 1 },
   notificationWebhookUrl: { kind: "url" },
+  notificationWebhookFormat: { kind: "enum", values: [...WEBHOOK_FORMATS] },
+  webhookAccessRequests: { kind: "bool" },
   anchorTsaUrl: { kind: "url" },
   anchorTsaAuth: { kind: "text" },
   vendorIpAllowlist: { kind: "text" },

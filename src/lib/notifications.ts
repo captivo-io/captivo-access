@@ -1,8 +1,8 @@
-import { tenantFetch } from "@/lib/net/guarded-fetch";
 import { db } from "@/lib/db";
 import { sendMail, getAdminEmails } from "@/lib/email/mailer";
 import { siteEventEmail } from "@/lib/email/templates";
-import { resolvedNotificationWebhookUrl } from "@/lib/settings/platform";
+import { postWebhook } from "@/lib/notifications/webhook";
+import { siteEvent } from "@/lib/notifications/webhook-body";
 import { notifyEmailEnabled } from "@/lib/notifications/gate";
 import { consoleBaseUrl } from "@/lib/tenant/console-url";
 import { pushToCapability } from "@/lib/mobile/push";
@@ -36,7 +36,7 @@ export async function notifyTransition(input: {
   } catch {
     // Best-effort: a failed notification row insert must never break the cron.
   }
-  await fireWebhook(input);
+  await postWebhook(siteEvent(input.type, input.siteName, input.detail));
   try {
     await pushToCapability("read_console", {
       title: input.type === "site_down" ? "Site down" : "Site recovered",
@@ -61,36 +61,5 @@ export async function notifyTransition(input: {
     } catch {
       // Best-effort: email must never break the cron.
     }
-  }
-}
-
-async function fireWebhook(input: {
-  type: NotificationType;
-  siteName: string;
-  detail: string | null;
-}): Promise<void> {
-  const url = await resolvedNotificationWebhookUrl();
-  if (!url) return;
-  const text =
-    input.type === "site_down"
-      ? `${input.siteName} is down${input.detail ? ": " + input.detail : ""}`
-      : `${input.siteName} recovered`;
-  const payload = {
-    text,
-    event: input.type,
-    site: input.siteName,
-    detail: input.detail ?? undefined,
-    at: new Date().toISOString(),
-  };
-  try {
-    // The workspace's own URL: guarded on Cloud (lib/net/guarded-fetch).
-    await afterCommit(() => tenantFetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      timeoutMs: 5000,
-    }));
-  } catch {
-    // Best-effort: a failed/slow webhook must never break the cron.
   }
 }
