@@ -380,3 +380,54 @@ func TestACommandListHoldsAfterACutOff(t *testing.T) {
 	send(t, c, "10.disconnect;")
 	eventually(t, "the session ends", lab.guacd.over)
 }
+
+// A message read just before the connection was cut off goes nowhere, and a key
+// whose press was on its way is let go: neither stays for who comes next.
+func TestNothingIsTypedByAConnectionCutOff(t *testing.T) {
+	here, guacd := net.Pipe()
+	defer here.Close()
+	got := make(chan string, 8)
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, err := guacd.Read(buf)
+			if err != nil {
+				return
+			}
+			got <- string(buf[:n])
+		}
+	}()
+	l := newGuacLink(here, "x", true)
+	out := &guacBrowser{}
+	l.out = out
+	press, up := "3.key,5.65507,1.1;", "3.key,5.65507,1.0;"
+	if _, err := l.input(out, []byte(press)); err != nil || <-got != press {
+		t.Fatal("typing did not go through", err)
+	}
+	l.out = nil
+	if _, err := l.input(out, []byte(press)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-got:
+		t.Fatalf("typed after the cut: %q", s)
+	case <-time.After(50 * time.Millisecond):
+	}
+	// Cut off between the look and the press: the list is busy for that long.
+	l.out, l.down = out, heldInput{}
+	l.gate = newGuacCmdGate(&CommandPolicy{Mode: "deny", Entries: []string{"rm"}, Name: "l"})
+	l.gate.mu.Lock()
+	sent := make(chan error, 1)
+	go func() { _, err := l.input(out, []byte(press)); sent <- err }()
+	time.Sleep(50 * time.Millisecond)
+	l.mu.Lock()
+	l.out = nil
+	l.mu.Unlock()
+	l.gate.mu.Unlock()
+	if s := <-got; s != press+up {
+		t.Fatalf("the key stayed down: %q", s)
+	}
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+}

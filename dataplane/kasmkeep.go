@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"regexp"
@@ -32,6 +33,8 @@ type keptKasms struct {
 	// Names of sessions an administrator or a rule ended. The phone's page tries
 	// again as after any lost connection, and must not be given a new browser.
 	ended map[string]time.Time
+	// Names whose browser is being opened, which takes seconds.
+	opening map[string]chan struct{}
 }
 
 const endedNameFor = 10 * time.Minute // longer than a page goes on trying
@@ -50,9 +53,12 @@ type keptKasm struct {
 
 	mu   sync.Mutex
 	conn net.Conn // the connection now showing it
-	uses int
-	left time.Time
-	over bool
+	// Connections are numbered as they come; an older one never takes the
+	// browser from a newer. The one that opens the browser is number 1.
+	turns, shown int
+	uses         int
+	left         time.Time
+	over         bool
 	// When the phone's page last said that it is there. A phone that went to
 	// sleep can leave its connection open for hours; its page falls silent.
 	// Zero until the page said so once.
@@ -80,6 +86,37 @@ func (k *keptKasm) gone() (time.Time, bool) {
 		return k.heard, true
 	}
 	return time.Time{}, false
+}
+
+// begin lets one request at a time open or find the browser of a name. A phone
+// that lost its connection while its browser was starting asks again: it waits
+// for that browser instead of being given a second one. False when the one who
+// asks has gone. done may be called more than once.
+func (s *keptKasms) begin(ctx context.Context, key string) (done func(), ok bool) {
+	for {
+		s.mu.Lock()
+		busy := s.opening[key]
+		if busy == nil {
+			mine := make(chan struct{})
+			if s.opening == nil {
+				s.opening = map[string]chan struct{}{}
+			}
+			s.opening[key] = mine
+			s.mu.Unlock()
+			return sync.OnceFunc(func() {
+				s.mu.Lock()
+				delete(s.opening, key)
+				s.mu.Unlock()
+				close(mine)
+			}), true
+		}
+		s.mu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, false
+		}
+	}
 }
 
 func (s *keptKasms) get(key string) *keptKasm {
@@ -121,7 +158,7 @@ func (s *keptKasms) put(key string, k *keptKasm) (forget func()) {
 }
 
 // open dials the browser for a connection of its user, in place of the one before.
-func (k *keptKasm) open() (net.Conn, error) {
+func (k *keptKasm) open(turn int) (net.Conn, error) {
 	c, err := k.dial()
 	if err != nil {
 		k.end() // the browser itself is gone: whoever comes next gets a new one
@@ -129,14 +166,14 @@ func (k *keptKasm) open() (net.Conn, error) {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.over {
+	if k.over || turn < k.shown {
 		_ = c.Close()
 		return nil, errLinkGone
 	}
 	if k.conn != nil {
 		_ = k.conn.Close()
 	}
-	k.conn = c
+	k.conn, k.shown = c, turn
 	return c, nil
 }
 
@@ -151,12 +188,24 @@ func (k *keptKasm) back(token, clientIP string) bool {
 	return true
 }
 
-// show relays one connection of the user; false when the browser is gone.
+// show relays a connection of the user who comes back; false when the browser is gone.
 func (k *keptKasm) show(at kasmMount, w http.ResponseWriter, r *http.Request) bool {
+	k.mu.Lock()
+	k.turns++
+	turn := k.turns
+	k.mu.Unlock()
+	return k.showTurn(turn, at, w, r)
+}
+
+func (k *keptKasm) showTurn(turn int, at kasmMount, w http.ResponseWriter, r *http.Request) bool {
 	k.mu.Lock()
 	if k.over {
 		k.mu.Unlock()
 		return false
+	}
+	if turn < k.turns { // its user is back already, on another connection
+		k.mu.Unlock()
+		return true
 	}
 	k.uses++
 	if !k.heard.IsZero() {
@@ -171,7 +220,7 @@ func (k *keptKasm) show(at kasmMount, w http.ResponseWriter, r *http.Request) bo
 		k.setAway(k.uses == 0)
 		k.mu.Unlock()
 	}()
-	proxy := newKasmProxy(k.backendAddr, at.framedBy, k.open)
+	proxy := newKasmProxy(k.backendAddr, at.framedBy, func() (net.Conn, error) { return k.open(turn) })
 	r.URL.Path = at.path(r)
 	setKasmVNCAuth(r, !k.usual, k.vncAuth)
 	proxy.ServeHTTP(w, r)

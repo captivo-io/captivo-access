@@ -341,14 +341,23 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 	// identical for every session, so they go to the always-on hub. Only the live
 	// RFB-over-WebSocket needs a per-session Xvnc.
 	backendAddr := d.KasmAddr
-	var kept *keptKasm // a phone's session, which waits for it (kasmkeep.go)
-	var vncAuth string // this session's VNC websocket password (kasm-browser/control.py)
+	var kept *keptKasm  // a phone's session, which waits for it (kasmkeep.go)
+	opened := func() {} // its browser can be found by the next request
+	var vncAuth string  // this session's VNC websocket password (kasm-browser/control.py)
 	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 		// A WebSocket upgrade IS the session boundary. Open a fresh per-session
 		// browser via the broker and proxy this WS to its port; close it when the
 		// WS ends. Concurrency is capped by the broker (503 capacity).
 		// The vendor IP allowlist, as for web apps; the descriptor checked the grant.
 		clientIP := trustedClientIP(r)
+		if by.keep != "" {
+			done, ok := keptBrowsers.begin(r.Context(), keptKasmKey(by))
+			if !ok {
+				return
+			}
+			opened = done
+			defer opened()
+		}
 		if allow, why, err := ctrl.CheckAccess(userID, siteID, clientIP); err != nil || !allow {
 			log.Printf("kasm-tunnel site=%s user=%s: access refused (%s) err=%v", siteID, userID, why, err)
 			http.Error(w, "forbidden", http.StatusForbidden)
@@ -359,8 +368,11 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 				http.Error(w, "session ended", http.StatusGone)
 				return
 			}
-			if k := keptBrowsers.get(keptKasmKey(by)); k != nil && k.back(by.token, clientIP) && k.show(at, w, r) {
-				return // the request that opened it closes it
+			if k := keptBrowsers.get(keptKasmKey(by)); k != nil && k.back(by.token, clientIP) {
+				opened()
+				if k.show(at, w, r) {
+					return // the request that opened it closes it
+				}
 			}
 		}
 		var id string
@@ -540,6 +552,7 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 		hub.clearEnded(userID, siteID)
 		if by.keep != "" {
 			kept = &keptKasm{
+				turns:       1, // this request
 				backendAddr: backendAddr, vncAuth: vncAuth, usual: backendAddr == d.KasmAddr, left: time.Now(), auth: kls.SetAuth, away: &kls.away,
 				dial: func() (net.Conn, error) { return dialGuacd(sess, backendAddr) },
 			}
@@ -568,9 +581,10 @@ func relayKasmSession(ctrl *ControlClient, reg *Registry, hub *SessionHub, audit
 
 	if kept != nil {
 		defer keptBrowsers.put(keptKasmKey(by), kept)()
+		opened()
 		over := make(chan struct{})
 		go func() { defer close(over); kept.wait() }()
-		kept.show(at, w, r)
+		kept.showTurn(1, at, w, r)
 		log.Printf("kasm-tunnel site=%s user=%s: user away, waiting for them", siteID, userID)
 		<-over
 		return
