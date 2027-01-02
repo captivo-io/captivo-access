@@ -20,6 +20,9 @@ export type AccountUse = {
   mine: boolean;
 };
 
+/** Another Windows server, and why it cannot be asked (null: it can). */
+export type UsageServer = { siteId: string; name: string; host: string; why: string | null };
+
 export type UsageReport = { uses: AccountUse[]; unread: string[] };
 
 export const USE_KIND_LABEL: Record<UseKind, string> = {
